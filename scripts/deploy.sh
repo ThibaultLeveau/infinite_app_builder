@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Deploy only a clean, reviewed main. Proxy setup is a separate one-time operation.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $(git branch --show-current) == main ]] || { echo 'Deploy from main.' >&2; exit 1; }
+[[ -z $(git status --porcelain) ]] || { echo 'Working tree must be clean.' >&2; exit 1; }
+[[ $(git rev-parse HEAD) == "$(git rev-parse origin/main)" ]] || { echo 'Update main first.' >&2; exit 1; }
+[[ -f .env.production ]] || { echo 'Create .env.production as documented.' >&2; exit 1; }
+[[ $(stat -c %a .env.production) == 600 ]] || { echo '.env.production must have mode 600.' >&2; exit 1; }
+docker network inspect multisite_proxy >/dev/null
+umask 077
+mkdir -p .deployment/backups
+export DEVLOOP_REVISION=$(git rev-parse HEAD)
+export DEVLOOP_IMAGE="local/devloop:$DEVLOOP_REVISION"
+compose=(docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml)
+"${compose[@]}" config --quiet
+docker build --build-arg "REVISION=$DEVLOOP_REVISION" -t "$DEVLOOP_IMAGE" .
+# Preserve the previous release and database before changing the schema.
+if [[ -f .deployment/current-image ]]; then
+  cp .deployment/current-image .deployment/previous-image
+fi
+if [[ -n $("${compose[@]}" ps -q db) ]]; then
+  backup=".deployment/backups/$(date -u +%Y%m%dT%H%M%SZ).dump"
+  "${compose[@]}" exec -T db pg_dump -U devloop -d devloop -Fc > "$backup"
+  [[ -s "$backup" ]]
+fi
+"${compose[@]}" up -d --wait db
+# Stop only this project's processes during migration. A failure leaves them stopped.
+"${compose[@]}" stop web worker
+"${compose[@]}" run --rm --no-deps migrate
+"${compose[@]}" up -d --no-build --wait --wait-timeout 120
+"${compose[@]}" exec -T worker python -m devloop.worker --once
+"${compose[@]}" exec -T web python -c \
+  'import json, os, urllib.request; data=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready")); assert data["status"] == "ready" and data["revision"] == os.environ["DEVLOOP_REVISION"]; print(data)'
+printf '%s\n' "$DEVLOOP_IMAGE" > .deployment/current-image
+printf '%s\n' "$DEVLOOP_REVISION" > .deployment/current-revision
+printf 'Deployed %s. Complete HTTPS verification per docs/deployment.md.\n' "$DEVLOOP_REVISION"

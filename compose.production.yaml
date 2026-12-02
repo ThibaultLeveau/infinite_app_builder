@@ -1,0 +1,34 @@
+name: devloop
+
+x-production-environment: &production-environment
+  DEVLOOP_ENVIRONMENT: development
+  DEVLOOP_ALLOWED_HOSTS: dev.thibault-leveau.com,localhost,127.0.0.1,devloop-web
+  DEVLOOP_PUBLIC_BASE_URL: https://dev.thibault-leveau.com
+  DEVLOOP_DATABASE_URL: ${DEVLOOP_DATABASE_URL:?Set the database URL in .env.production}
+
+services:
+  db:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${DEVLOOP_POSTGRES_PASSWORD:?Set a unique database password in .env.production}
+  migrate:
+    image: ${DEVLOOP_IMAGE:?Set the immutable release image}
+    environment: *production-environment
+  web:
+    image: ${DEVLOOP_IMAGE:?Set the immutable release image}
+    ports: !reset []
+    environment: *production-environment
+    networks:
+      database: {}
+      proxy:
+        aliases: [devloop-web]
+  worker:
+    image: ${DEVLOOP_IMAGE:?Set the immutable release image}
+    environment: *production-environment
+
+networks:
+  database:
+    internal: true
+  proxy:
+    external: true
+    name: multisite_proxy
