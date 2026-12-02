@@ -5,11 +5,31 @@ import os
 import selectors
 import subprocess
 import time
+from ipaddress import ip_address
 from uuid import UUID, uuid4
 
 
 class RunnerError(Exception):
     pass
+
+
+def database_address(container_id):
+    """Resolve only this Compose database's private bridge, without publishing a port."""
+    inspected = DockerRunner.command("container", "inspect", container_id)
+    if inspected.returncode:
+        raise RunnerError("The database container is unavailable")
+    config = json.loads(inspected.stdout)[0]
+    labels = config["Config"].get("Labels") or {}
+    if labels.get("com.docker.compose.service") != "db":
+        raise RunnerError("The configured container is not a Compose database")
+    network_name = labels.get("com.docker.compose.project", "") + "_database"
+    network = config["NetworkSettings"]["Networks"].get(network_name)
+    if not network or not network.get("IPAddress"):
+        raise RunnerError("The project database bridge address is unavailable")
+    address = ip_address(network["IPAddress"])
+    if not address.is_private or address.is_loopback or address.is_unspecified:
+        raise RunnerError("The database bridge must use a private address")
+    return str(address)
 
 
 class DockerRunner:

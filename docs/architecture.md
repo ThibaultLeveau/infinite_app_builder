@@ -57,9 +57,11 @@ Models do not authorize actions or choose release policy.
 
 Local application/database ports bind to loopback. Hosted web joins the existing
 proxy network and has no published host port. Database, worker and publisher use
-the private internal network; the database additionally exposes a loopback-only
-port to the host broker. The broker runs as a lingering systemd user service
-under the deploy account, using a protected environment file. This account and
+the private internal network, with no published database port. Deployment resolves
+the database's private bridge address for the trusted host broker. The broker runs
+as a lingering systemd user service under the deploy account, using a protected
+environment file and a per-revision installed package/migration directory. The
+service does not import editable code from the working checkout. This account and
 Docker access are trusted infrastructure, not an isolation boundary for target code.
 
 The shared Caddy handler preserves Basic authentication and legacy subpaths,

@@ -65,8 +65,8 @@ Do not print rendered Compose configuration or completed environment files.
 Compose-only variables include `DEVLOOP_PORT=8010`, `DEVLOOP_DB_PORT=55432`,
 `DEVLOOP_POSTGRES_PASSWORD` and the immutable `DEVLOOP_IMAGE`. Local Compose
 constructs its database URL using the `db` service. Production removes the web
-port and publishes the database only at `127.0.0.1:55433` for the host broker
-(`DEVLOOP_RUNNER_DB_PORT`). Only web receives operator/CSRF secrets; other services receive
+and database host ports. The hosted broker connects to the private bridge address
+resolved from this Compose project's database container. Only web receives operator/CSRF secrets; other services receive
 no operator credentials. Integration profile fields are database records, not
 process environment settings. References are not resolved in this release.
 
@@ -89,6 +89,12 @@ link refers to that server’s root in standalone docs mode. In the packaged app
 The wheel contains Python, templates and assets. The release image also contains
 migrations, the Alembic configuration and built docs; a wheel is not a complete
 deployment artifact. Never create schemas at application startup.
+
+Production additionally installs a non-editable broker package and locked runtime
+dependencies under `.deployment/runner-releases/<SHA>/.venv`, with a copy of that
+revision's Alembic files. The service uses Python isolated mode and that release
+as its working directory. Work in a later feature branch cannot change the
+running/restarted broker's imports or migration head.
 
 For the complete local stack use `make demo`: it builds both images, starts
 Compose and runs the trusted broker in the foreground. In direct Python
@@ -164,7 +170,8 @@ make smoke
 
 Unit checks cover HTTP contracts, operator authentication, CSRF, masked errors,
 input limits and unsupported modes. Integration checks use a uniquely named
-PostgreSQL container on a random loopback port and refuse any database other than
+PostgreSQL container on a unique internal Docker bridge, with no published ports,
+and refuse any database other than
 `devloop_test`. They exercise migration/readiness, a new app instance, the active
 worker, saved HTML/API flows, ownership constraints, concurrent retries and stale
 versions. Real isolated fixture tests cover parallel branches, failure iterations,
@@ -174,9 +181,15 @@ compares counts for all workspace/workflow entities. Cleanup removes only the
 disposable test containers and image.
 
 Smoke checks build the real image in an isolated Compose project, exercise pages,
-docs, health, assets, saves and a real fixture revision run; restart web/worker/
+docs, health, assets, saves and a real fixture revision run through a separately
+installed broker package; restart web/worker/
 publisher/runner and recheck persisted evidence and idempotent replay.
 Its cleanup removes only the smoke stack and volume.
+
+Integration/deployment runner checks use Linux Docker Engine host-to-bridge
+access, matching the VPS and CI. Docker Desktop's VM networking does not expose
+those private addresses directly to its host; use a Linux development/CI runner
+for these checks. The local `make demo` path still uses loopback-published ports.
 
 For browser verification, use `scripts/browser-check.cjs` and
 `scripts/browser-workflows.cjs` with Playwright available

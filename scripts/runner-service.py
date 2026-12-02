@@ -4,9 +4,9 @@ import argparse
 import os
 from pathlib import Path
 
-from dotenv import dotenv_values
 from sqlalchemy.engine import make_url
 
+from devloop.execution.docker import database_address
 from devloop.settings import Settings
 
 
@@ -14,21 +14,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--database-container", required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     source = root / ".env.production"
     if source.stat().st_mode & 0o077:
         raise SystemExit("Production environment must be protected with mode 600")
     settings = Settings(_env_file=source)
-    config = dotenv_values(source)
-    port = int(
-        os.environ.get("DEVLOOP_RUNNER_DB_PORT", config.get("DEVLOOP_RUNNER_DB_PORT") or "55433")
+    url = make_url(settings.database_url.get_secret_value()).set(
+        host=database_address(args.database_container), port=5432
     )
-    if not 1024 <= port <= 65535:
-        raise SystemExit("Invalid runner database port")
-    url = make_url(settings.database_url.get_secret_value()).set(host="127.0.0.1", port=port)
     destination = root / ".deployment"
     destination.mkdir(mode=0o700, exist_ok=True)
+    release = destination / "runner-releases" / args.revision
+    if not (release / ".venv/bin/python").is_file() or not (release / "alembic.ini").is_file():
+        raise SystemExit("Prepare the immutable runner release before generating its service")
     values = {
         "DEVLOOP_DATABASE_URL": url.render_as_string(hide_password=False),
         "DEVLOOP_RUNNER_IMAGE": args.image,
@@ -52,16 +52,18 @@ After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory={root}
+WorkingDirectory={release}
 EnvironmentFile={environment}
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
-ExecStart={root}/.venv/bin/python -m devloop.runner
+ExecStart={release}/.venv/bin/python -I -m devloop.runner
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=45
 NoNewPrivileges=true
 RestrictSUIDSGID=true
 UMask=0077
+StandardOutput=append:{destination}/runner.log
+StandardError=append:{destination}/runner.log
 
 [Install]
 WantedBy=default.target

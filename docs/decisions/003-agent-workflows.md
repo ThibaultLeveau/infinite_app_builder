@@ -56,3 +56,17 @@ Fixture artifacts and run history now need backups alongside workspace data.
 Real providers, target selection and publication credentials need verified
 configuration before any future live activation. Automatic target merge/deploy
 is outside this fixture delivery.
+
+## Deployment verification correction (2026-12-02)
+
+The first rollout's heartbeat gate found that Docker did not publish the requested
+loopback port for the internal database network. Host access to the existing
+private bridge address was verified. The follow-up in issue #5 resolves that
+address at deployment and publishes no database host port. This corrects the
+connection detail above without adding a network/service or changing the approved
+host-broker trust boundary. The original decision text remains preserved.
+
+The broker is installed as a non-editable, per-revision package with matching
+migration metadata. Its user service runs that release in Python isolated mode,
+so edits or future branches in the shared checkout cannot change production
+imports after a restart. This is release packaging within the approved service.

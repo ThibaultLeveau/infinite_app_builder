@@ -6,8 +6,8 @@
 - VPS checkout: `/home/deploy/projects/dev.thibault-leveau.com`.
 - Compose project: `devloop` using `compose.yaml` + `compose.production.yaml`.
 - Web upstream: `devloop-web:8000` on existing external network `multisite_proxy`.
-- Database/worker/publisher: private `devloop_database` network. Database alone
-  exposes `127.0.0.1:55433` for the trusted host runner; web has no host port.
+- Database/worker/publisher: private `devloop_database` network, with no published
+  database or web host ports. The trusted host runner uses the database bridge address.
 - Runner: `devloop-runner.service`, a lingering systemd user service under deploy.
 - Persistent volume: `devloop_postgres_data`.
 - Shared proxy container: `multisite-platform-caddy-1`.
@@ -112,14 +112,14 @@ export DEVLOOP_IMAGE=$(cat .deployment/current-image)
 docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml ps -a
 docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml logs --tail=50 web worker publisher
 systemctl --user status devloop-runner.service
-journalctl --user -u devloop-runner.service -n 50 --no-pager
+tail -50 .deployment/runner.log
 ```
 
 ## Host runner operations
 
 Deployment requires Python 3.13, uv, Docker access for the deploy account, and a
 working systemd user manager. `scripts/runner-service.py` writes mode-600
-`.deployment/runner.env` with only the loopback database URL, runner image,
+`.deployment/runner.env` with only the private database URL, runner image,
 revision, slot count and job timeout. It copies no operator/provider secrets.
 The generated unit lives at `~/.config/systemd/user/devloop-runner.service`.
 `loginctl enable-linger deploy` keeps it running after logout; deployment enables
@@ -129,7 +129,21 @@ provisioned by its administrator before declaring execution available.
 The account and container-engine access are trusted infrastructure. The service
 runs no target code on the host. Job containers receive no home mounts, sockets
 or credentials. The app/worker/publisher images need no Docker access. Preserve
-the loopback-only database binding; do not expose it on a public interface.
+the private network and absence of database host ports. Docker's internal network
+does not publish the configured loopback port on this host. Deployment instead
+inspects the selected Compose database container and resolves its existing private
+bridge address; Linux host-to-bridge access needs no extra network or public port.
+After recreating the database independently of deployment, rerun `make deploy`
+so the service configuration follows any changed private address.
+
+`scripts/prepare-runner-release.py` installs a non-editable package and locked
+runtime dependencies under `.deployment/runner-releases/<SHA>`, with pinned
+migration metadata. The unit runs that release with Python `-I`, not the editable
+development environment. Keep the current and previous releases; remove old
+directories only after verifying no service references them. Do not edit a
+running release. Broker logs are masked and appended to protected
+`.deployment/runner.log`; archive/rotate this file during a stopped service
+window when needed. It is not part of the application database backup.
 
 Use `systemctl --user stop devloop-runner.service` to stop the broker. Its signal
 handler terminates its jobs and reconciles slots; forcibly interrupted jobs are
@@ -240,8 +254,9 @@ performs a synthetic dump/restore check in its own disposable container.
 
 For a compatible schema, stop the host runner, set `DEVLOOP_IMAGE` to the recorded
 previous immutable image, then use the same production Compose arguments with
-`up -d --no-build --no-deps web worker publisher`. Generate the runner environment
-and unit for that exact revision/image, install it, reload the user manager and
+`up -d --no-build --no-deps web worker publisher`. Use the retained broker release
+for that revision (or prepare it from its validated checkout), then generate the
+runner environment/unit with the current database container ID, install it, reload the user manager and
 restart the runner as in `scripts/deploy.sh`. Verify all process/image revisions,
 isolation, readiness, and HTTPS
 before updating `.deployment/current-image` / `current-revision` to match. Do not
