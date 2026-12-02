@@ -1,54 +1,54 @@
 # DevLoop
 
-Foundation for a single-operator continuous application development platform.
-The platform lives in `ThibaultLeveau/infinite_app_builder`; the applications it
-will eventually work on belong in separate target repositories.
+A focused personal workspace for projects, conversations, and continuous
+development. The platform lives here; target applications belong in separate
+repositories.
 
-**Current phase: initialization only.** A runnable web shell, health/status API,
-PostgreSQL/Alembic baseline, inert worker, CI, and documentation are available.
-Objective scheduling, agent execution, GitHub publication, and the end-to-end demo
-are **not implemented**. The attached product brief is a future specification,
-not a claim that those features exist.
+**Available:** persistent projects and project folders, saved chats, GitHub/Codex/
+remote SSH configuration profiles, and per-project loop settings. The interface
+and searchable documentation share a restrained, Codex-inspired design.
 
-- Development site: <https://dev.thibault-leveau.com> (existing password gate).
-- [Usage guide](docs/usage.md) — start, inspect, stop, and troubleshoot the foundation.
-- [Technical guide](docs/technical.md) — actual modules, configuration, and checks.
-- [Next prompt](docs/next-steps.md) — exact handoff and suggested continuation prompt.
-- [Architecture](docs/architecture.md), [roadmap](docs/evolution.md),
-  [deployment](docs/deployment.md), [decisions](docs/decisions/001-foundation.md).
-- [Agent instructions](AGENTS.md) — required delivery workflow.
+**Execution is not available yet.** Chats save messages without AI replies.
+Profiles are not connected, loop settings do not schedule work, and the worker
+remains inert. Live mode is rejected.
+
+- [Workspace](https://dev.thibault-leveau.com) · [Hosted guides](https://dev.thibault-leveau.com/documentation/)
+- [Usage](docs/usage.md) · [API](docs/api.md) · [Technical guide](docs/technical.md)
+- [Design system](docs/design.md) · [Architecture](docs/architecture.md) · [Next steps](docs/next-steps.md)
+- [Deployment and backups](docs/deployment.md) · [Agent instructions](AGENTS.md)
 
 ## Start locally
 
-Requires Git and Docker with Compose v2.24.4 or newer. From a clean checkout:
+Requires Git and Docker with Compose v2.24.4 or newer:
 
 ```bash
 docker compose up --build -d --wait
 ```
 
-Open <http://localhost:8010> and <http://localhost:8010/documentation/>.
-PostgreSQL persists in a named volume; the worker only reports that scheduling is
-not implemented. No GitHub/Codex credentials are required or used.
+Open <http://localhost:8010> and create your first project. Guides are at
+<http://localhost:8010/documentation/>. No integration credentials are needed.
+Local ports bind to loopback; do not expose this unauthenticated local mode publicly.
+The hosted deployment uses its existing password gate plus verified operator access.
 
 ```bash
 docker compose logs --tail=50 web worker
-docker compose down                 # keeps the database volume
+docker compose down                 # preserves projects, chats and settings
 ```
 
 ## Develop and verify
 
-Install Python 3.13 and [uv](https://docs.astral.sh/uv/getting-started/installation/)
-(the validated tool version is 0.13.7), then:
+Install Python 3.13 and uv (validated version 0.13.7), then:
 
 ```bash
 uv sync --locked
 make check
 make test
 make build
-make integration   # uses its own disposable PostgreSQL container
-make smoke         # isolated Compose deployment; cleans up its own test volume
+make integration   # disposable PostgreSQL: transactions, migration and restart
+make smoke         # isolated Docker stack: HTTP, docs, saves and restart
 ```
 
 `make docs` serves the guides at <http://127.0.0.1:8011>.
-See the [technical guide](docs/technical.md) for running Python directly and the
-[usage guide](docs/usage.md) for the exact expected behavior today.
+See the [technical guide](docs/technical.md) for browser verification and direct
+Python development. Follow the issue → branch → checks → review → PR → merge →
+deploy workflow in `AGENTS.md`.

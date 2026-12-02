@@ -1,0 +1,48 @@
+{% from 'icons.html' import icon %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="DevLoop — a focused workspace for your projects and conversations.">
+  <title>{% block title %}Workspace{% endblock %} · DevLoop</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
+    <div class="sidebar-brand"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">{{ icon('codex', 23) }}</span>DevLoop</a><button type="button" class="icon-button mobile-only" data-sidebar-close aria-label="Close navigation">{{ icon('close') }}</button></div>
+    <nav class="primary-nav" aria-label="Workspace">
+      <a class="nav-link {{ 'active' if section|default('home') == 'home' }}" href="/" {% if section|default('home') == 'home' %}aria-current="page"{% endif %}>{{ icon('project') }}<span>Workspace</span></a>
+      <a class="nav-link" href="/projects/new">{{ icon('plus') }}<span>New project</span></a>
+    </nav>
+    <div class="sidebar-scroll">
+      <div class="nav-label">Projects<a class="icon-button" href="/projects/new" aria-label="Create a project">{{ icon('plus', 17) }}</a></div>
+      {% for item in projects|default([]) %}
+        <a class="nav-link project-link {{ 'active' if project is defined and project and project.id == item.id }}" href="/projects/{{ item.id }}">{{ icon('folder', 18) }}<span class="truncate">{{ item.name }}</span></a>
+        {% if project is defined and project and project.id == item.id %}
+          <div class="project-children">
+          {% for folder in folders|default([]) %}<a class="nav-link {{ 'active' if selected_folder|default(none) == folder.id }}" href="/projects/{{ project.id }}?folder={{ folder.id }}">{{ icon('folder', 16) }}<span class="truncate">{{ folder.name }}</span></a>{% endfor %}
+          {% for item_chat in sidebar_chats|default([]) %}<a class="nav-link {{ 'active' if chat is defined and chat and chat.id == item_chat.id }}" href="/chats/{{ item_chat.id }}">{{ icon('chat', 16) }}<span class="truncate">{{ item_chat.title }}</span></a>{% endfor %}
+          </div>
+        {% endif %}
+      {% else %}<p class="sidebar-empty">Your projects will live here.</p>{% endfor %}
+    </div>
+    <nav class="sidebar-bottom" aria-label="Resources">
+      <a class="nav-link {{ 'active' if section|default('') == 'settings' }}" href="/settings">{{ icon('settings') }}<span>Settings</span></a>
+      <a class="nav-link" href="/documentation/">{{ icon('book') }}<span>Documentation</span></a>
+      <div class="workspace-identity"><span class="avatar" aria-hidden="true">D</span><div><strong>Personal workspace</strong><span>Demo environment</span></div></div>
+    </nav>
+  </aside>
+  <div class="sidebar-backdrop" data-sidebar-close hidden></div>
+  <div class="workspace">
+    <header class="topbar"><div class="breadcrumb"><button type="button" class="icon-button mobile-only" data-sidebar-open aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">{{ icon('menu') }}</button>{% block breadcrumb %}<span>Workspace</span>{% endblock %}</div><div class="topbar-actions">{% block actions %}<span class="badge">Demo</span>{% endblock %}</div></header>
+    <main id="main" tabindex="-1" class="page {% block main_class %}{% endblock %}">
+      {% if notice|default('') %}<div class="notice" role="status">{{ icon('check', 18) }}{{ notice }}</div>{% endif %}
+      {% if error|default('') %}<div class="notice error" role="alert">{{ icon('info', 18) }}<span>{{ error }}</span></div>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+    <footer class="workspace-footer"><span>No agents are running</span><a href="/documentation/next-steps/">What’s next</a><span class="revision">v{{ version }} · {{ revision[:8] }}</span></footer>
+  </div>
+</body>
+</html>

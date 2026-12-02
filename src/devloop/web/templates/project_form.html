@@ -1,0 +1,17 @@
+{% extends 'base.html' %}{% from 'forms.html' import hidden, field, textarea %}
+{% block title %}{{ 'Project settings' if project else 'New project' }}{% endblock %}
+{% block main_class %}narrow{% endblock %}
+{% block breadcrumb %}<a href="/">Workspace</a><span class="separator">/</span><span>{{ 'Project settings' if project else 'New project' }}</span>{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">{{ 'MAKE IT YOURS' if project else 'A NEW BEGINNING' }}</p><h1>{{ 'Project settings' if project else 'Give your idea a home.' }}</h1><p class="muted">{{ 'The context behind your conversations.' if project else 'Start with a name. The rest can come later.' }}</p></div></div>
+{% if project %}<nav class="settings-tabs" aria-label="Project settings"><a class="active" href="/projects/{{ project.id }}/settings" aria-current="page">General</a><a href="/projects/{{ project.id }}/loop">Loop settings</a></nav>{% endif %}
+<form method="post">
+  {{ hidden(csrf, request_key) }}{% if project %}<input type="hidden" name="version" value="{{ values.get('version', project.version) }}">{% endif %}
+  <div class="form-section"><div class="form-grid">
+    {{ field('name', 'Project name', values, placeholder='My next idea', required=true, max=100, full=true) }}
+    {{ textarea('description', 'Description', values, placeholder='What are you building? What matters most?', help='A short description to keep the project focused.', max=2000) }}
+    {{ field('repository', 'GitHub repository', values, placeholder='owner/repository', help='Optional. A separate target repository, in owner/repository format. This does not connect to GitHub.', max=200, full=true) }}
+  </div></div>
+  <div class="form-actions"><a class="button subtle" href="{{ '/projects/' ~ project.id if project else '/' }}">Cancel</a><button class="button primary" type="submit">{{ 'Save project' if project else 'Create project' }}</button></div>
+</form>
+{% endblock %}

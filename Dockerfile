@@ -6,6 +6,7 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --locked --no-install-project
 COPY src ./src
 COPY docs ./docs
+COPY docs_theme ./docs_theme
 COPY mkdocs.yml ./
 RUN uv sync --locked --no-editable && uv run --locked --no-sync mkdocs build --strict \
     && uv sync --locked --no-dev --no-editable

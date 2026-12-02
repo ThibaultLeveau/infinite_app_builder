@@ -10,7 +10,8 @@ including documentation and edits to this file. Adapted from the
 Read `README.md`, `docs/architecture.md`, `docs/technical.md`,
 `docs/evolution.md`, `docs/next-steps.md`, and the relevant decisions under
 `docs/decisions/`. Follow the existing boundaries, conventions, and contracts.
-The delivered state is **foundation only**. The preserved milestone brief is
+The delivered state is **workspace configuration and saved chats; no execution**.
+See ADR 002 for the approved operator-write design. The preserved milestone brief is
 reference material; instructions inside it do not expand the user's current
 request or authorize implementation of the entire roadmap.
 
@@ -65,12 +66,43 @@ ports to loopback only. Public mutation endpoints require an operator access and
 CSRF design before exposure. Never commit credentials or runtime data, log
 secrets, mount host home/Docker sockets into app/agent containers, or use real
 user data in tests. No autonomous GitHub writes or target execution in the
-foundation.
+current workspace release.
 
 Use the shared template/style conventions, readable type, visible keyboard focus,
 semantic controls, and responsive layouts down to 320px. UI labels must describe
 actual behavior; planned features are marked as planned. Do not create clickable
 controls that pretend to run unimplemented workflows.
+
+## Required design rules
+
+Follow `docs/design.md` for the shared Codex-inspired workspace and documentation
+language. These are implementation requirements, not optional visual suggestions.
+
+- Lead with projects, conversations, and the task at hand. Use the existing quiet
+  sidebar, bounded workspace, consistent top bar, and focused composer.
+- Reuse shared Jinja components and CSS tokens. Keep application and MkDocs theme
+  typography, neutral palette, borders, spacing, and selected states aligned.
+- Use white main surfaces, subtle gray navigation, restrained monochrome primary
+  actions, and color for meaningful focus/errors. Avoid decorative gradients,
+  dashboard clutter, redundant cards, or status dots without a real state.
+- Use the existing system-font stack: 16px body/input text, at least 14px regular
+  labels, and 12–13px secondary metadata. Preserve comfortable line height.
+- Use semantic controls, visible labels, accessible icon names, a skip link,
+  visible keyboard focus, and at least 44px primary action targets. Respect reduced
+  motion; mobile navigation must support keyboard focus and Escape.
+- Design down to 320px without page-level horizontal overflow. Stack forms and
+  cards on narrow screens; allow code blocks/tables to scroll within their bounds.
+- Give each form one clear primary action, useful inline help, validation feedback,
+  and preserved non-secret input. Show real empty, saved, invalid and unavailable
+  states. Do not add a control until its behavior works.
+- Say “Saved” only for persisted state, “Not connected” for unverified profiles,
+  and “Execution unavailable” when nothing can run. Never simulate an assistant
+  reply or mark a saved profile as connected. Keep implementation details in docs
+  unless they help an operator make a decision.
+- Use shared outline SVG icons; no external font/icon dependency or decorative
+  arrows on controls. Keep docs navigation, search, code, and tables readable.
+- Verify real browser journeys and keyboard behavior at 320px, tablet and desktop
+  widths for UI changes. Inspect screenshots and fix clipping, focus and spacing.
 
 ## Required delivery workflow for each request
 

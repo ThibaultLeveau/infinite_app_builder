@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{{ config.site_description }}"><meta name="robots" content="noindex, nofollow">
+  <title>{{ page.title if page else 'Documentation' }} · DevLoop</title>
+  <link rel="stylesheet" href="{{ 'css/docs.css'|url }}"><script src="{{ 'js/docs.js'|url }}" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<aside class="docs-sidebar">
+  <a class="brand" href="{{ config.extra.app_url }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"/></svg>DevLoop<span>Docs</span></a>
+  <button class="search-button" type="button" data-search-open><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>Search documentation<span>/</span></button>
+  <button class="mobile-nav" type="button" aria-expanded="false" aria-controls="docs-navigation">Browse documentation</button>
+  <nav id="docs-navigation" aria-label="Documentation">
+    <div class="nav-caption">WORKSPACE GUIDE</div>
+    {% macro navigation(items) %}{% for item in items %}{% if item.children %}<div class="nav-group"><span>{{ item.title }}</span>{{ navigation(item.children) }}</div>{% else %}<a href="{{ item.url|url }}" class="{{ 'active' if item.active }}" {% if item.active %}aria-current="page"{% endif %}>{{ item.title }}</a>{% endif %}{% endfor %}{% endmacro %}
+    {{ navigation(nav) }}
+  </nav>
+  <div class="sidebar-footer"><a href="{{ config.extra.app_url }}">Back to workspace</a><a href="{{ config.repo_url }}">View source on GitHub</a></div>
+</aside>
+<div class="docs-workspace">
+  <header class="docs-header"><span>Documentation<span class="separator">/</span>{{ page.title if page else 'Guide' }}</span><span class="version-label">Workspace preview</span></header>
+  <div class="docs-layout"><main id="content" tabindex="-1"><article class="prose">{% if page %}{{ page.content }}{% endif %}</article>
+    {% if page %}<footer class="page-navigation">{% if page.previous_page %}<a href="{{ page.previous_page.url|url }}"><span>Previous</span>{{ page.previous_page.title }}</a>{% endif %}{% if page.next_page %}<a href="{{ page.next_page.url|url }}"><span>Next</span>{{ page.next_page.title }}</a>{% endif %}</footer>{% endif %}
+    <div class="docs-footer">Built with care. Kept close to the code.</div>
+  </main>
+  {% if page and page.toc %}<aside class="table-of-contents" aria-label="On this page"><p>ON THIS PAGE</p>{% for toc in page.toc %}{% for item in toc.children %}<a href="{{ item.url }}">{{ item.title }}</a>{% endfor %}{% endfor %}</aside>{% endif %}</div>
+</div>
+<dialog id="docs-search" aria-labelledby="search-title"><div class="search-heading"><h2 id="search-title">Search the guides</h2><form method="dialog"><button type="submit" aria-label="Close search">Close</button></form></div><label class="sr-only" for="search-input">Search documentation</label><input id="search-input" type="search" placeholder="Projects, credentials, deployment…" autocomplete="off" data-index="{{ 'search/search_index.json'|url }}" data-base="{{ base_url }}/"><p id="search-status" role="status">Type a few words to find a guide.</p><div id="search-results"></div></dialog>
+</body>
+</html>

@@ -1,4 +1,4 @@
-"""Read-only foundation HTTP application."""
+"""Workspace HTTP application; the separate worker remains inert."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -6,24 +6,30 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from devloop import __version__
 from devloop.settings import Settings
 from devloop.storage.database import database_ready, make_engine
+from devloop.storage.workspace import WorkspaceError, WorkspaceRepository
+from devloop.web import api, pages
+from devloop.web.security import MAX_BODY_BYTES, OperatorAccess
+from devloop.workflow.workspace import Workspace
 
 WEB_ROOT = Path(__file__).parent
 
 
 class PlatformStatus(BaseModel):
     name: str = "DevLoop"
-    phase: Literal["foundation"] = "foundation"
+    phase: Literal["workspace"] = "workspace"
     mode: Literal["demo"] = "demo"
     scheduling_enabled: bool = False
+    execution_enabled: bool = False
     version: str = __version__
     revision: str
 
@@ -43,18 +49,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine.dispose()
 
     app = FastAPI(
-        title="DevLoop foundation API",
+        title="DevLoop workspace API",
         version=__version__,
-        description="Read-only foundation. Objective workflows are planned for milestone 1.",
+        description=(
+            "Projects, folders, saved chats, integration profiles and loop settings. "
+            "AI execution and scheduling are unavailable. Mutations require operator access, "
+            "CSRF protection (or an operator API key), and an Idempotency-Key UUID."
+        ),
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
+        max_body_size=MAX_BODY_BYTES,
     )
     app.state.settings = settings
     app.state.engine = engine
+    app.state.workspace = Workspace(WorkspaceRepository(engine))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.host_names)
-    templates = Jinja2Templates(directory=WEB_ROOT / "templates")
+    access = OperatorAccess(settings)
+    app.middleware("http")(access.dispatch)
 
     @app.middleware("http")
     async def response_headers(request: Request, call_next):
@@ -65,13 +78,47 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-    def home(request: Request):
-        return templates.TemplateResponse(
+    def problem(request: Request, code: str, message: str, status: int):
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+        return pages.templates.TemplateResponse(
             request=request,
-            name="index.html",
-            context={"version": __version__, "revision": settings.revision},
+            name="error.html",
+            status_code=status,
+            context={
+                "error": message,
+                "status": status,
+                "version": __version__,
+                "revision": settings.revision,
+                "projects": [],
+            },
         )
+
+    @app.exception_handler(WorkspaceError)
+    async def workspace_error(request: Request, error: WorkspaceError):
+        status = 404 if error.code == "not_found" else 409 if "conflict" in error.code else 422
+        return problem(request, error.code, error.message, status)
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(request: Request, _error: SQLAlchemyError):
+        return problem(
+            request,
+            "unavailable",
+            "Your workspace is temporarily unavailable. Please try again shortly.",
+            503,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, _error: RequestValidationError):
+        return problem(
+            request,
+            "invalid_input",
+            "Check the request fields, identifiers and Idempotency-Key.",
+            422,
+        )
+
+    app.include_router(api.router)
+    app.include_router(pages.router)
 
     @app.get("/health/live", response_model=Health, tags=["Health"])
     def live():

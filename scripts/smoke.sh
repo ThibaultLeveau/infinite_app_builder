@@ -5,6 +5,7 @@ project="devloop-smoke-$$"
 export DEVLOOP_PORT=0 DEVLOOP_DB_PORT=0
 export DEVLOOP_IMAGE="local/devloop:$project"
 export DEVLOOP_REVISION=${DEVLOOP_REVISION:-$(git rev-parse HEAD)}
+export DEVLOOP_OPERATOR_API_TOKEN=disposable-smoke-operator-token-0000000000
 compose=(docker compose --env-file .env.example -p "$project" -f compose.yaml)
 cleanup() { "${compose[@]}" down --volumes --remove-orphans >/dev/null; }
 trap cleanup EXIT
