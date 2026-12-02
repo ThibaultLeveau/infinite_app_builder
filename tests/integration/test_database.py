@@ -57,4 +57,4 @@ def test_migration_readiness_restart_and_worker(tmp_path, monkeypatch):
         timeout=15,
     )
     assert result.returncode == 0, result.stderr
-    assert "scheduling is not implemented" in result.stderr
+    assert "Workflow scheduler ready" in result.stderr

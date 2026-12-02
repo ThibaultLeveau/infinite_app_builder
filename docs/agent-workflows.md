@@ -1,139 +1,123 @@
-# Agent workflows — execution proposal
+# Agent workflows
 
-**Proposed; architecture approval is pending.**
-[Issue #5](https://github.com/ThibaultLeveau/infinite_app_builder/issues/5) tracks
-concurrent agents, iterative workflows and a live graph. This document does not
-enable execution. The deployed workspace remains unchanged.
+[ADR 003](decisions/003-agent-workflows.md) records Thibault’s approval for the
+isolated runner, separate publisher and disposable fixture first. This delivery
+adds running workflows, bounded revision loops and a live graph to the workspace.
 
-## Workflow and roles
+## Run the fixture
 
-An operator starts an objective with success criteria and explicit limits. A
-planner proposes a bounded dependency graph. Independent developers work in
-separate checkouts; dependent tasks wait for verified predecessor results.
-Deterministic checks and a read-only reviewer evaluate changes. A user agent
-evaluates named journeys when an approved test environment is available.
+Open a project’s **Workflows**, choose **New fixture run**, and start a run.
+No provider credential is needed. The bundled synthetic task application has two
+bugs: completing a task is not persisted, and its completed-task count is wrong.
+The run name labels this fixed scope; it is not an arbitrary executable objective.
+Each run gets its own disposable Git repository. The platform and saved project
+repository are never used as execution targets.
 
 ```text
-Objective -> Planner -> Developer A -> Checks -> Review A --+
-                    |                                     |
-                    +-> Developer B -> Checks -> Review B --+-> Integrate
-                                                               |
-                                                          Full checks
-                                                               |
-                                                        User journeys
-                                                               |
-                                                        Draft publication
+Planner -> Developer: persistence -> Verify -> Review --+
+       |                                               |
+       +-> Developer: counting ----> Verify -> Review --+-> Integrate & test
+                                                            |
+                                                       User journeys
+                                                            |
+                                                    Simulated draft PR
 
-Failed checks / requested changes -> bounded revision -> checks / review again
-Missing access / exhausted limits -> visible blocked or exhausted state
+Failed verification / requested changes -> revision -> verification / review
 ```
 
-The scheduler owns every transition and limit. A review approval is not
-permission to publish, merge or deploy. Target publication ends at a draft PR;
-automatic target merges and deployments require their own release-policy scope.
-Existing loop preferences never start work merely because this feature ships.
+Planner, developer, reviewer and user roles have bounded, validated structured
+outputs. Fixture implementations are deterministic, with no model calls. The
+reviewer runs regression checks; the user role exercises named CLI/library
+journeys. These are not browser or model-based assessments. Planner output must
+match the two independent fixture tasks; arbitrary graphs are not accepted yet.
 
-## Execution boundary to approve
+Developers demonstrate failing baseline checks, make real source edits and
+create actual Git commits. Verification and integration execute real subprocess
+checks. The final evidence includes check exits/output, baseline failures, diff
+and commit SHA. Only the publisher writes the **simulated** draft record; there
+is no GitHub PR URL, external branch, merge or deployment. Local Git objects are
+disposable; source artifacts, evidence and commit identities persist in PostgreSQL.
 
-Keep the existing web, worker and PostgreSQL stack. Add a trusted runner broker
-as a host service, outside all web and agent containers. Only this broker talks
-to the container engine. Its interface accepts a recorded job identifier and
-lease generation, never arbitrary container-engine options from an agent.
+Three scenarios make verification repeatable:
 
-Each target job gets a disposable, unprivileged container and scratch checkout.
-The broker fixes the image and bounds CPU, memory, process count, output and
-wall-clock time. Job containers receive no host home, container-engine socket,
-database credential, operator credential or publisher credential. Build/test
-jobs have no network by default. Provider access must be explicitly scoped and
-verified before live mode is permitted; saved references do not establish a
-connection. Docker documents the available
-[container controls](https://docs.docker.com/engine/containers/run/).
+- **Passing change:** both patches pass on their first iteration.
+- **Revision loop:** the persistence patch is deliberately incomplete once;
+  its actual failed check schedules a corrected second iteration.
+- **Persistent failure:** that patch stays incomplete until a limit stops work.
 
-Keep publication in a separate trusted process. It receives immutable reviewed
-artifacts, verifies current ownership and check evidence, and performs only the
-configured target's permitted GitHub writes. It does not run target build
-scripts, Git hooks or model instructions. Agents and target code never receive
-its GitHub credentials.
+## Concurrency and limits
 
-Verify the first end-to-end run against a disposable fixture repository, with
-real Git changes and subprocess regression checks. Label deterministic agent
-outputs and simulated GitHub publication. Live execution additionally requires
-a separately selected target, real adapters, provisioned credentials and verified
-isolation. DevLoop itself is never an implicit target.
+Every claim uses a short transaction locking the shared capacity row. Global
+capacity defaults to four occupied attempts; each project defaults to two.
+Project limits apply across its runs, not separately to each run. The runner has
+four local execution threads by default. Capacity reductions drain existing jobs;
+they do not terminate work. Priority is reconsidered before each new claim,
+without preempting active work. Publisher attempts also consume capacity.
 
-This changes service and deployment boundaries. The runner needs a protected
-service account, narrow provisioning, lifecycle management and explicit access to
-the job queue. Implementation and deployment instructions must cover cleanup,
-restart reconciliation and isolation probes before activation. Container
-configuration is a mechanism to verify, not evidence that isolation already works.
+Independent branches execute in separate containers. Integration accepts matching
+predecessor artifacts and rejects conflicting contents instead of overwriting
+them. Fixture runs have separate synthetic targets; shared live-target
+serialization is not implemented or needed for this slice.
 
-Alternatives are orchestration and the graph with target execution deferred, or
-a broker on a dedicated remote SSH host. The remote option adds pinned host-key
-verification, scoped credentials, host provisioning and reconnection handling.
-Running target code inside web/worker containers or giving agent containers the
-Docker socket does not satisfy the existing boundary.
+A run has 1–10 iterations per task, 1–3 infrastructure attempts per step,
+1–200 total invocations, and a 1–60 minute deadline. Time starts when queued and
+continues while paused. An explicit stop-on-failure option prevents revisions.
+Retries follow confirmed cleanup, without backoff in this fixture release.
+Failed infrastructure attempts still consume the invocation budget.
 
-## Concurrency and recovery
+The 20-second lease renews during execution. An expired or cancelled job remains
+occupied until the broker confirms its container was removed. Results require
+current ownership, generation, lease and deadline. Restart reconciliation fences
+stale workers and removes orphan containers belonging to this database pool.
+Engine unavailability retains occupied slots rather than assuming a job stopped.
+A stopping run reaches its final state only after all occupied attempts settle.
 
-- PostgreSQL remains the source of truth for objectives, tasks, dependencies,
-  attempts, lease generations, events and budgets. Additive migrations preserve
-  workspace records and existing idempotency receipts.
-- Claim transactions lock capacity and eligible work together. Global and
-  project limits apply across workers. PostgreSQL's
-  [locking clauses](https://www.postgresql.org/docs/17/sql-select.html#SQL-FOR-UPDATE-SHARE)
-  support queue consumers, but skipping locked rows alone does not enforce a
-  global capacity limit.
-- A claim creates an attempt and lease generation. Heartbeats renew only the
-  current generation. State writes and external operations check ownership;
-  expired workers cannot submit accepted results.
-- Lease loss does not prove a subprocess stopped. Reconciliation must terminate
-  or account for an old job before releasing its execution capacity or starting
-  a replacement. Container identity includes the attempt generation.
-- Parallel branches have separate checkouts. Integration uses verified artifacts
-  against a recorded base SHA and serializes per target. Conflicts block or
-  request another bounded iteration; they are never silently overwritten.
-- Pause stops new claims while active work settles. Cancellation becomes final
-  only after job termination is reconciled. Retry attempts and review iterations
-  are distinct, both bounded by the run's deadline and budget.
-- Stable operation identifiers and recorded publication intent support remote
-  reconciliation. After an ambiguous GitHub result, inspect existing objects
-  before retrying. A database lease alone cannot promise exactly-once remote writes.
+**Pause scheduling** stops new claims while active steps may finish. **Resume**
+continues with the original deadline. **Cancel run** requests termination and
+waits for cleanup. A completed publication may finish a paused run. Terminal runs
+are immutable; start a new run to try again. Optimistic version checks can reject
+a control if the run changed just before submission; reload and retry.
 
-## Live graph
+## Execution boundary
 
-Reuse the sidebar and typography with a larger bounded canvas for the selected
-project. Use local SVG, readable node controls and restrained state colors.
-Parallel task lanes, connecting edges and an iteration timeline explain the flow.
-Active motion represents persisted work and respects reduced-motion preferences.
+The host broker is trusted infrastructure with Docker access. It only constructs
+fixed container commands; it never runs target Python, Git hooks or tests itself.
+Jobs receive an immutable image, bounded JSON input and no environment secrets.
+They use UID 10001, no network, no host mounts, no Docker socket, a read-only root,
+dropped capabilities and no privilege escalation. Limits are 0.5 CPU, 128 MiB
+memory, 64 processes, two 16 MiB scratch filesystems, 128 KiB result output and
+60 seconds per job by default. Individual fixture subprocesses have 15-second
+limits. Startup probes verify effective controls and inaccessible protected paths.
 
-Selecting a node exposes its role, state, attempts, timestamps, review findings
-and check evidence. Support fit-to-view, zoom, keyboard selection and a readable
-list alternative on narrow screens. Contain the graph at 320px and show a real
-empty state before the first run.
+The separate publisher runs trusted platform code only. It validates passing
+integration/journey evidence and reconciles a unique per-run simulated publication
+before completing the node. Tests interrupt that gap and verify a single record
+after retry. This does not claim exactly-once behavior from a future external API.
 
-Use a versioned snapshot/event API with durable ordering and resumable updates.
-Reconnect refreshes authoritative state before displaying newer events. A
-disconnected browser reports stale status; animation must not invent progress.
-Preserve selection and focus during updates. No browser storage holds business
-state. Pause, resume, cancel and retry appear only when their server operations
-are implemented and permitted.
+The broker uses a protected environment file and loopback database connection.
+No operator or future publisher secret is forwarded to it. Web, worker and
+publisher containers receive no engine socket. See [deployment](deployment.md)
+for the user service, restart and backup procedures.
 
-## Prepared contracts and remaining work
+## Live graph and evidence
 
-The issue branch contains `agents/contracts.py` and `agents/prompts.py` for
-planner, developer, reviewer and user-evaluation roles. Outputs are bounded and
-validated; plans reject duplicate, missing and cyclic dependencies. Developer
-reports use relative checkout paths. Extra policy or execution fields are
-rejected. These are role contracts, not connected or running agents.
+The graph polls a consistent `/api/v1/runs/{id}` snapshot every 1.5 seconds while
+visible. Ordered events have a durable cursor; reconnection reloads authoritative
+state. Disconnection is visible and stops activity animation. No business state
+is stored in the browser. The canvas supports scrolling, dragging, zoom, Fit,
+keyboard selection and **Follow activity**. Selecting evidence stops following.
 
-The scheduler, database migration, runner, provider/publisher adapters, live graph
-and operational controls have not been implemented. Record the operator's
-architecture selection in issue #5 before implementing the new boundary, then
-add an accepted ADR and update the guides with the verified implementation.
+Revision nodes and failed checks remain visible alongside subsequent iterations.
+Select a step for its attempts, check output, findings, diff and commit. The
+**All steps** list offers the same selection at narrow widths; without JavaScript
+it contains the saved outputs. Reduced-motion preferences disable edge animation.
+The activity panel displays 200 events; older events remain available via the API.
 
-Verification covers competing claims, capacity limits, stale owners, dependency
-ordering, cancellation, killed workers, restarted runners, failed checks,
-exhausted budgets and ambiguous publication. Use disposable synthetic data.
-Browser verification covers updates, reconnects, keyboard interaction and
-screenshots at 320px, 768px and desktop. Required checks, CI, review, merge and
-deployment remain part of the complete delivery.
+## What remains outside this delivery
+
+Live Codex/GitHub/SSH adapters, arbitrary target checkout, browser-based target
+QA, periodic scheduling, token/cost accounting, external publication and automatic
+release are unavailable. Saved integration profiles remain **Not connected**.
+Saved chats do not generate AI replies. A separately selected target and verified
+provider configuration are required before any future live activation; new trust
+boundaries require agreement under `AGENTS.md`.

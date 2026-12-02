@@ -252,7 +252,7 @@ def loop_page(project_id: UUID, request: Request, service: Service, saved: bool 
         request,
         "loop.html",
         values=service.loop(project_id).model_dump(),
-        notice="Loop settings saved. Execution remains unavailable." if saved else "",
+        notice="Loop preferences saved. No run was started." if saved else "",
         **project_context(service, project_id),
     )
 

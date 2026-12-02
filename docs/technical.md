@@ -1,8 +1,8 @@
 # Technical guide
 
 The workspace uses the existing Python/FastAPI/Jinja/PostgreSQL stack. Durable
-records and server-rendered forms extend the foundation without introducing a
-frontend framework, execution service, or credential store.
+records and server-rendered forms now include concurrent fixture execution.
+Local JavaScript/SVG adds the live graph without a frontend framework.
 
 ## Modules and request flow
 
@@ -10,22 +10,28 @@ frontend framework, execution service, or credential store.
 | --- | --- |
 | `web/app.py` | App factory, headers, errors, health, static documentation |
 | `web/pages.py`, `web/templates/`, `web/static/` | HTML forms, shared layout and small navigation enhancement |
-| `web/api.py` | Versioned API and OpenAPI contracts |
+| `web/api.py`, `web/workflows.py` | Versioned API, OpenAPI and workflow forms |
 | `web/security.py` | Verified operator assertion, separate API key, signed CSRF tokens, body limits |
 | `workflow/contracts.py`, `workflow/workspace.py` | Shared validation and workspace application operations |
 | `storage/models.py`, `storage/workspace.py` | Records, transactions, locks, constraints and retry receipts |
 | `storage/database.py` | Engine lifecycle and migration-aware readiness |
 | `settings.py` | Validated environment configuration; secrets masked in repr |
-| `worker.py` | Separate idle readiness process; no scheduler |
-| `agents/` | Validated role-output contracts and prompts; no connected or running agents |
-| `integrations/`, `execution/` | Reserved boundaries; no live adapters or execution |
+| `workflow/runs.py`, `runs_contracts.py` | Deterministic graph/revision policy, budgets and publication evidence |
+| `storage/runs.py`, `runs_models.py` | Durable graph, serialized claims, leases, capacity, events and reconciliation |
+| `worker.py` | Separate deadline maintenance and expired publisher recovery |
+| `runner.py`, `execution/docker.py` | Trusted host broker supervising bounded disposable containers |
+| `execution/fixture_job.py`, `execution/fixture/` | Deterministic fixture agents, actual Git and subprocess checks; executed only inside isolated jobs |
+| `publisher.py` | Separate trusted, idempotent simulated publication |
+| `agents/` | Bounded role contracts and prompts; no connected model provider |
+| `integrations/` | Reserved boundary for real provider adapters |
 | `docs_theme/` | Matching MkDocs layout, CSS and local search |
 
 HTML and API requests pass operator checks before accessing workspace data.
 Browser writes also pass Origin and signed CSRF checks. Validated inputs enter
 `Workspace`, then a repository transaction. A successful form redirects with 303
 to the saved record. Invalid forms preserve submitted non-secret values and show
-a useful message. Neither entry point invokes an agent or scheduler.
+a useful message. Workflow starts persist a queued graph; neither entry point
+executes jobs. Runner/publisher consumers claim work outside HTTP requests.
 
 Python 3.13 and dependencies are locked by `uv.lock`; the validated uv version is
 0.13.7. PostgreSQL uses major version 17. Application assets are local; Swagger’s
@@ -35,6 +41,7 @@ JavaScript. HTMX is not loaded because this release does not need partial update
 ## Configuration
 
 `Settings` reads `DEVLOOP_` variables and optionally `.env`; environment wins.
+The host runner deliberately ignores `.env`, accepting only its explicit environment.
 Do not print rendered Compose configuration or completed environment files.
 
 | Variable | Default / effect |
@@ -50,12 +57,16 @@ Do not print rendered Compose configuration or completed environment files.
 | `DEVLOOP_REVISION` | Source revision built into the image; default `development` |
 | `DEVLOOP_DOCS_DIR` | `site`; image uses `/app/site` |
 | `DEVLOOP_LOG_LEVEL` | `INFO`; worker logging level |
-| `DEVLOOP_WORKER_POLL_SECONDS` | 60; bounded 1–3600 seconds |
+| `DEVLOOP_WORKER_POLL_SECONDS` | 2; validated 1–3600, maintenance caps actual sleep at 5 seconds |
+| `DEVLOOP_RUNNER_IMAGE` | `local/devloop-runner:development`; resolved to an immutable image ID at startup |
+| `DEVLOOP_RUNNER_SLOTS` | 4 local runner threads, bounded 1–16; database global/project limits also apply |
+| `DEVLOOP_JOB_TIMEOUT_SECONDS` | 60, bounded 5–300; whole isolated job limit |
 
 Compose-only variables include `DEVLOOP_PORT=8010`, `DEVLOOP_DB_PORT=55432`,
 `DEVLOOP_POSTGRES_PASSWORD` and the immutable `DEVLOOP_IMAGE`. Local Compose
-constructs its database URL using the `db` service. Production removes published
-ports and gives only web the operator/CSRF secrets; worker and migration receive
+constructs its database URL using the `db` service. Production removes the web
+port and publishes the database only at `127.0.0.1:55433` for the host broker
+(`DEVLOOP_RUNNER_DB_PORT`). Only web receives operator/CSRF secrets; other services receive
 no operator credentials. Integration profile fields are database records, not
 process environment settings. References are not resolved in this release.
 
@@ -79,9 +90,17 @@ The wheel contains Python, templates and assets. The release image also contains
 migrations, the Alembic configuration and built docs; a wheel is not a complete
 deployment artifact. Never create schemas at application startup.
 
+For the complete local stack use `make demo`: it builds both images, starts
+Compose and runs the trusted broker in the foreground. In direct Python
+development, start `python -m devloop.worker` and `python -m devloop.publisher`
+in separate terminals, build `Dockerfile.runner`, and supply the runner’s explicit
+loopback `DEVLOOP_DATABASE_URL` and image before `python -m devloop.runner`.
+The broker must have Docker access. Never execute `fixture_job.py` on the host.
+
 ## Data lifecycle
 
-Migration `0002_workspace` follows the unchanged `0001_foundation` baseline.
+Migration `0003_workflows` follows unchanged `0002_workspace` and `0001_foundation`.
+It adds project concurrency without rewriting existing preferences or messages.
 
 | Entity | Lifecycle and constraints |
 | --- | --- |
@@ -89,11 +108,20 @@ Migration `0002_workspace` follows the unchanged `0001_foundation` baseline.
 | Folders | UUID, project FK, unique case-folded name per project; one level |
 | Chats | UUID, project FK, optional composite folder/project FK, title and version |
 | Messages | UUID, chat FK, nonempty plain text up to 12,000 characters, timestamp |
-| Loop settings | One row per project, bounded iteration/time/interval fields, version; no executable state |
+| Loop settings | One row per project; bounded preferences, version, 1–16 concurrent jobs across its fixture runs |
 | Integration profiles | Exactly the allowed kinds; structured validated JSONB metadata and references, version |
 | Mutation receipts | UUID key, SHA256 input/operation fingerprint, JSONB response snapshot and timestamp |
+| Workflow capacity | Singleton row; global limit 1–16 and optimistic version |
+| Runs | UUID, project FK, state constraint, priority 1–4, deadline, iteration/attempt/invocation limits, version and event sequence |
+| Nodes / edges | Composite run/key identity; bounded iteration and attempts; both edge endpoints belong to the same run; dependency/revision kinds |
+| Attempts | UUID, composite node FK, owner, lease/generation, bounded state, final reason; active/reaping retain capacity |
+| Events | Per-run sequence primary key, committed with transitions; stable ordering for reconnects |
+| Heartbeats | Per-kind/process identity with revision and last-seen time; UI online threshold 15 seconds |
+| Publications | One simulated record per run; unique branch identity, actual commit SHA and artifact digest |
 
-All workspace data is retained indefinitely in this iteration. No UI/API deletion
+Workspace and workflow data are retained indefinitely. Results contain bounded
+JSONB artifacts, diffs and check evidence; disposable job files are removed before
+capacity release. Heartbeat history is also retained. No UI/API deletion
 or archival is provided. Receipts contain a copy of the successful response,
 which can include message text, and require the same protection as messages.
 There is no scheduled receipt cleanup; deleting receipts would permit old requests
@@ -104,7 +132,11 @@ Every mutation atomically claims its receipt key with PostgreSQL conflict handli
 Concurrent retries wait for the first transaction and replay its committed result.
 Rollback removes the claim together with the failed change. Parent/record locks
 serialize relevant mutations; version checks prevent stale settings updates.
-A separate composite FK enforces folder ownership even if application validation
+A shared capacity lock also serializes workflow claims and state transitions
+across consumers. Leases use PostgreSQL time, not browser/runner clocks. Expiry
+does not release a slot until container removal is confirmed. Snapshot reads take
+the same short lock for graph/event consistency. This deliberately favors a
+simple single-operator queue over high-volume throughput. A separate composite FK enforces folder ownership even if application validation
 is bypassed. Name comparisons use Python case-folding with a database unique key.
 
 Use pre-deployment custom-format backups and the restore procedure in
@@ -115,7 +147,8 @@ backup policy before relying on this workspace for irreplaceable content. An
 automated off-host destination is not configured by this change. Local backups
 alone do not protect against host loss.
 
-Migration downgrade removes product tables and data. Deployment never downgrades
+Migration downgrade removes product tables and data, including workflow evidence.
+Deployment never downgrades
 automatically. The old foundation image will fail readiness against the new head;
 prefer a reviewed forward fix. Restore is an explicit recovery operation.
 
@@ -132,20 +165,29 @@ make smoke
 Unit checks cover HTTP contracts, operator authentication, CSRF, masked errors,
 input limits and unsupported modes. Integration checks use a uniquely named
 PostgreSQL container on a random loopback port and refuse any database other than
-`devloop_test`. They exercise migration/readiness, a new app instance, the inert
+`devloop_test`. They exercise migration/readiness, a new app instance, the active
 worker, saved HTML/API flows, ownership constraints, concurrent retries and stale
-versions. Cleanup removes only that disposable container.
+versions. Real isolated fixture tests cover parallel branches, failure iterations,
+stop-on-failure, exhausted budgets, lease fencing, actual container cleanup after
+broker interruption/cancellation and a publication crash gap. Backup/restore
+compares counts for all workspace/workflow entities. Cleanup removes only the
+disposable test containers and image.
 
 Smoke checks build the real image in an isolated Compose project, exercise pages,
-docs, health, assets and saves, restart web/worker, and recheck persisted data.
+docs, health, assets, saves and a real fixture revision run; restart web/worker/
+publisher/runner and recheck persisted evidence and idempotent replay.
 Its cleanup removes only the smoke stack and volume.
 
-For browser verification, use `scripts/browser-check.cjs` with Playwright available
+For browser verification, use `scripts/browser-check.cjs` and
+`scripts/browser-workflows.cjs` with Playwright available
 as development tooling. Set `PLAYWRIGHT_MODULE` to its module path and
 `DEVLOOP_BROWSER_URL` to a disposable local preview. The script creates synthetic
 records and captures screenshots; never point it at a real workspace. The journey
 covers projects, folders, saved messages, profiles, loop settings, docs search,
-mobile navigation and 320px overflow. See its header for exact invocation.
+mobile navigation and 320px overflow. Workflow journeys cover live updates,
+pause/resume/reload, cancellation, exhaustion, concurrency saves, disconnected
+recovery, keyboard evidence, zoom and reduced motion at 320/768/1440px. Inspect
+the screenshots as well as assertions. See the script header for invocation.
 
 CI runs check/test/build/integration/smoke on PRs and main with read-only GitHub
 permissions and no deployment secrets. CI does not deploy; use the approved

@@ -1,4 +1,4 @@
-.PHONY: setup check format test integration build docs up down logs smoke deploy
+.PHONY: setup check format test integration build docs up down logs smoke deploy demo
 
 setup:
 	uv sync --locked
@@ -40,3 +40,6 @@ smoke:
 
 deploy:
 	bash scripts/deploy.sh
+
+demo:
+	bash scripts/demo.sh

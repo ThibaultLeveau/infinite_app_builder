@@ -85,6 +85,7 @@ class LoopSettings(Base):
         CheckConstraint("interval_minutes BETWEEN 5 AND 10080"),
         CheckConstraint("max_iterations BETWEEN 1 AND 100"),
         CheckConstraint("max_runtime_minutes BETWEEN 1 AND 480"),
+        CheckConstraint("max_concurrency BETWEEN 1 AND 16", name="loop_concurrency_bounds"),
         CheckConstraint("version >= 1"),
     )
     project_id: Mapped[str] = mapped_column(
@@ -95,6 +96,7 @@ class LoopSettings(Base):
     interval_minutes: Mapped[int] = mapped_column(default=60)
     max_iterations: Mapped[int] = mapped_column(default=5)
     max_runtime_minutes: Mapped[int] = mapped_column(default=30)
+    max_concurrency: Mapped[int] = mapped_column(default=2)
     stop_on_failure: Mapped[bool] = mapped_column(default=True)
     version: Mapped[int] = mapped_column(default=1)
 

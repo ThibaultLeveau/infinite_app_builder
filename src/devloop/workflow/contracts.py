@@ -70,6 +70,7 @@ class LoopInput(Input):
     interval_minutes: int = Field(default=60, ge=5, le=10080)
     max_iterations: int = Field(default=5, ge=1, le=100)
     max_runtime_minutes: int = Field(default=30, ge=1, le=480)
+    max_concurrency: int = Field(default=2, ge=1, le=16)
     stop_on_failure: bool = True
 
 

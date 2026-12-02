@@ -1,95 +1,95 @@
 # Architecture
 
-DevLoop is a single-operator platform. The workspace stores projects and saved
-conversations; future target execution belongs to separately selected application
-repositories and is not implemented in this release.
+DevLoop is a single-operator development platform. It stores workspace records
+and runs concurrent, isolated workflows against a bundled synthetic fixture.
+The platform and existing personal projects are never implicit targets.
 
-[ADR 001](decisions/001-foundation.md) records the foundation stack.
-[ADR 002](decisions/002-workspace.md) records explicit approval for persistent
-workspace state, verified operator writes and credential references.
+[ADR 001](decisions/001-foundation.md) records the stack;
+[ADR 002](decisions/002-workspace.md) records workspace writes and access;
+[ADR 003](decisions/003-agent-workflows.md) records the approved fixture runner
+and publisher boundary. Earlier decisions remain historical.
 
 ## Runtime
 
 ```text
-Browser / script
-  -> existing HTTPS + Basic-auth gate in Caddy
-  -> verified operator assertion / separate API key
-  -> web:8000
-       -> HTML forms and /api/v1 contracts
-       -> workflow workspace validation and application operations
-       -> storage transactions -> PostgreSQL
-       -> static assets and built MkDocs guides
+Browser / script -> existing Caddy HTTPS + Basic-auth gate
+                 -> verified operator assertion / separate API key
+                 -> web:8000 -> shared workflow application services
+                              -> storage transactions -> PostgreSQL
+                              -> Jinja, local assets, built MkDocs guides
 
-migrate -> one global Alembic chain -> PostgreSQL
-worker  -> schema-aware readiness only; no claims, scheduling or execution
+worker    -> deadline maintenance, publisher lease recovery -> PostgreSQL
+runner    -> leased claims -> isolated disposable job containers -> validated results
+publisher -> leased claims -> reconciled simulated draft record -> PostgreSQL
+migrate   -> one Alembic chain -> PostgreSQL
 ```
 
-HTML and API use the same application service. Browser writes require a matching
-canonical origin and signed CSRF cookie/token. Scripts may use the separate
-operator API key; the public gateway still authenticates them. Idempotency receipts
-commit with each mutation. Validated inputs never directly invoke remote tools.
+Only the trusted host runner can access Docker. Web, worker and publisher are
+separate containers without its socket. Target code runs solely in disposable
+job containers. The broker reads database jobs and renews leases; scheduling
+policy never runs inside an HTTP request. HTTP operations only persist requests
+or read state. A separate worker maintains deadlines and publisher recovery.
 
 ## Module boundaries
 
-```text
-web -> workflow -> storage -> settings
-worker -> storage readiness
+`web` translates HTTP and renders UI. `workflow` defines validated requests,
+application operations, graph expansion, revision policy and publication evidence
+requirements. `storage` implements atomic state transitions, capacity locks,
+lease fencing, database constraints and idempotency receipts. Neither imports
+HTTP concerns. `agents` contains role prompts and validated output contracts.
+`execution` owns the fixed container broker protocol and fixture-only target
+code. `integrations` remains reserved for real providers. `settings.py` validates
+process configuration. `docs_theme/` is the existing MkDocs presentation layer.
 
-Reserved for future execution:
-workflow -> agents -> integrations / execution
-```
+All durable work is in PostgreSQL: runs, nodes, edges, attempts, events, capacity,
+heartbeats, result artifacts and simulated publications. Claim transactions lock
+the capacity singleton and count active and reaping attempts across consumers.
+External execution holds no database lock. Results cannot release a slot until
+the container is gone and the current lease/generation is validated. The
+[workflow guide](agent-workflows.md) specifies budgets and recovery behavior.
 
-`web` translates HTTP and renders UI. `workflow` owns deterministic application
-rules, and will own scheduling and state transitions when approved. `storage`
-owns models, transactions, constraints and locks. Neither imports HTTP concerns.
-`settings.py` owns validated process configuration. `docs_theme/` is presentation
-for the existing MkDocs build, not a separate service.
+## Access and isolation
 
-`agents`, `integrations` and `execution` retain their reserved responsibility.
-Integration *profiles* are workspace metadata; there are no provider adapters.
-No model decides authorization or release policy. Future publication must remain
-in a trusted publisher whose credentials never reach target code.
+HTML and API share application logic. Browser writes require the canonical
+origin and a signed CSRF cookie/token. Scripts use the operator API key behind
+the existing gateway. Mutation receipts commit atomically with the operation.
+Models do not authorize actions or choose release policy.
 
-## Trust and deployment
+Local application/database ports bind to loopback. Hosted web joins the existing
+proxy network and has no published host port. Database, worker and publisher use
+the private internal network; the database additionally exposes a loopback-only
+port to the host broker. The broker runs as a lingering systemd user service
+under the deploy account, using a protected environment file. This account and
+Docker access are trusted infrastructure, not an isolation boundary for target code.
 
-Local Compose binds application/database ports to loopback. Local/test web mode
-allows direct access for development and must not be exposed publicly. Production
-sets `environment=development`, removes host ports, and joins only web to the
-existing `multisite_proxy` network as `devloop-web`. Database and worker remain on
-the private internal network.
+The shared Caddy handler preserves Basic authentication and legacy subpaths,
+strips the Basic password and overwrites operator identity/assertion headers.
+Only web receives operator/CSRF secrets. The runner environment contains database
+access and fixed execution settings, not operator/provider credentials. Future
+publication credentials must remain exclusive to the trusted publisher.
 
-The shared Caddy handler preserves Basic authentication and legacy subpaths.
-It strips the Basic password and overwrites operator identity/assertion headers.
-A protected private snippet holds the proxy secret. The hosted web service fails
-configuration if its proxy/CSRF secrets are absent. A distinct API token supports
-scripts. Only web receives these operator secrets, not worker or migration.
+Job containers have no network or host mounts, no host home or engine socket,
+no secrets, an unprivileged user, read-only root, dropped capabilities, and
+bounded memory, CPU, processes, scratch, time and output. Startup probes and
+integration checks verify effective isolation. Git worktrees or SSH access alone
+are never treated as sandboxes. Jobs cannot select container-engine options.
 
-Containers remain unprivileged with read-only filesystems, dropped capabilities,
-a bounded temporary directory, and no host home, Docker socket or target checkout
-mounts. They contain no GitHub/Codex/SSH credentials. Non-secret credential
-references are not resolved. A reference is not proof of available access.
+## State and limits
 
-These restrictions protect this workspace service. They do **not** implement an
-isolation mechanism for running untrusted target code. SSH access or a Git worktree
-alone is not a sandbox. Actual execution still needs explicit isolation, pinned
-remote identity, bounded subprocesses, credential separation and tests.
+Workspace records remain projects, folders, saved messages, profiles and loop
+preferences. Starting a fixture run is a new explicit operation. Saving a profile
+or loop preference does not start work. Only project concurrency applies to
+already configured fixture runs; each run supplies its own budgets.
 
-## Persistent data and limits
-
-Projects own folders and conversations. Conversations own saved user messages.
-Loop settings are project-specific, while the three integration profiles are
-workspace-wide. PostgreSQL enforces folder/project membership, uniqueness,
-versions and numeric limits. The [technical guide](technical.md#data-lifecycle)
-describes entities, retries, retention and backup obligations.
-
-This release does not implement AI replies, objective/task/run state machines,
-leases, retries of external operations, scheduling, remote execution, publication
-or automatic release. Live mode remains invalid. Future implementation must not
-silently activate previously saved configuration.
+The fixture produces real Git changes and subprocess evidence with deterministic
+agents. Publication is simulated and labeled. Live mode still fails validation;
+AI chat replies, provider connections, external writes and automatic target
+releases are unavailable. The [technical guide](technical.md#data-lifecycle)
+describes retention, backups and constraints.
 
 ## Evolution rules
 
-Reuse the established boundaries. New storage, frameworks, services,
-authentication models or trust/deployment boundaries require explicit agreement
-and a new ADR as specified in `AGENTS.md`. Roadmap entries alone do not authorize
-implementation. Historical decisions remain unchanged.
+Reuse these boundaries. New storage, frameworks, services, authentication models
+or trust/deployment boundaries require explicit agreement and a new ADR under
+`AGENTS.md`. Roadmap entries alone do not authorize implementation. A live target
+must be explicitly selected and must not silently activate saved preferences.

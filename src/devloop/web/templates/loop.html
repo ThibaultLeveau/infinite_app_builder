@@ -3,12 +3,13 @@
 {% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span>Loop settings</span>{% endblock %}
 {% block content %}<div class="page-heading"><div><p class="eyebrow">A RHYTHM FOR YOUR PROJECT</p><h1>Loop settings</h1><p class="muted">Set the direction. Keep the boundaries clear.</p></div></div>
 <nav class="settings-tabs" aria-label="Project settings"><a href="/projects/{{ project.id }}/settings">General</a><a class="active" href="/projects/{{ project.id }}/loop" aria-current="page">Loop settings</a></nav>
-<div class="notice">{{ icon('info', 18) }}<span>Configuration only. These settings are saved for this project; loops do not run yet. Enabling execution will be a separate step.</span></div>
+<div class="notice">{{ icon('info', 18) }}<span>Project concurrency applies to explicitly started fixture runs. Saving preferences does not start a run. Scheduled and live target execution remain unavailable.</span></div>
 <form method="post">{{ hidden(csrf, request_key) }}<input type="hidden" name="version" value="{{ values.get('version', 0) }}">
 <div class="form-section"><h2>Direction</h2>{{ textarea('instruction', 'Loop instruction', values, placeholder='Describe what the loop should work toward and how to recognize progress.', help='Keep this specific to the project. Saving it does not start work.') }}</div>
 <div class="form-section"><h2>Cadence & limits</h2><div class="form-grid"><div class="field"><label for="cadence">Preferred cadence</label><select id="cadence" name="cadence"><option value="manual" {% if values.get('cadence') == 'manual' %}selected{% endif %}>Manual</option><option value="interval" {% if values.get('cadence') == 'interval' %}selected{% endif %}>At an interval</option></select></div>
-{{ field('interval_minutes', 'Interval in minutes', values, type='number', min=5, max=10080, required=true, help='Used for an interval cadence. Between 5 minutes and 7 days.') }}
-{{ field('max_iterations', 'Maximum iterations per run', values, type='number', min=1, max=100, required=true) }}
-{{ field('max_runtime_minutes', 'Maximum minutes per run', values, type='number', min=1, max=480, required=true) }}</div></div>
+{{ field('interval_minutes', 'Interval in minutes', values, type='number', min=5, max=10080, required=true, help='Saved preference. Interval scheduling is planned.') }}
+{{ field('max_concurrency', 'Maximum concurrent jobs', values, type='number', min=1, max=16, required=true, help='Shared by all runs in this project. The global limit also applies.') }}
+{{ field('max_iterations', 'Maximum iterations per run', values, type='number', min=1, max=100, required=true, help='Saved preference for future live runs. Fixture runs have their own limits.') }}
+{{ field('max_runtime_minutes', 'Maximum minutes per run', values, type='number', min=1, max=480, required=true, help='Saved preference for future live runs. Fixture runs have their own limits.') }}</div></div>
 <div class="form-section"><div class="check-field"><input id="stop_on_failure" name="stop_on_failure" type="checkbox" {% if values.get('stop_on_failure', true) %}checked{% endif %}><label for="stop_on_failure">Stop on a failed check<span>Record the preferred failure policy for future execution.</span></label></div></div>
 <div class="form-actions"><a class="button subtle" href="/projects/{{ project.id }}">Back to project</a><button class="button primary" type="submit">Save loop settings</button></div></form>{% endblock %}

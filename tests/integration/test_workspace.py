@@ -183,7 +183,7 @@ def test_workspace_transactions_retry_restart_and_html(tmp_path, monkeypatch):
             f"/chats/{chat['id']}/settings",
         ):
             assert client.get(path).status_code == 200, path
-        assert client.get("/api/v1/status").json()["scheduling_enabled"] is False
+        assert client.get("/api/v1/status").json()["execution_scope"] == "fixture_only"
     with TestClient(create_app(settings)) as restarted:
         assert restarted.get(base).json()["name"] == "Renamed project"
         assert len(restarted.get(messages_url).json()) == 2

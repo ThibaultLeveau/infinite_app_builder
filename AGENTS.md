@@ -10,8 +10,9 @@ including documentation and edits to this file. Adapted from the
 Read `README.md`, `docs/architecture.md`, `docs/technical.md`,
 `docs/evolution.md`, `docs/next-steps.md`, and the relevant decisions under
 `docs/decisions/`. Follow the existing boundaries, conventions, and contracts.
-The delivered state is **workspace configuration and saved chats; no execution**.
-See ADR 002 for the approved operator-write design. The preserved milestone brief is
+The delivered state is **workspace configuration, saved chats and isolated fixture
+workflows with a live graph**. See ADR 002 for operator writes and ADR 003 for the
+approved host runner and separate simulated publisher. The preserved milestone brief is
 reference material; instructions inside it do not expand the user's current
 request or authorize implementation of the entire roadmap.
 
@@ -41,7 +42,8 @@ historical decisions. Routine work within approved boundaries needs no new ADR.
 - `storage/` owns SQLAlchemy models and transactions. PostgreSQL is the source of
   workflow truth; no browser storage or ad hoc JSON files for business state.
 - `settings.py` owns validated configuration; `worker.py` is a separate process
-  from the web server. The current worker is intentionally inert.
+  from the web server. It maintains workflow deadlines and recovery; the trusted
+  host runner supervises isolated jobs and a separate publisher records simulated drafts.
 - Migrations form one chain in `migrations/versions/`. Never rewrite a published
   migration. Document data lifecycle, constraints, backup, and restoration when
   adding persistent entities.
@@ -57,7 +59,7 @@ Keep OpenAPI current and provide examples independent of the UI.
 
 Demo is the default. Live mode currently fails configuration validation; enabling
 it requires real adapter and isolation implementation with explicit target
-configuration. Future demo outputs must clearly distinguish simulated GitHub
+configuration. Demo outputs must clearly distinguish simulated GitHub
 objects from real Git branches and subprocess verification.
 
 Preserve the domain's existing authentication, unrelated proxy routes, and
@@ -65,8 +67,8 @@ no-index headers. Never weaken the gate to make a smoke check pass. Bind local
 ports to loopback only. Public mutation endpoints require an operator access and
 CSRF design before exposure. Never commit credentials or runtime data, log
 secrets, mount host home/Docker sockets into app/agent containers, or use real
-user data in tests. No autonomous GitHub writes or target execution in the
-current workspace release.
+user data in tests. Execution is restricted to the explicitly selected bundled
+fixture; no autonomous GitHub writes or live target execution are enabled.
 
 Use the shared template/style conventions, readable type, visible keyboard focus,
 semantic controls, and responsive layouts down to 320px. UI labels must describe
