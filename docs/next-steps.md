@@ -2,6 +2,21 @@
 
 The workspace is ready to organize work. Execution is the next explicit decision.
 
+## Active request — issue #5
+
+The operator has requested concurrent agents, iterative workflows and a live
+graph. [Issue #5](https://github.com/ThibaultLeveau/infinite_app_builder/issues/5)
+and branch `feat/5-agent-workflows` track this work. The
+[execution proposal](agent-workflows.md) describes the runner/publisher boundary,
+concurrency guarantees, graph and alternatives. Architecture approval and an
+explicit live target are still pending; the proposed first verification target
+is a disposable fixture. This proposal is not approved architecture.
+
+The branch has validated role contracts and prompts, with focused tests. It has
+no scheduler, runner, live adapters or graph yet. Nothing from this request has
+been deployed. Continue the same issue and branch after the execution decision;
+the delivered-state description below remains authoritative.
+
 ## Delivered state
 
 - Repository: <https://github.com/ThibaultLeveau/infinite_app_builder>

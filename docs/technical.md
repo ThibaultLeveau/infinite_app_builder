@@ -17,7 +17,8 @@ frontend framework, execution service, or credential store.
 | `storage/database.py` | Engine lifecycle and migration-aware readiness |
 | `settings.py` | Validated environment configuration; secrets masked in repr |
 | `worker.py` | Separate idle readiness process; no scheduler |
-| `agents/`, `integrations/`, `execution/` | Reserved boundaries; no live adapters or execution |
+| `agents/` | Validated role-output contracts and prompts; no connected or running agents |
+| `integrations/`, `execution/` | Reserved boundaries; no live adapters or execution |
 | `docs_theme/` | Matching MkDocs layout, CSS and local search |
 
 HTML and API requests pass operator checks before accessing workspace data.

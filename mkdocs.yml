@@ -22,6 +22,7 @@ nav:
   - API guide: api.md
   - Design system: design.md
   - Architecture: architecture.md
+  - Agent workflow proposal: agent-workflows.md
   - Deployment: deployment.md
   - Roadmap: evolution.md
   - Next prompt: next-steps.md
