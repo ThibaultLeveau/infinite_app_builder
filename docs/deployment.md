@@ -138,7 +138,9 @@ so the service configuration follows any changed private address.
 
 `scripts/prepare-runner-release.py` installs a non-editable package and locked
 runtime dependencies under `.deployment/runner-releases/<SHA>`, with pinned
-migration metadata. The unit runs that release with Python `-I`, not the editable
+migration metadata. It forces a rebuild of DevLoop itself and verifies installed
+files against a source hash manifest before activation, preventing stale local
+wheel reuse when only source files change. The unit runs that release with Python `-I`, not the editable
 development environment. Keep the current and previous releases; remove old
 directories only after verifying no service references them. Do not edit a
 running release. Broker logs are masked and appended to protected
