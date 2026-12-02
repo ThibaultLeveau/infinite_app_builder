@@ -23,7 +23,10 @@ class Settings(BaseSettings):
     revision: str = "development"
     docs_dir: Path = Path("site")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
-    worker_poll_seconds: int = Field(default=60, ge=1, le=3600)
+    worker_poll_seconds: int = Field(default=2, ge=1, le=3600)
+    runner_image: str = "local/devloop-runner:development"
+    runner_slots: int = Field(default=4, ge=1, le=16)
+    job_timeout_seconds: int = Field(default=60, ge=5, le=300)
     operator_proxy_secret: SecretStr | None = None
     operator_api_token: SecretStr | None = None
     csrf_secret: SecretStr | None = None

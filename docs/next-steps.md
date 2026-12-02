@@ -1,51 +1,56 @@
 # Next steps
 
-The workspace is ready to organize work. Execution is the next explicit decision.
-
 ## Delivered state
 
 - Repository: <https://github.com/ThibaultLeveau/infinite_app_builder>
 - Workspace: `/home/deploy/projects/dev.thibault-leveau.com`
 - Site: <https://dev.thibault-leveau.com>
 - Guides: <https://dev.thibault-leveau.com/documentation/>
-- Delivery tracking: [issue #3](https://github.com/ThibaultLeveau/infinite_app_builder/issues/3)
+- Workflow delivery: [issue #5](https://github.com/ThibaultLeveau/infinite_app_builder/issues/5), [PR #6](https://github.com/ThibaultLeveau/infinite_app_builder/pull/6)
 
-The current capability is **workspace configuration and saved chats**. The user
-explicitly selected this scope, with real execution deferred. Projects, folders,
-chats/messages, profiles and loop settings persist in PostgreSQL. All business
-operations have a versioned API. Operator/CSRF protection, idempotency, version
-checks, design rules and matching searchable documentation are implemented.
+The workspace now supports **concurrent fixture workflows and a live iteration
+graph**, alongside saved projects, folders, chats, profiles and loop preferences.
+Thibault approved the isolated host runner and separate trusted publisher with a
+disposable fixture first; [ADR 003](decisions/003-agent-workflows.md) records that
+approval. Do not ask again for this already approved boundary.
 
-Read `AGENTS.md`, `README.md`, [architecture](architecture.md),
-[technical guide](technical.md), and both accepted ADRs before changing the project.
-Issue/PR evidence is authoritative for verification. The deployed revision is
-recorded in `.deployment/current-revision`, the image label and status API.
+The fixture planner splits two independent changes. Developers, verification,
+review, integration and named user journeys produce real isolated subprocess
+checks, diffs and Git commits. Agents are deterministic; draft publication is
+simulated. Persistent state includes capacity limits, leases, bounded revisions
+and retries, priorities, deadlines, cancellation, ordered events and publication
+reconciliation. The graph exposes actual state and evidence, with responsive and
+keyboard access. Every operation has a versioned API.
 
-## Still unavailable
+Read `AGENTS.md`, README, architecture, technical guide and all three ADRs before
+changes. Issue/PR evidence is authoritative for verification and deployment.
+`.deployment/current-revision`, image labels and the status API identify the
+running release; the issue records actual rollout results and unavailable checks.
 
-AI responses, Codex execution, SSH connections, GitHub access/publication,
-objectives/tasks/runs, scheduling, leases, budgets consumed by execution, target
-isolation and automatic release policy are not implemented. Saved profiles remain
-`not_connected`; loop settings remain `execution_enabled=false`. The worker is
-inert. No actual provider credentials or target application were selected.
+## Remaining limits
 
-There is one organizational folder level and one global profile of each type.
-Deletion/archive, nested folders, multiple SSH hosts, pagination and automated
-off-host backup configuration are not implemented.
+No live target or actual provider credentials have been selected. Live mode is
+invalid. Codex replies, GitHub access/publication and SSH adapters are unavailable;
+profiles remain `not_connected`. Chats save user messages only. The fixture run
+name labels fixed scope, not an arbitrary natural-language task. User journeys
+exercise the fixture library/CLI, not a target web browser.
 
-## Suggested next request
+Periodic cadence, arbitrary/dependent task graphs, live-target serialization,
+model cost budgets, preview environments and automatic merge/deploy remain
+planned. Saving loop preferences still reports `execution_enabled=false`; only
+project concurrency is actively used by explicit fixture runs. Execution stops
+at a simulated draft publication.
 
-> Read the current guides and ADRs. Propose a concrete isolated execution design
-> for real Codex conversations and bounded project loops. Keep this platform
-> separate from its explicitly selected target application. Explain the runner,
-> SSH host verification, provider credentials, publisher isolation, leases,
-> cancellation, budgets and recovery. Obtain agreement for any new trust/service
-> boundary before implementing it. Reuse the existing workspace access and API
-> contracts; do not silently activate saved loop preferences. Deliver one verified
-> vertical slice and document actual capabilities and remaining limitations.
+All records and evidence are retained indefinitely. Deletion/archive, nested
+folders, multiple SSH hosts, run-list pagination beyond the latest 100, event
+retention policies and automated off-host backups remain future work.
 
-The original [milestone brief](reference/milestone-1-brief.md) remains reference
-material, not authorization to implement the entire roadmap. A credential-free,
-isolated fixture is a suitable first execution slice after its architecture is
-approved. A simulated provider response or PR link alone is not evidence that
-real target changes and verification work.
+## Suggested next slice
+
+Explicitly select a separate target and define one real provider workflow.
+Reuse the verified runner, publisher separation, operator/API access and durable
+state. Specify credential provisioning, network policy, target base revision,
+commands, evidence, external publication reconciliation and release limits before
+live activation. Any additional trust/service boundary still needs agreement.
+Do not treat saved configuration or the original
+[milestone brief](reference/milestone-1-brief.md) as authorization for live effects.

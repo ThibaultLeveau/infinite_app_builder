@@ -15,6 +15,9 @@ export DEVLOOP_IMAGE="local/devloop:$DEVLOOP_REVISION"
 compose=(docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml)
 "${compose[@]}" config --quiet
 docker build --build-arg "REVISION=$DEVLOOP_REVISION" -t "$DEVLOOP_IMAGE" .
+runner_image="local/devloop-runner:$DEVLOOP_REVISION"
+docker build --build-arg "REVISION=$DEVLOOP_REVISION" -f Dockerfile.runner -t "$runner_image" .
+uv sync --locked
 # Preserve the previous release and database before changing the schema.
 if [[ -f .deployment/current-image ]]; then
   cp .deployment/current-image .deployment/previous-image
@@ -26,12 +29,25 @@ if [[ -n $("${compose[@]}" ps -q db) ]]; then
 fi
 "${compose[@]}" up -d --wait db
 # Stop only this project's processes during migration. A failure leaves them stopped.
-"${compose[@]}" stop web worker
+if systemctl --user list-unit-files devloop-runner.service --no-legend | rg -q '^devloop-runner.service'; then
+  systemctl --user stop devloop-runner.service
+fi
+"${compose[@]}" stop web worker publisher
 "${compose[@]}" run --rm --no-deps migrate
 "${compose[@]}" up -d --no-build --wait --wait-timeout 120
 "${compose[@]}" exec -T worker python -m devloop.worker --once
+uv run --locked python scripts/runner-service.py --image "$runner_image" --revision "$DEVLOOP_REVISION"
+install -Dm 644 .deployment/devloop-runner.service "$HOME/.config/systemd/user/devloop-runner.service"
+loginctl enable-linger --no-ask-password "$(id -un)"
+systemctl --user daemon-reload
+systemctl --user enable devloop-runner.service
+systemctl --user restart devloop-runner.service
+sleep 3
+systemctl --user is-active --quiet devloop-runner.service
+"${compose[@]}" exec -T web python - < scripts/verify-processes.py
 "${compose[@]}" exec -T web python -c \
   'import json, os, urllib.request; data=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready")); assert data["status"] == "ready" and data["revision"] == os.environ["DEVLOOP_REVISION"]; print(data)'
 printf '%s\n' "$DEVLOOP_IMAGE" > .deployment/current-image
 printf '%s\n' "$DEVLOOP_REVISION" > .deployment/current-revision
+printf '%s\n' "$runner_image" > .deployment/current-runner-image
 printf 'Deployed %s. Complete HTTPS verification per docs/deployment.md.\n' "$DEVLOOP_REVISION"

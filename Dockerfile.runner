@@ -1,0 +1,15 @@
+FROM python:3.13-slim
+ARG REVISION=development
+LABEL org.opencontainers.image.title="DevLoop isolated fixture runner" \
+      org.opencontainers.image.revision=$REVISION
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 fixture \
+    && useradd --uid 10001 --gid fixture --no-create-home fixture \
+    && touch /opt/devloop-fixture-marker
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
+COPY src/devloop/execution/fixture /opt/fixture
+COPY src/devloop/execution/fixture_job.py /opt/job.py
+USER 10001:10001
+WORKDIR /work
+ENTRYPOINT ["python", "/opt/job.py"]

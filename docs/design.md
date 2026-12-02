@@ -48,6 +48,10 @@ layout fit.
   consistent labels and real links. No decorative arrows on controls.
 - Small screens: a collapsible workspace sidebar, one-column forms and cards,
   wrapping toolbars, and no page-level horizontal overflow at 320px.
+- Workflow graphs: bounded SVG canvas, semantic step buttons, an accessible list,
+  inspectable evidence and preserved iteration history. Blue/green/red identify
+  running/passed/failed states with text as well as color. Animate only actual
+  activity; stop animation when disconnected or reduced motion is requested.
 - Documentation: matching navigation and typography, searchable content,
   bounded prose width, scrollable code/tables, and contextual contents navigation.
 

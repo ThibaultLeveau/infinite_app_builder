@@ -20,7 +20,7 @@ x-app: &app
     DEVLOOP_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
     DEVLOOP_PUBLIC_BASE_URL: http://localhost:${DEVLOOP_PORT:-8010}
     DEVLOOP_LOG_LEVEL: ${DEVLOOP_LOG_LEVEL:-INFO}
-    DEVLOOP_WORKER_POLL_SECONDS: ${DEVLOOP_WORKER_POLL_SECONDS:-60}
+    DEVLOOP_WORKER_POLL_SECONDS: ${DEVLOOP_WORKER_POLL_SECONDS:-2}
   networks: [database]
   logging:
     driver: json-file
@@ -72,6 +72,13 @@ services:
   worker:
     <<: *app
     command: [python, -m, devloop.worker]
+    depends_on:
+      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+
+  publisher:
+    <<: *app
+    command: [python, -m, devloop.publisher]
     depends_on:
       db: {condition: service_healthy}
       migrate: {condition: service_completed_successfully}

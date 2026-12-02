@@ -22,12 +22,14 @@ nav:
   - API guide: api.md
   - Design system: design.md
   - Architecture: architecture.md
+  - Agent workflows: agent-workflows.md
   - Deployment: deployment.md
   - Roadmap: evolution.md
   - Next prompt: next-steps.md
   - Decisions:
       - '001 · Foundation': decisions/001-foundation.md
       - '002 · Workspace access': decisions/002-workspace.md
+      - '003 · Agent workflows': decisions/003-agent-workflows.md
   - Reference:
       - Milestone 1 brief: reference/milestone-1-brief.md
 validation:

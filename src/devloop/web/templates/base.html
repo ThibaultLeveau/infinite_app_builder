@@ -6,7 +6,7 @@
   <meta name="description" content="DevLoop — a focused workspace for your projects and conversations.">
   <title>{% block title %}Workspace{% endblock %} · DevLoop</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>
+  <link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/workflows.css"><script src="/static/app.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -22,6 +22,7 @@
         <a class="nav-link project-link {{ 'active' if project is defined and project and project.id == item.id }}" href="/projects/{{ item.id }}">{{ icon('folder', 18) }}<span class="truncate">{{ item.name }}</span></a>
         {% if project is defined and project and project.id == item.id %}
           <div class="project-children">
+          <a class="nav-link" href="/projects/{{ project.id }}/workflows">{{ icon('workflow',16) }}<span>Workflows</span></a>
           {% for folder in folders|default([]) %}<a class="nav-link {{ 'active' if selected_folder|default(none) == folder.id }}" href="/projects/{{ project.id }}?folder={{ folder.id }}">{{ icon('folder', 16) }}<span class="truncate">{{ folder.name }}</span></a>{% endfor %}
           {% for item_chat in sidebar_chats|default([]) %}<a class="nav-link {{ 'active' if chat is defined and chat and chat.id == item_chat.id }}" href="/chats/{{ item_chat.id }}">{{ icon('chat', 16) }}<span class="truncate">{{ item_chat.title }}</span></a>{% endfor %}
           </div>
@@ -42,7 +43,7 @@
       {% if error|default('') %}<div class="notice error" role="alert">{{ icon('info', 18) }}<span>{{ error }}</span></div>{% endif %}
       {% block content %}{% endblock %}
     </main>
-    <footer class="workspace-footer"><span>No agents are running</span><a href="/documentation/next-steps/">What’s next</a><span class="revision">v{{ version }} · {{ revision[:8] }}</span></footer>
+    <footer class="workspace-footer"><span>Fixture workflows available</span><a href="/documentation/next-steps/">What’s next</a><span class="revision">v{{ version }} · {{ revision[:8] }}</span></footer>
   </div>
 </body>
 </html>

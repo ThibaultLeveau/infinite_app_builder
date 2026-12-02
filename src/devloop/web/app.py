@@ -16,9 +16,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from devloop import __version__
 from devloop.settings import Settings
 from devloop.storage.database import database_ready, make_engine
+from devloop.storage.runs import RunRepository
 from devloop.storage.workspace import WorkspaceError, WorkspaceRepository
-from devloop.web import api, pages
+from devloop.web import api, pages, workflows
 from devloop.web.security import MAX_BODY_BYTES, OperatorAccess
+from devloop.workflow.runs import Workflows
 from devloop.workflow.workspace import Workspace
 
 WEB_ROOT = Path(__file__).parent
@@ -26,10 +28,12 @@ WEB_ROOT = Path(__file__).parent
 
 class PlatformStatus(BaseModel):
     name: str = "DevLoop"
-    phase: Literal["workspace"] = "workspace"
+    phase: Literal["workflows"] = "workflows"
     mode: Literal["demo"] = "demo"
-    scheduling_enabled: bool = False
-    execution_enabled: bool = False
+    scheduling_enabled: bool = True
+    execution_enabled: bool = True
+    execution_scope: Literal["fixture_only"] = "fixture_only"
+    live_execution_enabled: bool = False
     version: str = __version__
     revision: str
 
@@ -53,7 +57,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=__version__,
         description=(
             "Projects, folders, saved chats, integration profiles and loop settings. "
-            "AI execution and scheduling are unavailable. Mutations require operator access, "
+            "Bounded fixture workflows with deterministic agents and isolated checks. "
+            "Live providers and real GitHub publication remain unavailable. "
+            "Mutations require operator access, "
             "CSRF protection (or an operator API key), and an Idempotency-Key UUID."
         ),
         docs_url="/api/docs",
@@ -65,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = engine
     app.state.workspace = Workspace(WorkspaceRepository(engine))
+    app.state.workflows = Workflows(RunRepository(engine))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.host_names)
     access = OperatorAccess(settings)
     app.middleware("http")(access.dispatch)
@@ -119,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(api.router)
     app.include_router(pages.router)
+    app.include_router(workflows.router)
 
     @app.get("/health/live", response_model=Health, tags=["Health"])
     def live():

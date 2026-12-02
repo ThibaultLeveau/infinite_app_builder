@@ -35,13 +35,17 @@ JSON bodies reject extra fields.
 | GET / PUT | `/projects/{id}/loop` | Read / save loop preferences |
 | GET | `/integrations` | Read the three profiles, including unsaved defaults |
 | PUT | `/integrations/{kind}` | Save `github`, `codex` or `ssh` profile |
-| GET | `/status` | Phase, demo mode, unavailable execution/scheduling, revision |
+| GET / POST | `/projects/{id}/runs` | Latest 100 runs / explicitly queue a fixture run |
+| GET | `/runs/{id}` | Consistent graph, attempts, capacity, publication and ordered events |
+| POST | `/runs/{id}/control` | Pause, resume or cancel with current version |
+| GET / PUT | `/workflows/capacity` | Global occupied-slot limit and service availability / save limit |
+| GET | `/status` | Workflow phase, fixture-only execution/scheduling, live execution false, revision |
 
 Prefix the routes above with `/api/v1`. Chat listing accepts optional
 `?folder_id=<UUID>`; folders must belong to the requested project. Without the
 filter it returns every conversation in the project. Messages are chronological.
-Lists return all matching records; pagination is not implemented in this
-single-operator release.
+Workspace lists return all matching records. Run lists return the latest 100;
+historical runs remain addressable by ID. There is no run-list pagination yet.
 
 Creation responds 201, reads/updates 200. Updates require the last observed
 `version`. Unsaved integration/loop settings have version 0; successful saves
@@ -131,6 +135,7 @@ A project loop save uses PUT `/api/v1/projects/{id}/loop`:
   "instruction": "Improve the project one reviewed change at a time.",
   "cadence": "interval",
   "interval_minutes": 60,
+  "max_concurrency": 2,
   "max_iterations": 5,
   "max_runtime_minutes": 30,
   "stop_on_failure": true
@@ -138,7 +143,57 @@ A project loop save uses PUT `/api/v1/projects/{id}/loop`:
 ```
 
 The response always includes `execution_enabled: false`. Saving these values does
-not schedule or authorize execution.
+not start execution. `max_concurrency` applies to future claims across explicit
+fixture runs in this project; remaining preferences are not consumed by fixtures.
+
+## Fixture runs and event cursors
+
+Using the `write` helper above:
+
+```python
+run = write(
+    "POST",
+    f"/projects/{project['id']}/runs",
+    {
+        "objective": "Explore the fixture revision loop",
+        "scenario": "revision",
+        "priority": 2,
+        "max_iterations": 3,
+        "max_attempts": 2,
+        "max_runtime_minutes": 5,
+        "max_invocations": 50,
+        "stop_on_failure": False,
+    },
+    str(uuid.uuid4()),
+)
+```
+
+`objective` is a label for the fixed fixture scope, not executable instructions.
+Scenarios are `success`, `revision`, `failure`. Iterations are bounded 1–10 per
+task, attempts 1–3 per step, runtime 1–60 minutes including queue/pause, and total
+invocations 1–200. Priority 1 is highest, 4 lowest. `mode` is always `fixture`.
+
+GET `/api/v1/runs/{id}?after=0` returns the complete current graph and attempts,
+plus up to 200 events in ascending sequence. Pass the returned `cursor` as `after`
+to resume; drain pages while cursor is less than `run.sequence`. Each response
+is a consistent current snapshot, not historical replay. An ahead-of-stream
+cursor is clamped back to the current sequence. Negative cursors are rejected.
+Graph edges have `dependency` or `revision` kinds. Result outputs include bounded
+check evidence and source/diff artifacts. A publication has `simulated: true`.
+No owner credential or provider secret is exposed.
+
+POST `/api/v1/runs/{id}/control` with
+`{"action":"pause","version":<latest run.version>}`; actions are `pause`,
+`resume`, `cancel`. Control versions advance on graph events, so a concurrent
+transition may return 409; refetch before a new intentional retry. Pausing lets
+active steps finish; cancellation waits for cleanup. Terminal runs cannot resume.
+
+PUT `/api/v1/workflows/capacity` with
+`{"maximum":4,"version":<latest capacity.version>}`. Maximum is 1–16; occupied
+includes expired attempts awaiting cleanup. Lowering it affects future claims.
+GET also reports worker/runner/publisher online flags based on recent heartbeats.
+These endpoints use the same authentication, CSRF, UUID idempotency keys and error
+envelope as the workspace. `/api/openapi.json` contains exact schemas.
 
 ## Errors
 
@@ -160,5 +215,5 @@ Application errors use a stable envelope:
 
 Database details and submitted credential values are not returned in errors.
 Standard HTTP routing errors and the outer gateway may use their own response
-format. No execution, objective, deletion or provider-connection endpoint is
-implemented.
+format. Arbitrary/live execution, deletion and provider-connection endpoints are
+not implemented.

@@ -6,7 +6,9 @@
 - VPS checkout: `/home/deploy/projects/dev.thibault-leveau.com`.
 - Compose project: `devloop` using `compose.yaml` + `compose.production.yaml`.
 - Web upstream: `devloop-web:8000` on existing external network `multisite_proxy`.
-- Database/worker: private `devloop_database` network; no host ports.
+- Database/worker/publisher: private `devloop_database` network. Database alone
+  exposes `127.0.0.1:55433` for the trusted host runner; web has no host port.
+- Runner: `devloop-runner.service`, a lingering systemd user service under deploy.
 - Persistent volume: `devloop_postgres_data`.
 - Shared proxy container: `multisite-platform-caddy-1`.
 - Shared proxy directory: `/srv/apps/platform/caddy` mounted at `/etc/caddy`.
@@ -16,7 +18,8 @@
 The root and fallback routes go to DevLoop. Preserve all existing specific
 `/admin/`, `/sport/`, `/task/`, and `/patrimoine/` routes and every other domain.
 Do not operate another project's services or remove its volumes. Workspace
-containers contain no GitHub/Codex/SSH credentials and perform no task execution.
+containers contain no GitHub/Codex/SSH credentials. Only the host broker has
+Docker access; target execution occurs exclusively in isolated job containers.
 
 ## One-time environment setup
 
@@ -39,7 +42,7 @@ PY
 ```
 
 This intentionally refuses to overwrite an existing file. Docker Compose v2.24.4+
-is required for the overlay's `!reset` port removal. The existing shared proxy
+is required for the overlay's port overrides. The existing shared proxy
 network must be present. No DNS or certificate changes are required on this VPS.
 
 ## Workspace access upgrade
@@ -88,24 +91,63 @@ The script rejects a dirty tree, another branch, a local `main` not matching
 `origin/main` is current. CI approval is checked by the maintainer before invoking
 the script; the script does not query GitHub CI itself.
 
-It builds `local/devloop:<full SHA>` with the same OCI revision label, backs up an
-existing database before migrations, stops only DevLoop web/worker, applies
-migrations, starts the services, and checks database/schema and worker readiness.
+It builds `local/devloop:<full SHA>` and `local/devloop-runner:<full SHA>` with
+matching OCI revision labels. It backs up the existing database, stops only
+DevLoop web/worker/publisher and the host runner, applies migrations, starts the
+services and checks database/schema readiness plus all three execution heartbeats
+on the deployed revision. The broker runs its isolation probe before heartbeating.
 The initial deployment has no database to back up. Later backups go under ignored
 `.deployment/backups/`; the previous image is recorded in
-`.deployment/previous-image`. A migration failure leaves web/worker stopped rather
+`.deployment/previous-image`. A migration failure leaves execution and web stopped rather
 than serving incompatible code. Never use `docker compose down --volumes` for a
 hosted deployment.
 
 After a successful deployment, `.deployment/current-image` and
-`.deployment/current-revision` record the running release. Compose commands after
+`.deployment/current-revision` record the running release; `current-runner-image`
+records the matching fixture image. Compose commands after
 that point use:
 
 ```bash
 export DEVLOOP_IMAGE=$(cat .deployment/current-image)
 docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml ps -a
-docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml logs --tail=50 web worker
+docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml logs --tail=50 web worker publisher
+systemctl --user status devloop-runner.service
+journalctl --user -u devloop-runner.service -n 50 --no-pager
 ```
+
+## Host runner operations
+
+Deployment requires Python 3.13, uv, Docker access for the deploy account, and a
+working systemd user manager. `scripts/runner-service.py` writes mode-600
+`.deployment/runner.env` with only the loopback database URL, runner image,
+revision, slot count and job timeout. It copies no operator/provider secrets.
+The generated unit lives at `~/.config/systemd/user/devloop-runner.service`.
+`loginctl enable-linger deploy` keeps it running after logout; deployment enables
+this through the host's existing policy. A host that denies it must have lingering
+provisioned by its administrator before declaring execution available.
+
+The account and container-engine access are trusted infrastructure. The service
+runs no target code on the host. Job containers receive no home mounts, sockets
+or credentials. The app/worker/publisher images need no Docker access. Preserve
+the loopback-only database binding; do not expose it on a public interface.
+
+Use `systemctl --user stop devloop-runner.service` to stop the broker. Its signal
+handler terminates its jobs and reconciles slots; forcibly interrupted jobs are
+reconciled by the next broker after lease expiry. `restart` reruns the isolation
+probe and resumes persisted work within the original deadlines. If Docker is
+unavailable, capacity remains occupied until cleanup can be verified. Do not
+manually release attempts or run fixture code on the host to bypass this state.
+
+To inspect all services against the expected revision:
+
+```bash
+docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml exec -T web python - < scripts/verify-processes.py
+```
+
+Deployment defaults to four runner threads. The UI/API global limit and project
+limits apply across claims; increasing them beyond local threads does not add
+execution capacity. Any future runner expansion must preserve the same database
+pool identity and shared ownership protocol.
 
 ## One-time proxy connection
 
@@ -140,7 +182,7 @@ other sites and routes remain unchanged.
 
 ## Verify the deployed revision
 
-1. Confirm web/database health and the idle worker log with the Compose commands
+1. Confirm web/database health and worker/publisher/runner availability with the commands
    above. Verify `migrate` exited 0.
 2. Compare the container image label and `/health/ready` revision to `git rev-parse
    HEAD`, and query Alembic:
@@ -154,7 +196,7 @@ other sites and routes remain unchanged.
    `/documentation/`, `/api/v1/status`, and `/health/ready` paths. Without
    credentials each must return 401 with the existing Basic challenge; HTTP must
    redirect to HTTPS.
-4. With the existing credentials, verify Workspace, project and settings pages, guides, assets,
+4. With the existing credentials, verify Workspace, project/workflow/settings pages, guides, assets,
    OpenAPI, status, and readiness in HTTPS. Use a browser or protected curl credential
    input; never put the password into shell history/process arguments. Check
    mobile width and keyboard navigation when changing the UI.
@@ -165,8 +207,9 @@ other sites and routes remain unchanged.
 
 ## Backup and restore
 
-The database now stores projects, folders, saved messages, configuration and
-idempotency receipts. All records are retained indefinitely in this release.
+The database stores projects, folders, saved messages, configuration, receipts,
+workflow graphs, attempts, events, artifacts, capacity, heartbeats and simulated
+publications. All records are retained indefinitely in this release.
 Treat message content and receipt snapshots as private operator data. Keep at
 least 30 daily backups and the backup before each release; never delete the last
 known-good copy. Copy backups to operator-managed encrypted off-host storage
@@ -184,26 +227,30 @@ docker compose --env-file .env.production -f compose.yaml -f compose.production.
 
 Check the archive with `pg_restore --list` inside the database container. Test a
 restore into a new disposable database first. Restore production only as an
-explicit recovery operation after stopping web/worker, saving the current state,
+explicit recovery operation after stopping web/worker/publisher and the host runner,
+confirming its job containers have stopped, saving the current state,
 and selecting a compatible image; restoring a backup can discard newer data.
 For the disposable restore check, use a unique database name, create it with
 `createdb`, pipe the archive through `pg_restore --no-owner --no-acl -d <name>`,
-check `alembic_version` and representative projects/messages/settings counts,
+check `alembic_version` and all workspace/workflow entity counts,
 then drop only that temporary database after verification. `make integration`
 performs a synthetic dump/restore check in its own disposable container.
 
 ## Rollback
 
-For a compatible schema, set `DEVLOOP_IMAGE` to the recorded previous immutable
-image, then use the same production Compose arguments with
-`up -d --no-build --no-deps web worker`. Verify image revision, readiness, and HTTPS
+For a compatible schema, stop the host runner, set `DEVLOOP_IMAGE` to the recorded
+previous immutable image, then use the same production Compose arguments with
+`up -d --no-build --no-deps web worker publisher`. Generate the runner environment
+and unit for that exact revision/image, install it, reload the user manager and
+restart the runner as in `scripts/deploy.sh`. Verify all process/image revisions,
+isolation, readiness, and HTTPS
 before updating `.deployment/current-image` / `current-revision` to match. Do not
 run an older migration container or downgrade automatically. Incompatible schemas
 need a reviewed forward fix or an explicitly approved restore from backup.
-The workspace migration is additive, but the prior foundation image expects the
-old migration head and will fail readiness after the upgrade. Prefer a reviewed
-forward fix. Never downgrade `0002_workspace` on a live database: its downgrade
-drops workspace tables and data. A restore requires explicit operator recovery
+Migrations are additive, but previous images expect their old migration head and
+will fail readiness after an upgrade. Prefer a reviewed forward fix. Never
+downgrade `0002_workspace` or `0003_workflows` on a live database: downgrades drop
+workspace/workflow tables and data. A restore requires explicit operator recovery
 authorization and a compatible image.
 
 For a first-deployment proxy failure, restore the saved shared Caddy files,

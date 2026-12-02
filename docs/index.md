@@ -5,11 +5,13 @@ prepare the tools behind your development workflow.
 
 DevLoop is a personal workspace for continuous application development. This
 release delivers **projects, project folders, saved chats, integration profiles,
-and project loop settings**. Your records persist in PostgreSQL across restarts.
+project loop settings, and concurrent fixture workflows with a live graph**.
+Your records and execution evidence persist in PostgreSQL across restarts.
 
-!!! note "Workspace first"
-    Chats save your messages. AI replies, remote commands, scheduled loops and
-    GitHub publication are not available yet. Saving settings does not start work.
+!!! note "Explicit fixture execution"
+    Start a fixture run to see deterministic agents make real Git changes and
+    execute isolated checks. Publication is simulated. Chats still save messages
+    only; live providers and scheduled loops remain unavailable.
 
 ## Start here
 
@@ -17,6 +19,7 @@ and project loop settings**. Your records persist in PostgreSQL across restarts.
 | --- | --- |
 | Create a project and start a saved conversation | [Use your workspace](usage.md) |
 | Configure GitHub, Codex or remote SSH profiles | [Integration profiles](usage.md#integration-profiles) |
+| Watch agents and revisions run | [Agent workflows](agent-workflows.md) |
 | Use DevLoop from scripts | [API guide](api.md) |
 | Run and develop the application | [Technical guide](technical.md) |
 | Understand the interface conventions | [Design system](design.md) |

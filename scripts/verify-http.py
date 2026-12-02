@@ -12,7 +12,7 @@ for path, marker in {
     "/": "DevLoop",
     "/health/live": '"status":"ok"',
     "/health/ready": '"status":"ready"',
-    "/api/v1/status": '"scheduling_enabled":false',
+    "/api/v1/status": '"execution_scope":"fixture_only"',
     "/api/openapi.json": "DevLoop workspace API",
     "/documentation/": "Your workspace, explained.",
     "/documentation/usage/": "Use your workspace",
