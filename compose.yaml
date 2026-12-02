@@ -1,0 +1,81 @@
+name: devloop-local
+
+x-app: &app
+  image: ${DEVLOOP_IMAGE:-local/devloop:development}
+  build:
+    context: .
+    args:
+      REVISION: ${DEVLOOP_REVISION:-development}
+  init: true
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp:size=16m,mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment: &environment
+    DEVLOOP_MODE: demo
+    DEVLOOP_ENVIRONMENT: local
+    DEVLOOP_DATABASE_URL: postgresql+psycopg://devloop:${DEVLOOP_POSTGRES_PASSWORD:-devloop-local-only}@db:5432/devloop
+    DEVLOOP_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+    DEVLOOP_PUBLIC_BASE_URL: http://localhost:${DEVLOOP_PORT:-8010}
+    DEVLOOP_LOG_LEVEL: ${DEVLOOP_LOG_LEVEL:-INFO}
+    DEVLOOP_WORKER_POLL_SECONDS: ${DEVLOOP_WORKER_POLL_SECONDS:-60}
+  networks: [database]
+  logging:
+    driver: json-file
+    options: {max-size: 5m, max-file: '2'}
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: devloop
+      POSTGRES_USER: devloop
+      POSTGRES_PASSWORD: ${DEVLOOP_POSTGRES_PASSWORD:-devloop-local-only}
+    ports: ['127.0.0.1:${DEVLOOP_DB_PORT:-55432}:5432']
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U devloop -d devloop']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: '2'}
+
+  migrate:
+    <<: *app
+    restart: 'no'
+    command: [alembic, upgrade, head]
+    depends_on:
+      db: {condition: service_healthy}
+
+  web:
+    <<: *app
+    ports: ['127.0.0.1:${DEVLOOP_PORT:-8010}:8000']
+    depends_on:
+      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 10s
+
+  worker:
+    <<: *app
+    command: [python, -m, devloop.worker]
+    depends_on:
+      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+
+networks:
+  database:
+    internal: false
+
+volumes:
+  postgres_data:

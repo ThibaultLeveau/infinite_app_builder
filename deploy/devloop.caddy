@@ -1,0 +1,5 @@
+# Imported inside the authenticated fallback handle of the existing dev domain.
+# The shared Caddyfile retains basic_auth and all legacy path-specific handlers.
+reverse_proxy devloop-web:8000 {
+    header_up -Authorization
+}

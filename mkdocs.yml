@@ -1,0 +1,27 @@
+site_name: DevLoop
+site_description: Setup, architecture, and delivery guide for DevLoop
+site_url: https://dev.thibault-leveau.com/documentation/
+repo_url: https://github.com/ThibaultLeveau/infinite_app_builder
+edit_uri: blob/main/docs/
+use_directory_urls: true
+theme:
+  name: mkdocs
+  color_mode: light
+  nav_style: light
+nav:
+  - Overview: index.md
+  - Usage guide: usage.md
+  - Technical guide: technical.md
+  - Architecture: architecture.md
+  - Deployment: deployment.md
+  - Roadmap: evolution.md
+  - Next prompt: next-steps.md
+  - Decisions:
+      - '001 · Foundation': decisions/001-foundation.md
+  - Reference:
+      - Milestone 1 brief: reference/milestone-1-brief.md
+validation:
+  links:
+    not_found: warn
+    unrecognized_links: warn
+    anchors: warn
