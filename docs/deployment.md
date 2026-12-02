@@ -15,8 +15,8 @@
 
 The root and fallback routes go to DevLoop. Preserve all existing specific
 `/admin/`, `/sport/`, `/task/`, and `/patrimoine/` routes and every other domain.
-Do not operate another project's services or remove its volumes. Foundation
-containers contain no GitHub/Codex credentials and have no outbound task execution.
+Do not operate another project's services or remove its volumes. Workspace
+containers contain no GitHub/Codex/SSH credentials and perform no task execution.
 
 ## One-time environment setup
 
@@ -41,6 +41,37 @@ PY
 This intentionally refuses to overwrite an existing file. Docker Compose v2.24.4+
 is required for the overlay's `!reset` port removal. The existing shared proxy
 network must be present. No DNS or certificate changes are required on this VPS.
+
+## Workspace access upgrade
+
+Before the first workspace release, provision three distinct random secrets and
+the private Caddy assertion snippet. Keep `.env.production` at mode 600. Back up
+that file in a protected operator location before changing it; never include it
+in Git or logs. From the reviewed, merged checkout:
+
+```bash
+python3 scripts/provision-operator-access.py --proxy-dir /srv/apps/platform/caddy
+```
+
+The command preserves database credentials, generates missing operator/CSRF/API
+secrets, and writes `devloop-operator.caddy` with mode 600. It prints no values and
+is safe to rerun when settings match. It refuses to overwrite a different existing
+assertion; rotation must be coordinated. Back up the existing `devloop.caddy` in a
+protected infrastructure subdirectory, install the tracked replacement, validate
+the complete Caddy configuration, and reload as described below. Keep the shared
+`Caddyfile`, its Basic-auth block, and unrelated routes unchanged.
+
+The replacement upstream strips Basic credentials and overwrites operator headers
+using the authenticated user and private assertion. Install this before starting
+the new web image; the old read-only image ignores the extra headers. Only web
+receives these secrets. Do not mount the proxy config, host home or Docker socket
+into application containers.
+
+For rotation, create distinct new random values using protected input, atomically
+update the private assertion and web environment, validate/reload Caddy, recreate
+web, and verify authenticated access. Rotate API tokens separately from the proxy
+secret. Rotating the CSRF signing key invalidates open forms; users reload before
+saving. Do not print or paste secrets during diagnosis.
 
 ## Normal delivery
 
@@ -92,7 +123,9 @@ handle {
 }
 ```
 
-The snippet strips the Basic `Authorization` header before forwarding. Do not
+The snippet strips the Basic `Authorization` header and overwrites the operator
+identity/assertion before forwarding. It imports the private
+`devloop-operator.caddy` provisioned above. Do not
 copy proxy credentials into this repository, remove the gate, or reorder it after
 handlers. Validate the entire shared configuration, then reload (not restart):
 
@@ -101,7 +134,7 @@ docker exec multisite-platform-caddy-1 caddy validate --config /etc/caddy/Caddyf
 docker exec multisite-platform-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
-If validation fails, restore the backed-up files before reloading. Future code/docs
+If validation fails, restore the backed-up files before reloading. After this one-time access upgrade, code/docs
 releases use the same upstream and need no proxy edit. Review the shared diff so
 other sites and routes remain unchanged.
 
@@ -121,8 +154,8 @@ other sites and routes remain unchanged.
    `/documentation/`, `/api/v1/status`, and `/health/ready` paths. Without
    credentials each must return 401 with the existing Basic challenge; HTTP must
    redirect to HTTPS.
-4. With the existing credentials, verify the Overview, guides, assets, OpenAPI,
-   status, and readiness in HTTPS. Use a browser or protected curl credential
+4. With the existing credentials, verify Workspace, project and settings pages, guides, assets,
+   OpenAPI, status, and readiness in HTTPS. Use a browser or protected curl credential
    input; never put the password into shell history/process arguments. Check
    mobile width and keyboard navigation when changing the UI.
 5. Record source SHA, image ID, migration revision, backup path, check results,
@@ -132,8 +165,14 @@ other sites and routes remain unchanged.
 
 ## Backup and restore
 
-The foundation stores only the Alembic version. Future product tables will share
-this database and need retention/off-host backup policy before real use.
+The database now stores projects, folders, saved messages, configuration and
+idempotency receipts. All records are retained indefinitely in this release.
+Treat message content and receipt snapshots as private operator data. Keep at
+least 30 daily backups and the backup before each release; never delete the last
+known-good copy. Copy backups to operator-managed encrypted off-host storage
+before relying on the workspace for irreplaceable content. This delivery does not
+configure an off-host destination or an automatic daily job; the operator owns
+that schedule. Local copies alone do not survive host loss.
 `make deploy` creates a custom-format `pg_dump` before each subsequent migration.
 For a manual backup after setting `DEVLOOP_IMAGE` as above:
 
@@ -149,7 +188,9 @@ explicit recovery operation after stopping web/worker, saving the current state,
 and selecting a compatible image; restoring a backup can discard newer data.
 For the disposable restore check, use a unique database name, create it with
 `createdb`, pipe the archive through `pg_restore --no-owner --no-acl -d <name>`,
-check `alembic_version`, and drop only that temporary database after verification.
+check `alembic_version` and representative projects/messages/settings counts,
+then drop only that temporary database after verification. `make integration`
+performs a synthetic dump/restore check in its own disposable container.
 
 ## Rollback
 
@@ -159,8 +200,11 @@ image, then use the same production Compose arguments with
 before updating `.deployment/current-image` / `current-revision` to match. Do not
 run an older migration container or downgrade automatically. Incompatible schemas
 need a reviewed forward fix or an explicitly approved restore from backup.
-The baseline has no product tables; this does not establish a safe rollback policy
-for future data migrations.
+The workspace migration is additive, but the prior foundation image expects the
+old migration head and will fail readiness after the upgrade. Prefer a reviewed
+forward fix. Never downgrade `0002_workspace` on a live database: its downgrade
+drops workspace tables and data. A restore requires explicit operator recovery
+authorization and a compatible image.
 
 For a first-deployment proxy failure, restore the saved shared Caddy files,
 validate, and reload; leave unrelated routes unchanged. Stopping DevLoop does not

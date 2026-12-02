@@ -1,0 +1,118 @@
+"""Workspace records. Migrations, never application startup, own the schema."""
+
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import Uuid
+
+from devloop.storage.database import Base
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Identity:
+    id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4())
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Project(Identity, Base):
+    __tablename__ = "projects"
+    __table_args__ = (CheckConstraint("version >= 1"),)
+    name: Mapped[str] = mapped_column(String(100))
+    name_key: Mapped[str] = mapped_column(String(300), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    repository: Mapped[str] = mapped_column(String(200), default="")
+    version: Mapped[int] = mapped_column(default=1)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Folder(Identity, Base):
+    __tablename__ = "folders"
+    __table_args__ = (
+        UniqueConstraint("project_id", "name_key"),
+        UniqueConstraint("id", "project_id"),
+    )
+    project_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    name_key: Mapped[str] = mapped_column(String(300))
+
+
+class Chat(Identity, Base):
+    __tablename__ = "chats"
+    __table_args__ = (
+        ForeignKeyConstraint(["folder_id", "project_id"], ["folders.id", "folders.project_id"]),
+        CheckConstraint("version >= 1"),
+    )
+    project_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    folder_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    title: Mapped[str] = mapped_column(String(160))
+    version: Mapped[int] = mapped_column(default=1)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Message(Identity, Base):
+    __tablename__ = "messages"
+    __table_args__ = (CheckConstraint("length(body) BETWEEN 1 AND 12000"),)
+    chat_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("chats.id", ondelete="CASCADE"), index=True
+    )
+    body: Mapped[str] = mapped_column(Text)
+
+
+class LoopSettings(Base):
+    __tablename__ = "loop_settings"
+    __table_args__ = (
+        CheckConstraint("cadence IN ('manual', 'interval')"),
+        CheckConstraint("interval_minutes BETWEEN 5 AND 10080"),
+        CheckConstraint("max_iterations BETWEEN 1 AND 100"),
+        CheckConstraint("max_runtime_minutes BETWEEN 1 AND 480"),
+        CheckConstraint("version >= 1"),
+    )
+    project_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    instruction: Mapped[str] = mapped_column(Text, default="")
+    cadence: Mapped[str] = mapped_column(String(16), default="manual")
+    interval_minutes: Mapped[int] = mapped_column(default=60)
+    max_iterations: Mapped[int] = mapped_column(default=5)
+    max_runtime_minutes: Mapped[int] = mapped_column(default=30)
+    stop_on_failure: Mapped[bool] = mapped_column(default=True)
+    version: Mapped[int] = mapped_column(default=1)
+
+
+class Integration(Base):
+    __tablename__ = "integrations"
+    __table_args__ = (
+        CheckConstraint("kind IN ('github', 'codex', 'ssh')"),
+        CheckConstraint("version >= 1"),
+    )
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    config: Mapped[dict] = mapped_column(JSONB)
+    version: Mapped[int] = mapped_column(default=1)
+
+
+class Mutation(Base):
+    __tablename__ = "mutations"
+    key: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

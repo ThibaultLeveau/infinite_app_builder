@@ -1,45 +1,20 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="DevLoop — a foundation for continuous application development.">
-    <title>DevLoop · Overview</title>
-    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/static/app.css">
-  </head>
-  <body>
-    <a class="skip-link" href="#main">Skip to content</a>
-    <aside class="sidebar" aria-label="Workspace navigation">
-      <a class="brand" href="/" aria-label="DevLoop home"><span class="brand-mark" aria-hidden="true">∞</span> DevLoop</a>
-      <p class="workspace-label">YOUR WORKSPACE</p>
-      <nav aria-label="Main">
-        <a class="nav-link active" href="/" aria-current="page">Overview</a>
-        <a class="nav-link" href="/documentation/">Documentation</a>
-        <a class="nav-link" href="https://github.com/ThibaultLeveau/infinite_app_builder">Repository</a>
-      </nav>
-      <div class="sidebar-footer"><span class="mode">Demo environment</span><p>A place to build what comes next.</p></div>
-    </aside>
-    <div class="workspace">
-      <header class="topbar"><span>Workspace <span class="divider">/</span> <strong>Overview</strong></span><span class="phase">Foundation</span></header>
-      <main id="main" tabindex="-1">
-        <div class="eyebrow">A NEW START</div>
-        <h1>Your next build<br>starts here.</h1>
-        <p class="intro">DevLoop is taking shape: a workspace to turn product objectives into tested changes, one step at a time.</p>
-        <section class="welcome" aria-labelledby="welcome-title">
-          <div class="welcome-art" aria-hidden="true"><span>∞</span></div>
-          <div><span class="label">INITIALIZATION COMPLETE</span><h2 id="welcome-title">The foundation is ready.</h2><p>The app shell and documentation are in place. The next milestone connects an objective to a tested draft pull request.</p><a class="button" href="/documentation/next-steps/">Read the next steps</a><a class="text-link" href="/documentation/usage/">Explore the setup</a></div>
-        </section>
-        <section class="building-blocks" aria-labelledby="blocks-title">
-          <h2 id="blocks-title">A clear starting point</h2>
-          <div class="cards">
-            <article><span class="card-label">WORKSPACE</span><h3>Room for your objectives</h3><p>Priorities, success criteria, and run history will live here.</p><span class="pill">Planned</span></article>
-            <article><span class="card-label">DEVELOPMENT LOOP</span><h3>One change at a time</h3><p>Plan a task, test its implementation, and prepare a draft PR.</p><span class="pill">Next milestone</span></article>
-            <article><span class="card-label">PROJECT GUIDE</span><h3>Context that carries forward</h3><p>Architecture, setup, and decisions are ready for the next iteration.</p><a href="/documentation/">Open documentation</a></article>
-          </div>
-        </section>
-        <footer class="page-footer"><span>Initialization only · No agents are running</span><span>v{{ version }} · <code>{{ revision[:12] }}</code></span></footer>
-      </main>
-    </div>
-  </body>
-</html>
+{% extends 'base.html' %}
+{% block content %}
+{% if projects %}
+  <div class="page-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h1>Projects</h1><p class="muted">A little focus. A lot of possibility.</p></div><a class="button primary" href="/projects/new">{{ icon('plus', 18) }}New project</a></div>
+  <div class="project-grid">{% for item in projects %}<a class="project-card" href="/projects/{{ item.id }}"><span class="project-symbol">{{ icon('project', 24) }}</span><h2>{{ item.name }}</h2><p>{{ item.description or 'A fresh space for your next idea.' }}</p><span class="project-meta">{{ item.repository or 'No repository selected' }}</span></a>{% endfor %}</div>
+{% else %}
+  <div class="welcome-state">
+    <div class="welcome-symbol" aria-hidden="true">{{ icon('codex', 40) }}</div>
+    <p class="eyebrow">A SPACE TO MAKE PROGRESS</p><h1>What will you build next?</h1>
+    <p class="welcome-copy">Bring your projects, conversations, and development loops together. One focused workspace.</p>
+    <a class="button primary" href="/projects/new">{{ icon('plus', 18) }}Create your first project</a>
+    <div class="welcome-guide"><a href="/documentation/usage/">{{ icon('book', 18) }}Get to know your workspace</a><span>Start with a project. Make room for an idea.</span></div>
+  </div>
+  <div class="getting-started" aria-label="Workspace guide">
+    <div>{{ icon('folder', 22) }}<h2>A home for every project</h2><p>Keep related conversations together with project folders.</p></div>
+    <div>{{ icon('chat', 22) }}<h2>Context that stays with you</h2><p>Save your ideas in conversations you can return to.</p></div>
+    <div>{{ icon('loop', 22) }}<h2>A rhythm you control</h2><p>Prepare each project’s loop settings for future execution.</p></div>
+  </div>
+{% endif %}
+{% endblock %}

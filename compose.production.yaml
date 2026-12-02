@@ -17,7 +17,11 @@ services:
   web:
     image: ${DEVLOOP_IMAGE:?Set the immutable release image}
     ports: !reset []
-    environment: *production-environment
+    environment:
+      <<: *production-environment
+      DEVLOOP_OPERATOR_PROXY_SECRET: ${DEVLOOP_OPERATOR_PROXY_SECRET:?Set a unique proxy assertion secret}
+      DEVLOOP_CSRF_SECRET: ${DEVLOOP_CSRF_SECRET:?Set a unique CSRF signing secret}
+      DEVLOOP_OPERATOR_API_TOKEN: ${DEVLOOP_OPERATOR_API_TOKEN:?Set a unique operator API token}
     networks:
       database: {}
       proxy:

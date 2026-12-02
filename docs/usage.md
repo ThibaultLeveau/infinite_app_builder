@@ -1,25 +1,91 @@
-# Usage guide
+# Use your workspace
 
-## What is available
+Start with a project. Give related ideas a folder, and save conversations you can
+return to when you are ready for the next step.
 
-The **Overview** page shows “The foundation is ready.” Its **Read the next steps**
-and **Explore the setup** links open real documentation. **Documentation** and
-**Repository** in the navigation open these guides and GitHub. Cards labelled
-**Planned** and **Next milestone** describe future work; they do not execute it.
-The footer explicitly says **No agents are running**. The worker process exists
-but performs readiness checks only.
+## Create a project
 
-There is no objective form, priority queue, pause/resume control, run log, issue,
-or draft PR view yet. Demo mode is a safe configuration default, not an already
-implemented simulation. Do not follow the original milestone brief as a current
-operator walkthrough.
+1. Open the workspace and choose **Create your first project** or **New project**.
+2. Enter a project name. Add a description and a GitHub `owner/repository` if useful.
+3. Choose **Create project**. Your project appears in the sidebar and workspace.
 
-## Start from a clean checkout
+Repository selection is optional and saves metadata only. DevLoop itself cannot
+be selected as a target. Select your intended separate application explicitly;
+no repository is inferred or contacted.
 
-Prerequisites: Git, Docker Engine/Desktop, Docker Compose v2.24.4 or newer, and
-outbound access to fetch the source and build dependencies. Local startup uses no
-GitHub App or Codex credentials. Example database credentials are disposable local
-defaults and must not be used for a public deployment.
+Use the settings icon on a project to change its name, description or repository.
+A name must be unique across projects, ignoring case. Stale saves from another
+tab are rejected so they do not silently overwrite newer settings.
+
+## Organize with folders
+
+Choose **New folder** on a project and give it a name. Folder names are unique
+within that project, ignoring case. Select a folder to filter its conversations,
+or **All conversations** to see the entire project.
+
+Folders organize chats in DevLoop. They do not create local or remote filesystem
+directories. This release supports one folder level under a project.
+
+## Start a chat
+
+Choose **New chat**, select a folder if needed, write your first message and
+choose **Start chat**. The first message supplies the initial title. Use
+conversation settings to rename the chat or move it to another folder in the
+same project. Choose **Save message** to append more context.
+
+**Chats save your messages only.** No assistant reply is generated, and no command
+runs on your computer or remote host. The composer and conversation status state
+this explicitly. Reloading or restarting the application preserves saved messages.
+Message timestamps are displayed in UTC. Enter plain text; HTML is escaped.
+
+Forms protect against duplicate submission. Retrying the same action with the
+same request key returns the original result, including after a server restart.
+Each new intentional submission receives a new key.
+
+## Integration profiles
+
+Open **Settings** in the sidebar and expand **GitHub**, **Codex**, or **Remote SSH**.
+These are the only supported profile types. One global profile per type applies
+to the personal workspace; repositories and loop preferences belong to projects.
+
+| Profile | Saved fields |
+| --- | --- |
+| GitHub | Default owner/organization, credential reference |
+| Codex | Optional model identifier, reasoning effort, credential reference |
+| Remote SSH | Hostname/IP, port, user, absolute workspace directory, host-key SHA256 fingerprint, credential reference |
+
+Choose the profile’s **Save** action. **Profile saved** confirms persistence;
+**Not connected** means no connection or credential check has occurred. Model
+availability and SSH access are not verified. The GitHub owner is a stored
+preference, not permission to access repositories.
+
+### Credential references
+
+Enter a reference name such as `GITHUB_OPERATOR_TOKEN`, `CODEX_WORKSPACE_KEY`, or
+`SSH_WORKSPACE_KEY`. These names identify credentials an operator may provision
+for future adapters. Use 3–64 uppercase letters, digits and underscores, beginning
+with a letter. Leave the field blank if no reference has been chosen.
+
+**Never enter a credential value** in these forms. No token, private key or
+password is requested. This release does not resolve references, so setting a
+reference does not require provisioning or mounting a secret now. Future adapters
+must define where credentials live, how they rotate, and which isolated process
+can access them before live use.
+
+## Configure a project loop
+
+Open a project’s **Loop settings**. Save:
+
+- The instruction describing what future iterations should work toward.
+- Manual or interval cadence, with an interval from 5 minutes to 7 days.
+- A limit of 1–100 iterations per run and 1–480 minutes per run.
+- Whether the preferred policy is to stop after a failed check.
+
+**Save loop settings** persists preferences only. There is no Run/Enable control,
+no scheduler, and no automatic activation after an integration profile is saved.
+Execution will require a separate explicit step in a future release.
+
+## Start, stop and restart locally
 
 ```bash
 git clone https://github.com/ThibaultLeveau/infinite_app_builder.git
@@ -27,93 +93,47 @@ cd infinite_app_builder
 docker compose up --build -d --wait
 ```
 
-Compose starts PostgreSQL, runs the baseline migration, then starts the web and
-idle worker processes. First-time builds may take a few minutes.
-
-1. Open <http://localhost:8010>. Expect **DevLoop**, the **Foundation** badge, and
-   “Your next build starts here.”
-2. Open **Documentation** or <http://localhost:8010/documentation/>. Open the usage,
-   technical, and next-prompt guides.
-3. Inspect the API and health endpoints:
-
-   ```bash
-   curl -fsS http://localhost:8010/health/live
-   curl -fsS http://localhost:8010/health/ready
-   curl -fsS http://localhost:8010/api/v1/status
-   ```
-
-   Expect `status: ok`, `status: ready`, and `phase: foundation` with `mode: demo`
-   and `scheduling_enabled: false`, respectively. Local revision is `development`
-   unless an image revision was supplied. Readiness is false when PostgreSQL or
-   the migration revision is unavailable; liveness does not depend on PostgreSQL.
-4. Inspect the processes:
-
-   ```bash
-   docker compose ps -a
-   docker compose logs --tail=50 worker
-   ```
-
-   `migrate` exits successfully; this is normal. The worker logs
-   `Foundation worker idle; scheduling is not implemented` and periodically
-   `database_ready=True; scheduling_enabled=false`.
-
-The database listens only on `127.0.0.1:55432`; the application only on
-`127.0.0.1:8010`. If occupied, override `DEVLOOP_DB_PORT` / `DEVLOOP_PORT` in `.env`
-(or in the command environment). `.env.example` lists supported local defaults.
-
-## Stop and restart
+Open <http://localhost:8010>. The database listens on `127.0.0.1:55432`; web listens
+on `127.0.0.1:8010`. Change `DEVLOOP_DB_PORT` / `DEVLOOP_PORT` if needed. No provider
+credentials are required. The migration service exits successfully after upgrading
+the database, while the worker reports that scheduling is not implemented.
 
 ```bash
 docker compose down
 docker compose up -d --wait
 ```
 
-The PostgreSQL named volume survives `down`, so the migration revision survives a
-restart. There is no business data yet. Avoid `down --volumes` except when you
-intentionally want to delete that specific local database.
+The named database volume preserves records. `down --volumes` destroys them and
+is not part of normal operation. There are no delete/archive actions in this
+iteration; retain records until a deliberate data lifecycle operation is added.
 
-## Hosted development site
+## Access the hosted workspace
 
-Open <https://dev.thibault-leveau.com> with the domain's existing development
-username/password. Authentication is owned by the VPS Caddy configuration, not
-DevLoop. The same gate protects assets, API, health, and documentation. Without
-credentials, `401` with a Basic authentication challenge is expected. The app
-never receives the proxy password. Credential recovery is an operator task; do
-not reset shared access settings just to run a check.
+Use the existing domain username/password at
+<https://dev.thibault-leveau.com>. The same gate protects the app, guides, assets,
+API and health endpoints. DevLoop checks a separate server-side proxy assertion;
+the browser never receives that secret or the proxy’s Basic password.
 
-The old `/admin/`, `/sport/`, `/task/`, and `/patrimoine/` routes remain owned by
-existing infrastructure. DevLoop takes over the domain root and otherwise
-unmatched paths. Their legacy application status is outside this project.
+Browser forms include CSRF protection. If a form has expired, reload it before
+saving. Scripts can use the separate operator API key; see the [API guide](api.md).
+Local mode has no login and must remain loopback-only.
 
-## Future demo and live mode
+The existing `/admin/`, `/sport/`, `/task/`, and `/patrimoine/` handlers remain
+owned by the shared infrastructure.
 
-The future sample objective is **“Let me complete a task and keep it completed
-after reload.”** Milestone 1 must begin with a fixture that fails the regression
-check and end with an inspectable real diff, passing tests, and an explicitly
-simulated draft PR. See [the next prompt](next-steps.md) and
-[the reference brief](reference/milestone-1-brief.md). None of these steps is
-available in the foundation UI.
+## Troubleshooting
 
-Live mode is deliberately rejected by validated settings. Codex authentication,
-GitHub App installation/permissions, target repository selection, configured
-build/test commands, publisher isolation, and retry/reconciliation behavior will
-be documented alongside their implementation. There is currently no supported
-way to make the application write to GitHub or run target code. Do not add tokens
-now or mistake this repository's maintainer GitHub workflow for a product feature.
+| Symptom | What it means / next step |
+| --- | --- |
+| Public page returns 401 | Use the existing domain credentials; do not reset shared access just for a check |
+| Signed-in workspace returns 401 | Operator proxy assertion is missing or mismatched; follow deployment checks |
+| Save asks you to reload | CSRF token expired, origin differs from the canonical URL, or another tab changed the record |
+| Name is already used | Choose a different project/folder name; matching ignores case |
+| Profile rejects a credential | Enter a reference name, never the secret value |
+| Chat has no AI reply | Expected: this release saves messages only |
+| Loop settings save but nothing runs | Expected: scheduling and execution are unavailable |
+| Workspace or readiness returns 503 | Inspect `db` and `migrate` logs and restore database/schema readiness |
+| Live mode fails validation | Expected; use `demo` until adapters and isolation are implemented |
 
-## Troubleshooting today
-
-| Symptom | Where to inspect | Recovery |
-| --- | --- | --- |
-| The image does not build | Compose build output; network and registry access | Restore dependency access, rerun with the committed lockfile; do not silently update it |
-| Local URL is unreachable | `docker compose ps -a`, `docker compose logs web` | Check loopback port conflicts; change `DEVLOOP_PORT` and recreate web |
-| Readiness returns 503 | `docker compose logs db migrate`; `docker compose run --rm migrate` | Restore database connectivity or apply the committed migrations, then retry |
-| Worker shows no tasks | Worker logs and page footer | Expected: scheduling is not implemented; continue with milestone 1 |
-| Public domain returns 401 | Browser authentication prompt | Use the existing development access credentials |
-| Public domain returns 502 after login | Caddy route and `devloop` web health | Follow [deployment checks](deployment.md); confirm proxy network and alias |
-| Documentation missing in direct Python mode | Presence of `site/index.html` | Run `make build` before starting the server |
-| `DEVLOOP_MODE=live` fails | Settings validation at startup | Use `demo`; live adapters are future work |
-
-Queued objectives, failing target checks, exhausted run limits, and publisher
-authentication failures will need their own recovery procedures in milestone 1.
-They are not current error states because that workflow does not exist yet.
+See [deployment](deployment.md) for recovery and [next steps](next-steps.md) for the
+remaining implementation boundaries.

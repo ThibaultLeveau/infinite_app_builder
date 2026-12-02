@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 from devloop.settings import Settings
-from devloop.storage.database import make_engine
+from devloop.storage.database import expected_heads, make_engine
 from devloop.web.app import create_app
 
 pytestmark = pytest.mark.integration
@@ -41,7 +41,8 @@ def test_migration_readiness_restart_and_worker(tmp_path, monkeypatch):
             assert client.get("/health/ready").status_code == 503
             with engine.begin() as connection:
                 connection.execute(
-                    text("UPDATE alembic_version SET version_num = '0001_foundation'")
+                    text("UPDATE alembic_version SET version_num = :head"),
+                    {"head": next(iter(expected_heads()))},
                 )
         finally:
             engine.dispose()

@@ -2,4 +2,7 @@
 # The shared Caddyfile retains basic_auth and all legacy path-specific handlers.
 reverse_proxy devloop-web:8000 {
     header_up -Authorization
+    header_up X-DevLoop-Operator {http.auth.user.id}
+    # Private file, provisioned outside Git, overwrites any client assertion.
+    import devloop-operator.caddy
 }
