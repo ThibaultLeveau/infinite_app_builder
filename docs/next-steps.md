@@ -27,6 +27,10 @@ changes. Issue/PR evidence is authoritative for verification and deployment.
 `.deployment/current-revision`, image labels and the status API identify the
 running release; the issue records actual rollout results and unavailable checks.
 
+The deployment follow-up resolves the existing private database bridge address
+instead of publishing a host port, and installs the broker/migrations separately
+per revision. The production service must never use the editable working checkout.
+
 ## Remaining limits
 
 No live target or actual provider credentials have been selected. Live mode is

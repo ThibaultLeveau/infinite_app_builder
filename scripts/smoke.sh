@@ -8,21 +8,24 @@ export DEVLOOP_REVISION=${DEVLOOP_REVISION:-$(git rev-parse HEAD)}
 export DEVLOOP_OPERATOR_API_TOKEN=disposable-smoke-operator-token-0000000000
 compose=(docker compose --env-file .env.example -p "$project" -f compose.yaml)
 runner_pid=''
+runner_release=$(mktemp -d /tmp/devloop-smoke-runner-XXXXXX)
 cleanup() {
   if [[ -n "$runner_pid" ]]; then kill "$runner_pid" 2>/dev/null || true; wait "$runner_pid" || true; fi
   "${compose[@]}" down --volumes --remove-orphans >/dev/null
   docker image rm "local/devloop-runner:$project" >/dev/null 2>&1 || true
+  rm -rf -- "$runner_release"
 }
 trap cleanup EXIT
 "${compose[@]}" up --build -d --wait --wait-timeout 120
 docker build -q -f Dockerfile.runner -t "local/devloop-runner:$project" .
-db_port=$("${compose[@]}" port db 5432 | cut -d: -f2)
+uv run --locked python scripts/prepare-runner-release.py "$runner_release"
+db_address=$(uv run --locked python -c 'from devloop.execution.docker import database_address; import sys; print(database_address(sys.argv[1]))' "$("${compose[@]}" ps -q db)")
 start_runner() {
-  env -i PATH="$PATH" PYTHONUNBUFFERED=1 \
+  (cd "$runner_release"; exec env -i PATH="$PATH" PYTHONUNBUFFERED=1 \
     DEVLOOP_REVISION="$DEVLOOP_REVISION" \
-    DEVLOOP_DATABASE_URL="postgresql+psycopg://devloop:devloop-local-only@127.0.0.1:$db_port/devloop" \
+    DEVLOOP_DATABASE_URL="postgresql+psycopg://devloop:devloop-local-only@$db_address:5432/devloop" \
     DEVLOOP_RUNNER_IMAGE="local/devloop-runner:$project" \
-    .venv/bin/python -m devloop.runner &
+    .venv/bin/python -I -m devloop.runner) &
   runner_pid=$!
 }
 start_runner

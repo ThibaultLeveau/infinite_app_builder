@@ -94,7 +94,10 @@ integration/journey evidence and reconciles a unique per-run simulated publicati
 before completing the node. Tests interrupt that gap and verify a single record
 after retry. This does not claim exactly-once behavior from a future external API.
 
-The broker uses a protected environment file and loopback database connection.
+The broker uses a protected environment file and the existing private database
+bridge address on the hosted Linux Docker engine; no database host port is published.
+Its installed package and migration metadata live in a per-revision release
+directory, independent of edits to the working checkout.
 No operator or future publisher secret is forwarded to it. Web, worker and
 publisher containers receive no engine socket. See [deployment](deployment.md)
 for the user service, restart and backup procedures.

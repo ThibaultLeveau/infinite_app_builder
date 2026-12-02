@@ -18,6 +18,8 @@ docker build --build-arg "REVISION=$DEVLOOP_REVISION" -t "$DEVLOOP_IMAGE" .
 runner_image="local/devloop-runner:$DEVLOOP_REVISION"
 docker build --build-arg "REVISION=$DEVLOOP_REVISION" -f Dockerfile.runner -t "$runner_image" .
 uv sync --locked
+runner_release=".deployment/runner-releases/$DEVLOOP_REVISION"
+uv run --locked python scripts/prepare-runner-release.py "$runner_release"
 # Preserve the previous release and database before changing the schema.
 if [[ -f .deployment/current-image ]]; then
   cp .deployment/current-image .deployment/previous-image
@@ -27,16 +29,17 @@ if [[ -n $("${compose[@]}" ps -q db) ]]; then
   "${compose[@]}" exec -T db pg_dump -U devloop -d devloop -Fc > "$backup"
   [[ -s "$backup" ]]
 fi
-"${compose[@]}" up -d --wait db
 # Stop only this project's processes during migration. A failure leaves them stopped.
 if systemctl --user list-unit-files devloop-runner.service --no-legend | rg -q '^devloop-runner.service'; then
   systemctl --user stop devloop-runner.service
 fi
 "${compose[@]}" stop web worker publisher
+"${compose[@]}" up -d --wait db
 "${compose[@]}" run --rm --no-deps migrate
 "${compose[@]}" up -d --no-build --wait --wait-timeout 120
 "${compose[@]}" exec -T worker python -m devloop.worker --once
-uv run --locked python scripts/runner-service.py --image "$runner_image" --revision "$DEVLOOP_REVISION"
+uv run --locked python scripts/runner-service.py --image "$runner_image" --revision "$DEVLOOP_REVISION" \
+  --database-container "$("${compose[@]}" ps -q db)"
 install -Dm 644 .deployment/devloop-runner.service "$HOME/.config/systemd/user/devloop-runner.service"
 loginctl enable-linger --no-ask-password "$(id -un)"
 systemctl --user daemon-reload
