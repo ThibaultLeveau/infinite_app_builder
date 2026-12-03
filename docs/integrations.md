@@ -86,7 +86,17 @@ disabled tools, a fixed prompt and bounded process lifetime, not a target checko
    connection**.
 
 The check verifies host identity, key authentication, directory permissions and
-Git availability. It does not clone code or run a target application. Create the
+Git availability. If the server rejects the key, rerun the current authorization
+command as the selected SSH user, then retry. The command keeps existing keys,
+starts DevLoop's key on its own line even when the file has no final newline,
+and sets the required directory/file permissions. Rerunning it does not duplicate
+an already installed entry. Existing setup pages receive the corrected command
+without disconnecting or generating another key. See the
+[OpenSSH authorized-key format](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT).
+
+Errors distinguish rejected authentication, missing/inaccessible directories,
+insufficient workspace permissions and missing Git. Provider output is never
+shown. The check does not clone code or run a target application. Create the
 workspace directory on the server and install Git if the check reports these
 prerequisites missing. Use a dedicated account with the access you intend to grant.
 

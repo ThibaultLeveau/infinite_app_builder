@@ -123,6 +123,31 @@ const directory = process.env.DEVLOOP_SCREENSHOTS || '/tmp/devloop-9-screenshots
     await page.getByRole('button',{name:'Verify SSH connection',exact:true}).click();
     await page.getByText('Host fingerprint does not match.',{exact:false}).waitFor();
     await page.getByLabel('Server fingerprint',{exact:true}).fill(fixture.fingerprint);
+    await page.getByLabel('SSH user',{exact:true}).fill('unauthorized');
+    await page.getByRole('button',{name:'Verify SSH connection',exact:true}).click();
+    await page.getByText("The server rejected DevLoop's SSH key.",{exact:false}).waitFor();
+    await page.reload();
+    assert.equal(await page.getByLabel('SSH user',{exact:true}).inputValue(),'unauthorized');
+    assert.ok((await page.locator('#ssh-command').innerText()).includes("printf '\\n%s\\n'"));
+    for (const width of [320,768,1440]) {
+      await page.setViewportSize({width,height:900});
+      await page.waitForFunction(()=>document.documentElement.scrollWidth <= innerWidth);
+      await page.keyboard.press('Tab');
+      await page.getByRole('button',{name:'Copy command',exact:true}).focus();
+      assert.ok(await page.getByRole('button',{name:'Copy command',exact:true}).evaluate(e=>e.matches(':focus-visible')));
+      await page.screenshot({animations:'disabled',path:`${directory}/ssh-auth-error-${width}.png`,fullPage:true});
+    }
+    await page.getByLabel('SSH user',{exact:true}).fill('synthetic');
+    await page.getByRole('button',{name:'Verify SSH connection',exact:true}).click();
+    await page.getByText('Key authentication',{exact:true}).waitFor();
+    assert.equal(await page.locator('#ssh-command').count(),0);
+    // A later rejection must restore instructions and hide stale successful checks.
+    await page.getByLabel('SSH user',{exact:true}).fill('unauthorized');
+    await page.getByRole('button',{name:'Verify SSH connection',exact:true}).click();
+    await page.getByText("The server rejected DevLoop's SSH key.",{exact:false}).waitFor();
+    await page.getByRole('button',{name:'Copy command',exact:true}).waitFor();
+    assert.equal(await page.locator('.verified-checks').count(),0);
+    await page.getByLabel('SSH user',{exact:true}).fill('synthetic');
     await page.getByRole('button',{name:'Verify SSH connection',exact:true}).click();
     await page.getByText('Key authentication',{exact:true}).waitFor();
     for (const width of [320,768,1440]) {

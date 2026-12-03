@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from devloop.integrations.common import ConnectionFailure, command, connected
+from devloop.workflow.ssh_setup import ssh_setup_command
 
 
 def public_address(host):
@@ -87,17 +88,10 @@ class SSH:
         config = job["inputs"].get("ssh") or job["config"]
         if action == "start":
             public = self.public_key()
-            authorized = shlex.quote("restrict " + public)
-            setup = (
-                "umask 077; mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys; "
-                f"grep -qxF {authorized} ~/.ssh/authorized_keys || "
-                f"printf '%s\\n' {authorized} >> ~/.ssh/authorized_keys; "
-                "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256"
-            )
             return {
                 "status": "needs_action",
                 "message": "Authorize this key on your server, then verify the host fingerprint.",
-                "details": {"public_key": public, "setup_command": setup},
+                "details": {"public_key": public, "setup_command": ssh_setup_command(public)},
                 "config": config,
             }
         if not self.store.read("ssh-key"):
@@ -110,8 +104,12 @@ class SSH:
         known = host_key(scanned, config["host_fingerprint"])
         progress.check()
         probe = (
-            'test -d "$1" && test -w "$1" && test -x "$1" && '
-            'command -v git >/dev/null && printf "DEVLOOP_SSH_READY\\n"'
+            'test -d "$1" || { printf "DEVLOOP_SSH_DIRECTORY_MISSING\\n"; exit 20; }; '
+            'test -w "$1" && test -x "$1" || '
+            '{ printf "DEVLOOP_SSH_DIRECTORY_DENIED\\n"; exit 21; }; '
+            "command -v git >/dev/null || "
+            '{ printf "DEVLOOP_SSH_GIT_MISSING\\n"; exit 22; }; '
+            'printf "DEVLOOP_SSH_READY\\n"'
         )
         remote = (
             "sh -c " + shlex.quote(probe) + " devloop-check " + shlex.quote(config["base_path"])
@@ -132,6 +130,8 @@ class SSH:
                 config["username"],
                 "-o",
                 "BatchMode=yes",
+                "-o",
+                "LogLevel=ERROR",
                 "-o",
                 "IdentitiesOnly=yes",
                 "-o",
@@ -159,14 +159,41 @@ class SSH:
                 address,
                 remote,
             ]
-            code, output = self.execute(args)
+            code, output = self.execute(args, include_stderr=True)
+        if code == 255 and b"Permission denied" in output:
+            raise ConnectionFailure(
+                "The server rejected DevLoop's SSH key. Run the authorization command "
+                "again as the SSH user shown below, then retry."
+            )
+        failures = {
+            (20, b"DEVLOOP_SSH_DIRECTORY_MISSING"): (
+                "SSH sign-in succeeded, but the workspace directory was not found or is "
+                "not accessible. Check the path and its parent directory permissions."
+            ),
+            (21, b"DEVLOOP_SSH_DIRECTORY_DENIED"): (
+                "SSH sign-in succeeded, but the SSH user cannot write to or enter "
+                "the workspace directory. Check its ownership and permissions."
+            ),
+            (22, b"DEVLOOP_SSH_GIT_MISSING"): (
+                "SSH sign-in succeeded, but Git is not available. Install Git on the "
+                "server and make it available to non-interactive SSH sessions."
+            ),
+        }
+        if failure := failures.get((code, output.strip())):
+            raise ConnectionFailure(failure)
+        if code == 255:
+            raise ConnectionFailure(
+                "The SSH session could not be established. Check the server address, "
+                "port, firewall and SSH service, then retry."
+            )
         if code or output.strip() != b"DEVLOOP_SSH_READY":
             raise ConnectionFailure(
-                "SSH verification failed. Check the installed key, SSH user, "
-                "writable directory and Git installation."
+                "SSH returned an unexpected verification response. Check whether the "
+                "account's login shell or forced command prevents the workspace check."
             )
         return connected(
             {
+                "public_key": self.public_key(),
                 "host": config["host"],
                 "username": config["username"],
                 "directory": config["base_path"],

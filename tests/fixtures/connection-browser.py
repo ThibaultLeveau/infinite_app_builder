@@ -54,7 +54,9 @@ fingerprint = "SHA256:" + base64.b64encode(
 store.save("browser-fixture.json", {"fingerprint": fingerprint})
 
 
-def execute(args):
+def execute(args, **kwargs):
+    if args[0] == "ssh" and args[args.index("-l") + 1] == "unauthorized":
+        return 255, b"Permission denied (publickey)."
     return (0, b"server " + public + b"\n" if args[0] == "ssh-keyscan" else b"DEVLOOP_SSH_READY\n")
 
 

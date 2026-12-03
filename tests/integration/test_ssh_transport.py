@@ -71,6 +71,8 @@ def test_real_ssh_host_pin_authentication_and_workspace(tmp_path):
         # A deliberately injected resolver is test-only; the production adapter rejects private IPs.
         adapter = SSH(store, resolve=lambda _: address)
         public = adapter.public_key()
+        existing = SSH(PrivateStore(tmp_path / "existing"), resolve=lambda _: address)
+        original = existing.public_key().encode()  # Deliberately no final newline.
         docker(
             "exec",
             "-i",
@@ -80,7 +82,7 @@ def test_real_ssh_host_pin_authentication_and_workspace(tmp_path):
             "cat > /home/synthetic/.ssh/authorized_keys && "
             "chown synthetic:synthetic /home/synthetic/.ssh/authorized_keys && "
             "chmod 600 /home/synthetic/.ssh/authorized_keys",
-            input=("restrict " + public + "\n").encode(),
+            input=original,
         )
         config = {
             "host": "synthetic.example.invalid",
@@ -90,22 +92,56 @@ def test_real_ssh_host_pin_authentication_and_workspace(tmp_path):
             "host_fingerprint": fingerprint,
         }
         job = {"action": "verify", "inputs": {"ssh": config}, "config": {}}
+        setup = adapter.run({"action": "start", "inputs": {"ssh": config}}, Progress())
+        setup_command = setup["details"]["setup_command"]
+        # Execute the copyable command as the selected user, not a bespoke test
+        # installer. Preserve an unterminated key, fix modes and retry unchanged.
+        docker("exec", name, "chmod", "777", "/home/synthetic/.ssh")
+        docker("exec", name, "chmod", "666", "/home/synthetic/.ssh/authorized_keys")
+        for _ in range(2):
+            assert fingerprint in docker(
+                "exec", name, "su", "-s", "/bin/sh", "synthetic", "-c", setup_command
+            )
+        installed = docker("exec", name, "cat", "/home/synthetic/.ssh/authorized_keys")
+        assert installed == original.decode() + "\nrestrict " + public
+        assert (
+            docker(
+                "exec",
+                name,
+                "stat",
+                "-c",
+                "%a",
+                "/home/synthetic/.ssh",
+                "/home/synthetic/.ssh/authorized_keys",
+            )
+            == "700\n600"
+        )
+        assert existing.run(job, Progress())["status"] == "connected"
         result = adapter.run(job, Progress())
         assert result["status"] == "connected"
+        assert result["details"]["public_key"] == public
         assert "Key authentication" in result["details"]["checks"]
         with pytest.raises(ConnectionFailure, match="does not match"):
             adapter.run(
                 {**job, "inputs": {"ssh": {**config, "host_fingerprint": "SHA256:" + "A" * 43}}},
                 Progress(),
             )
-        with pytest.raises(ConnectionFailure, match="SSH verification failed"):
+        with pytest.raises(ConnectionFailure, match="workspace directory was not found"):
             adapter.run(
                 {**job, "inputs": {"ssh": {**config, "base_path": "/missing-workspace"}}},
                 Progress(),
             )
+        docker("exec", name, "chmod", "555", "/srv/synthetic")
+        with pytest.raises(ConnectionFailure, match="cannot write to or enter"):
+            adapter.run(job, Progress())
+        docker("exec", name, "chmod", "755", "/srv/synthetic")
+        docker("exec", name, "mv", "/usr/bin/git", "/usr/bin/git-test-disabled")
+        with pytest.raises(ConnectionFailure, match="Git is not available"):
+            adapter.run(job, Progress())
+        docker("exec", name, "mv", "/usr/bin/git-test-disabled", "/usr/bin/git")
         different = SSH(PrivateStore(tmp_path / "different"), resolve=lambda _: address)
         different.public_key()
-        with pytest.raises(ConnectionFailure, match="SSH verification failed"):
+        with pytest.raises(ConnectionFailure, match="server rejected DevLoop"):
             different.run(job, Progress())
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=30)

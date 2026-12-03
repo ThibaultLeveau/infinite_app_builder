@@ -159,7 +159,7 @@ def test_ssh_pin_is_checked_before_auth_and_shell_input_is_quoted(tmp_path):
     assert host_key(scanned, fingerprint).startswith("devloop-target ssh-ed25519")
     commands = []
 
-    def execute(args):
+    def execute(args, **kwargs):
         commands.append(args)
         return (0, scanned if args[0] == "ssh-keyscan" else b"DEVLOOP_SSH_READY\n")
 
@@ -265,6 +265,14 @@ def test_provider_subprocess_deadline_and_output_limits():
     with pytest.raises(ConnectionFailure, match="unexpected response"):
         command([sys.executable, "-c", "print('x' * 100000)"])
     assert command([sys.executable, "-c", "print('ready')"]) == (0, b"ready\n")
+    stderr = [sys.executable, "-c", "import sys; print('diagnostic', file=sys.stderr)"]
+    assert command(stderr) == (0, b"")
+    assert command(stderr, include_stderr=True) == (0, b"diagnostic\n")
+    with pytest.raises(ConnectionFailure, match="unexpected response"):
+        command(
+            [sys.executable, "-c", "import sys; print('x' * 100000, file=sys.stderr)"],
+            include_stderr=True,
+        )
 
 
 def test_publishing_routes_require_operator_and_csrf(tmp_path):
@@ -289,3 +297,61 @@ def test_publishing_routes_require_operator_and_csrf(tmp_path):
                 ).status_code
                 == 403
             )
+
+
+def test_resumed_ssh_setup_refreshes_old_instructions_without_rotating_key(tmp_path):
+    public = SSH(PrivateStore(tmp_path)).public_key()
+    saved = {
+        "service_available": True,
+        "connections": [
+            {
+                "kind": "ssh",
+                "version": 6,
+                "status": "error",
+                "details": {"public_key": public, "setup_command": "old unsafe append"},
+            }
+        ],
+    }
+    result = Connections(SimpleNamespace(snapshot=lambda: saved)).snapshot().connections[0]
+    assert result.version == 6 and result.status == "error"
+    assert result.details["public_key"] == public
+    assert "old unsafe append" not in result.details["setup_command"]
+    assert "printf '\\n%s\\n'" in result.details["setup_command"]
+    assert saved["connections"][0]["details"]["setup_command"] == "old unsafe append"
+
+
+@pytest.mark.parametrize(
+    "code, response, message",
+    [
+        (
+            255,
+            b"synthetic-private-output Permission denied (publickey).",
+            "server rejected DevLoop",
+        ),
+        (255, b"synthetic-private-output Connection refused", "session could not be established"),
+        (1, b"synthetic-private-output", "unexpected verification response"),
+    ],
+)
+def test_ssh_diagnostics_never_expose_remote_output(tmp_path, monkeypatch, code, response, message):
+    monkeypatch.setattr("devloop.integrations.ssh.host_key", lambda *_: "synthetic-known-key")
+    adapter = SSH(
+        PrivateStore(tmp_path),
+        execute=lambda args, **kwargs: (code, response),
+        resolve=lambda _: "203.0.113.1",
+    )
+    adapter.public_key()
+    with pytest.raises(ConnectionFailure, match=message) as error:
+        adapter.run(
+            job(
+                "verify",
+                ssh={
+                    "host": "synthetic.example.invalid",
+                    "port": 22,
+                    "username": "synthetic",
+                    "base_path": "/srv/synthetic",
+                    "host_fingerprint": "synthetic-fingerprint",
+                },
+            ),
+            Progress(),
+        )
+    assert "synthetic-private-output" not in str(error.value)

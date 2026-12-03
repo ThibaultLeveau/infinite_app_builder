@@ -78,13 +78,13 @@ def github_request(path, token=None, body=None, *, missing_ok=False):
         raise ConnectionFailure("GitHub is unreachable. Check the connection and retry.") from None
 
 
-def command(arguments, *, timeout=15):
+def command(arguments, *, timeout=15, include_stderr=False):
     """No shell; enforce an absolute deadline and a 64 KiB output limit."""
     process = subprocess.Popen(
         arguments,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.STDOUT if include_stderr else subprocess.DEVNULL,
         start_new_session=True,
         env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C"},
     )

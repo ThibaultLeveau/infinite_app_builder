@@ -258,7 +258,11 @@ loopback preview and synthetic provider processes; test adapters are never shipp
 in runtime images or selectable in production. It verifies all four setup pages at
 320/768/1440px, callbacks, retries, cancellation and keyboard behavior. `make
 integration` additionally verifies actual OpenSSH transport against a disposable
-server; `make smoke` exercises the pinned Codex binary without personal credentials.
+server, including the copyable authorization command with an existing key lacking
+a final newline, idempotent retries, file permissions and distinct probe failures.
+SSH diagnostics share the subprocess deadline and 64 KiB output bound; raw
+provider output is classified inside the adapter and never persisted or logged.
+`make smoke` exercises the pinned Codex binary without personal credentials.
 
 ## GitHub publication lifecycle
 
