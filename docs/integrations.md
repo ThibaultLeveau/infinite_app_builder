@@ -9,9 +9,10 @@ name is needed in the normal setup flow. Signing in requires your own account;
 DevLoop does not inherit the credentials used by a developer’s terminal or editor.
 
 **GitHub publishing creates real issues and draft PRs from reviewed text changes.**
-AI replies in saved chats, autonomous coding runs and target deployments remain
-separate. Existing
-fixture workflows remain separate and explicitly labeled.
+The separate **Development** workflow can generate a static application, verify it
+in isolation, publish and merge through the trusted publisher, then deploy over
+SSH. It requires explicit project configuration and Start. AI replies in saved
+chats remain unavailable; fixture workflows remain explicitly labeled.
 
 ## GitHub
 
@@ -19,7 +20,7 @@ fixture workflows remain separate and explicitly labeled.
    organization option and enter its name; you need permission to register an App.
 2. Select **Continue on GitHub**. GitHub shows a prefilled private App registration.
    Confirm it. The App requests write access to issues, repository contents and
-   pull requests, plus metadata read. You choose the repositories it can access.
+   pull requests, plus metadata, checks and commit statuses read. You choose the repositories it can access.
 3. On returning to DevLoop, select **Finish connecting GitHub**.
 4. Open **Choose repositories on GitHub**. Install your App on selected repositories.
    Return to DevLoop and select **I installed it · check access**.
@@ -47,6 +48,12 @@ before retrying. DevLoop never silently creates another App.
 GitHub, also uninstall/delete the DevLoop App in GitHub Settings. Changing to a
 different App owner requires disconnecting the current App first.
 
+Existing Apps must add **Checks: Read-only** and **Commit statuses: Read-only**
+and approve the permission update on their installation before autonomous
+Development can start publishing. Manual reviewed publishing keeps its previous
+permissions. Runtime checks inspect the actual installation permissions and the
+exact PR commit; a saved connection alone does not establish these permissions.
+
 The flow uses GitHub’s official [App manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
 
 ## Codex
@@ -72,7 +79,10 @@ The service pins Codex CLI/app-server 0.155.0 and uses its supported
 [device-code authentication](https://learn.chatgpt.com/docs/auth) and
 [app-server protocol](https://learn.chatgpt.com/docs/app-server). It never copies
 the operator’s personal auth cache. The test uses an empty temporary workspace,
-disabled tools, a fixed prompt and bounded process lifetime, not a target checkout.
+disabled tools, a fixed prompt and bounded process lifetime. Development uses
+the same protected connector with validated role outputs and a bounded context
+containing static source. Tools remain disabled; target tests execute only in the
+isolated runner. Token usage and model-call limits are persisted per cycle.
 
 ## SSH
 
@@ -152,7 +162,8 @@ After verifying a separate repository, select **Open GitHub publishing**.
 The review is persisted before any external write. A completed request links to
 its real GitHub issue or PR. PRs use a fresh `devloop/<request UUID>` branch and
 the verified base commit. Existing files are replaced in full and their regular
-file mode is preserved. No default-branch update or merge occurs. No AI code
+file mode is preserved. This manual publishing flow does not update the default
+branch or merge. No AI code
 generation or code checks run here; existing GitHub Actions may run on normal
 push/PR events. Workflow files, directories, symlinks and submodules are excluded.
 Repositories must already have an initial commit for PRs; issues also work in

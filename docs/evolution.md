@@ -21,7 +21,7 @@ health/readiness, separate inert worker, CI, packaging and VPS deployment.
 [ADR 002](decisions/002-workspace.md) records the operator’s approval and deliberate
 execution deferral in that release.
 
-## Fixture execution — current delivery
+## Fixture execution — delivered
 
 Thibault approved the host runner and separate publisher with a disposable fixture
 first in [ADR 003](decisions/003-agent-workflows.md). Delivered: deterministic role
@@ -34,7 +34,7 @@ The [original milestone brief](reference/milestone-1-brief.md) describes the lar
 objective-to-tested-draft-PR flow. Its deterministic demo must produce real Git
 changes and passing regression evidence while clearly marking simulated GitHub
 objects. That fixture slice is now implemented. Real provider connections are now delivered as a separate setup slice below.
-Live coding and publication still require a separately defined execution contract. Existing saved settings must not enable execution automatically.
+The static development contract is now defined in ADR 007 below. Existing saved settings must not enable execution automatically.
 
 
 ## Real connection onboarding — delivered
@@ -65,6 +65,17 @@ per project; no checkout or target execution starts. Existing project data and
 credentials remain in place. [ADR 006](decisions/006-project-sources.md) records the
 scope and existing-boundary implementation.
 
+## Workflow templates and continuous development — current delivery
+
+Five [versioned templates](workflow-templates.md) describe continuous improvement,
+feature delivery, bug repair, quality/tests and performance. Each can be selected
+and saved with an application objective. The continuous recipe includes issue,
+branch, development, tests, PR, protected merge, server deployment and repetition.
+The worker schedules bounded durable cycles through Codex, isolated static checks,
+GitHub release gates and a fixed SSH recipe. [ADR 007](decisions/007-continuous-development.md)
+records approval and Beauf Land as the selected target. Issue #16 records actual
+checks, deployment and real end-to-end verification.
+
 ## Later possibilities
 
 | Area | Intended outcome |
@@ -73,7 +84,7 @@ scope and existing-boundary implementation.
 | User agents | Browser journeys with evidence and deduplicated findings |
 | Preview lifecycle | Verified per-PR environments with bounded lifetime and teardown |
 | Live parallel developers | Extend verified fixture leases/isolation to explicitly selected targets |
-| Release policy | Required checks/review, protected merge, verified deploy and rollback |
+| More target stacks | Additional explicitly approved build/deployment recipes beyond static applications |
 | Objective lifecycle | Explicit completion, progress evidence, reprioritization and archive |
 | Wake/idle loop | Repository events and scheduled QA without unbounded idle model calls |
 

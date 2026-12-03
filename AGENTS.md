@@ -11,7 +11,8 @@ Read `README.md`, `docs/architecture.md`, `docs/technical.md`,
 `docs/evolution.md`, `docs/next-steps.md`, and the relevant decisions under
 `docs/decisions/`. Follow the existing boundaries, conventions, and contracts.
 The delivered state is **workspace configuration, saved chats and isolated fixture
-workflows with a live graph, plus real provider connection onboarding**. See ADR 002 for operator writes and ADR 003 for the
+workflows with a live graph, real provider connections, and explicitly started
+static application development cycles**. See ADR 002 for operator writes and ADR 003 for the
 approved host runner and separate simulated publisher. ADR 004 approves the
 dedicated connection service and protected provider credential volume. ADR 005
 approves operator-reviewed real GitHub publishing through the existing publisher
@@ -73,14 +74,19 @@ no-index headers. Never weaken the gate to make a smoke check pass. Bind local
 ports to loopback only. Public mutation endpoints require an operator access and
 CSRF design before exposure. Never commit credentials or runtime data, log
 secrets, mount host home/Docker sockets into app/agent containers, or use real
-user data in tests. Target execution is restricted to the explicitly selected bundled fixture.
+user data in tests. Target execution is restricted to the bundled fixture and explicitly selected
+static applications under ADR 007; both use verified disposable containers.
 Real provider sign-in, read-only GitHub discovery, a fixed Codex response check,
 and SSH connection verification are approved under ADR 004. ADR 005 additionally
 approves real operator-reviewed issues, commits on new branches,
 and draft PRs in explicitly selected repositories. ADR 006 additionally permits
 explicit empty-repository creation and bounded read-only SSH folder browsing for
-project source selection. Autonomous GitHub publication and live target execution
-remain disabled. GitHub credentials belong only to the
+project source selection. ADR 007 additionally approves explicitly configured
+static target cycles: tools-disabled Codex generation, isolated Node/browser checks,
+trusted publisher issues/PRs/merge after release gates, and a fixed SSH static
+release recipe. Continuous improvement repeats bounded cycles until paused; other
+recipes complete one cycle. Arbitrary host commands and target backends remain
+unavailable. GitHub credentials belong only to the
 trusted publisher; Codex/SSH credentials belong only to the connector. Never share
 these volumes or import personal developer credentials.
 

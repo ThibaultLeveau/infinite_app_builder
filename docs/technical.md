@@ -109,7 +109,8 @@ The broker must have Docker access. Never execute `fixture_job.py` on the host.
 
 ## Data lifecycle
 
-Migration `0006_project_sources` follows unchanged `0005_publishing`, `0004_connections`,
+Migration `0008_development_cycles` follows `0007_workflow_templates` and unchanged `0006_project_sources`,
+`0005_publishing`, `0004_connections`,
 `0003_workflows`, `0002_workspace`
 and `0001_foundation`. Migration 0004 copies non-secret legacy metadata into disconnected
 connection records; it never activates saved profiles.
@@ -122,7 +123,7 @@ and messages remain unchanged.
 | Folders | UUID, project FK, unique case-folded name per project; one level |
 | Chats | UUID, project FK, optional composite folder/project FK, title and version |
 | Messages | UUID, chat FK, nonempty plain text up to 12,000 characters, timestamp |
-| Loop settings | One row per project; bounded preferences, version, 1–16 concurrent jobs across its fixture runs |
+| Loop settings | One row per project; bounded preferences, version, template ID/version, objective up to 4,000 characters, 1–16 concurrent jobs across fixture and static jobs |
 | Integration profiles | Exactly the allowed kinds; structured validated JSONB metadata and references, version |
 | Mutation receipts | UUID key, SHA256 input/operation fingerprint, JSONB response snapshot and timestamp |
 | Workflow capacity | Singleton row; global limit 1–16 and optimistic version |
@@ -138,6 +139,16 @@ JSONB artifacts, diffs and check evidence; disposable job files are removed befo
 capacity release. Heartbeat history is also retained. No UI/API deletion
 or archival is provided. Receipts contain a copy of the successful response,
 which can include message text, and require the same protection as messages.
+
+Migration 0007 preserves existing instructions, versions, cadence and bounds,
+defaulting old selections to `custom`, template version 1 and an empty objective.
+Database constraints restrict IDs/version and require an objective for a template.
+Selections, objectives and receipt snapshots share loop-settings retention and
+PostgreSQL backup/restore. They are non-secret operator content; no provider work
+is enqueued. Catalog definitions are immutable versioned package content. Restore
+the matching release and schema; downgrade drops the three new fields and is not
+an automatic recovery procedure.
+
 There is no scheduled receipt cleanup; deleting receipts would permit old requests
 to execute again. Row cascade rules support a future deliberate lifecycle action,
 not an exposed deletion feature. Do not manually delete records casually.
@@ -252,6 +263,9 @@ rotation invalidates relevant checks; reverify after reconnecting.
 
 
 The disposable connection browser harness is `scripts/test-browser-connections.sh`.
+It also runs `scripts/browser-templates.cjs`: all five template saves/reloads,
+objective validation, keyboard disclosures and responsive screenshots, plus a
+JavaScript-disabled save against the same disposable workspace.
 Set `PLAYWRIGHT_MODULE` to a local Playwright installation and optionally
 `CHROMIUM_EXECUTABLE` and `DEVLOOP_SCREENSHOTS`. It creates its own PostgreSQL,
 loopback preview and synthetic provider processes; test adapters are never shipped
@@ -280,7 +294,7 @@ The recent list returns 100 records; each UUID remains individually addressable.
 A lost lease moves running work to attention. Explicit reconciliation reads
 operation markers, stored commits and the unique branch. Uncertain issue/PR POSTs
 are never automatically retried; Git objects are content-addressed and references
-are create-only. No force updates or merges are implemented. Repository trees
+are create-only. Operator-reviewed draft publishing does not merge; continuous development has separate exact-head release gates. Repository trees
 must fit the bounded API response and not be truncated; regular file modes are
 preserved. Workflow paths, symlinks, submodules and directories cannot be replaced.
 
@@ -331,3 +345,57 @@ downgrade 0006 in production: it drops target and operation evidence. Prefer a
 forward fix; restore only a matched, reviewed backup/release. Browser source
 journeys run in `scripts/test-browser-connections.sh` with synthetic providers,
 including a no-JavaScript form and 320/768/1440 layouts.
+
+## Continuous-development implementation and lifecycle
+
+Migration `0008_development_cycles` follows 0007 without rewriting prior migrations.
+It adds three PostgreSQL tables:
+
+| Entity | Contract and lifecycle |
+| --- | --- |
+| Development loops | One per project; immutable selected repository ID/config while active, optimistic version, state, cycle count, next wake time. Partial unique index allows only one non-stopped loop per repository. |
+| Development cycles | Unique project/cycle number; pinned objective/template/configuration/base, bounded source/candidate and evidence, iteration/call/token counters, absolute deadline. Partial unique index allows one running cycle per project. |
+| Development jobs | Ordered stage/consumer; queued/running/reaping/terminal state, owner/generation, 30-second renewable lease, external checkpoints, bounded output and reported token count. |
+
+`workflow/development.py` is deterministic transition/release policy;
+`agents/development.py` validates proposals. `storage/development.py` owns short
+transactions under the existing capacity lock. Worker maintenance schedules
+cycles and fences expired work. The existing publisher consumes GitHub stages;
+the connector consumes Codex and fixed SSH stages; the host runner consumes test
+stages. Connection versions and project identity fence stale claims/results.
+No provider call or model invocation runs in HTTP or inside a database transaction.
+
+The static test profile uses the same no-network/no-mount/no-secret Docker boundary,
+with 768 MiB memory, one CPU, 128 processes, 16 MiB `/work`, 128 MiB `/tmp`, and
+120 seconds maximum. Fixture limits remain unchanged. Both profiles are probed at
+runner startup. Input is bounded to 1.5 MB and written non-blockingly while renewing
+ownership; output is bounded to 128 KiB. Node built-in tests and pinned Playwright
+Core 1.65.2 / image Chromium run only in that isolated profile. Target test files
+cannot select host commands, Docker options or publication policy.
+
+Codex app-server 0.155.0 uses ephemeral read-only threads, tools disabled, the
+verified configured model and `turn/start.outputSchema`. Only a single validated
+final role answer is accepted. Turns have a five-minute deadline and bounded
+protocol input/output/events. Usage notifications accumulate durably, including
+reconciled invocations; reported limits cancel the turn. No usage report means no
+accepted result. Source/instructions reach Codex; provider configuration and
+credentials do not enter model context or the subprocess environment.
+
+The publisher revalidates the immutable repository and installation, requests a
+single-repository token and pins the default base. Issue/PR attempted checkpoints
+prevent duplicate POSTs after ambiguous responses. Git objects are content-addressed;
+branch updates are fast-forward only. Merge decisions require passing exact-head
+checks/statuses, no outstanding requested changes, GitHub's clean mergeability and
+successful protected merge. The merged tree must equal the tested tree before
+SSH delivery. An externally merged or moved candidate requires attention.
+
+All cycles, jobs, source artifacts, evidence and idempotency receipts are retained
+indefinitely. The API/UI lists the latest 30 cycles with bounded evidence; source
+copies are omitted from responses. There is no automatic archive/deletion API.
+Plan database and target-release storage accordingly for continuous operation.
+Backups include all three tables; the disposable restore check compares their
+counts along with existing workspace tables. Restore a matching application,
+schema and credential generation; verify external GitHub/server state and
+reconcile interrupted writes before resuming. Never downgrade 0008 in production:
+it drops execution/release history. Prefer a forward migration or a reviewed full
+backup restoration while all consumers are stopped.

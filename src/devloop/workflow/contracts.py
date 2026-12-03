@@ -6,7 +6,16 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from devloop.workflow.templates import TemplateId
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 CredentialRef = Annotated[str, StringConstraints(pattern=r"^$|^[A-Z][A-Z0-9_]{2,63}$")]
@@ -72,6 +81,9 @@ class ChatUpdate(Input):
 
 class LoopInput(Input):
     version: int = Field(default=0, ge=0)
+    template_id: TemplateId | Literal["custom"] = "custom"
+    template_version: Literal[1] = 1
+    objective: str = Field(default="", max_length=4000)
     instruction: str = Field(default="", max_length=4000)
     cadence: Literal["manual", "interval"] = "manual"
     interval_minutes: int = Field(default=60, ge=5, le=10080)
@@ -79,6 +91,17 @@ class LoopInput(Input):
     max_runtime_minutes: int = Field(default=30, ge=1, le=480)
     max_concurrency: int = Field(default=2, ge=1, le=16)
     stop_on_failure: bool = True
+
+    @field_validator("template_version", mode="before")
+    @classmethod
+    def form_template_version(cls, value):
+        return 1 if value == "1" else value
+
+    @model_validator(mode="after")
+    def template_requires_objective(self):
+        if self.template_id != "custom" and not self.objective:
+            raise ValueError("An application objective is required when choosing a template")
+        return self
 
 
 class GitHubConfig(Input):

@@ -1,0 +1,5 @@
+{% macro stages(template) %}
+<ol class="template-stages">
+{% for stage in template.stages %}<li><h3>{{ stage.title }}</h3><span class="field-hint">{{ stage.owner }}</span><p>{{ stage.instruction }}</p><p class="field-hint">Evidence: {{ stage.evidence|join(' · ') }}</p></li>{% endfor %}
+</ol>
+{% endmacro %}

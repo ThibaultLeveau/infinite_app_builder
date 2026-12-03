@@ -104,6 +104,8 @@ def test_github_manifest_callback_and_read_only_repository_access(tmp_path, owne
     assert not manifest["public"] and manifest["default_permissions"] == {
         **PERMISSIONS,
         **CREATION_PERMISSION,
+        "checks": "read",
+        "statuses": "read",
     }
     assert manifest["url"] == "https://workspace.example.invalid"
     assert manifest["hook_attributes"] == {

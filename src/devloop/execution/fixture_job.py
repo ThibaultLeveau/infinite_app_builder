@@ -52,6 +52,11 @@ def probe():
 def run(job):
     if job["role"] == "probe":
         return probe()
+    if job["role"] == "static":
+        from static_job import verify
+
+        probe()
+        return verify(job)
     if os.getuid() != 10001 or not Path("/opt/devloop-fixture-marker").exists():
         raise RuntimeError("Fixture jobs require the dedicated isolated runner image")
     for source in Path("/opt/fixture").iterdir():
@@ -200,7 +205,7 @@ def run(job):
 
 
 if __name__ == "__main__":
-    incoming = sys.stdin.buffer.read(131073)
-    if len(incoming) > 131072:
+    incoming = sys.stdin.buffer.read(1500001)
+    if len(incoming) > 1500000:
         raise ValueError("Job input too large")
     print(json.dumps(run(json.loads(incoming))))

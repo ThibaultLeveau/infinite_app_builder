@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import logging
 import signal
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from devloop.execution.docker import DockerRunner, RunnerError
 from devloop.settings import Settings
 from devloop.storage.database import database_ready, make_engine
+from devloop.storage.development import DevelopmentRepository
 from devloop.storage.runs import RunRepository
 from devloop.workflow.runs import Workflows, job_input, validated_result
 
@@ -39,6 +41,32 @@ def execute_claim(runner, repository, claim, stop):
         logging.warning("Job %s awaits reconciliation; capacity remains occupied", identity)
 
 
+def execute_development(runner, repository, claim, stop):
+    job, context = claim["job"], claim["cycle"]["context"]
+    identity, owner, generation = job["id"], job["owner"], job["generation"]
+    result, reason = None, ""
+    try:
+        raw = runner.execute(
+            identity,
+            {
+                "role": "static",
+                "files": context["candidate"],
+                "source_digest": context["candidate_digest"],
+            },
+            lambda: repository.progress(identity, owner, generation),
+            stop,
+        )
+        result = json.loads(raw)
+    except Exception:
+        reason = "Isolated verification was interrupted or produced invalid evidence."
+    try:
+        runner.remove(identity)
+        repository.finish(identity, owner, generation, result, reason, cleaned=True)
+        repository.cleaned(identity)
+    except Exception:
+        logging.warning("Development job %s awaits confirmed container cleanup", identity)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", action="store_true", help="Verify the isolated image and exit")
@@ -52,12 +80,15 @@ def main():
         signal.signal(signum, lambda *_: stop.set())
     runner = DockerRunner(settings.runner_image, pool_id, settings.job_timeout_seconds)
     # Startup probes are outside workflow capacity and must not be reaped by another broker.
-    DockerRunner(settings.runner_image, pool_id + "-probe-" + str(uuid4())).verify_isolation(stop)
+    probe_runner = DockerRunner(settings.runner_image, pool_id + "-probe-" + str(uuid4()))
+    probe_runner.verify_isolation(stop)
+    probe_runner.verify_isolation(stop, static=True)
     logging.info("Runner isolation verified; image=%s", runner.image)
     if args.probe:
         return
     engine = make_engine(settings)
     repository = RunRepository(engine)
+    development = DevelopmentRepository(engine)
     owner = "runner-" + str(uuid4())
     futures = set()
     try:
@@ -72,9 +103,12 @@ def main():
                                 attempt["id"],
                                 "Old container stopped; execution capacity released.",
                             )
+                        for identity in development.runner_ids(reaping=True):
+                            runner.remove(identity)
+                            development.cleaned(identity)
                         # Inventory before ownership so new claims cannot look like orphans.
                         containers = runner.containers()
-                        occupied = repository.occupied_ids()
+                        occupied = repository.occupied_ids() | development.runner_ids()
                         for identity in containers:
                             if identity not in occupied:
                                 runner.remove(identity)
@@ -82,7 +116,15 @@ def main():
                         while len(futures) < settings.runner_slots and not stop.is_set():
                             claim = repository.claim(owner)
                             if not claim:
-                                break
+                                live = development.claim("runner", owner)
+                                if not live:
+                                    break
+                                futures.add(
+                                    pool.submit(
+                                        execute_development, runner, development, live, stop
+                                    )
+                                )
+                                continue
                             futures.add(pool.submit(execute_claim, runner, repository, claim, stop))
                 except (SQLAlchemyError, RunnerError):
                     logging.warning("Runner unavailable; retaining ownership for reconciliation")

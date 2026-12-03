@@ -1,0 +1,545 @@
+"""Short, serialized live-cycle transactions; provider I/O belongs to consumers."""
+
+from contextlib import contextmanager
+from datetime import timedelta
+from pathlib import PurePosixPath
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from devloop.storage.connections_models import Connection
+from devloop.storage.development_models import DevelopmentCycle as Cycle
+from devloop.storage.development_models import DevelopmentJob as Job
+from devloop.storage.development_models import DevelopmentLoop as Loop
+from devloop.storage.development_models import runner_occupied
+from devloop.storage.models import LoopSettings, Project
+from devloop.storage.runs import OCCUPIED, db_time, lock_capacity
+from devloop.storage.runs_models import Attempt, Capacity, Run
+from devloop.storage.workspace import (
+    WorkspaceError,
+    WorkspaceRepository,
+    check_version,
+    record,
+    require,
+)
+from devloop.workflow.development import CONSUMERS, MODEL_STEPS, advance
+
+LEASE_SECONDS = 30
+
+
+def connections_match(session, config, project_id):
+    project = session.get(Project, project_id)
+    if (
+        not project
+        or project.repository != config["repository"]
+        or project.source.get("repository_id", config["repository_id"]) != config["repository_id"]
+    ):
+        return False
+    for kind, version in config["connections"].items():
+        connection = session.get(Connection, kind)
+        if not connection or connection.status != "connected" or connection.version != version:
+            return False
+    return True
+
+
+class DevelopmentRepository:
+    def __init__(self, engine):
+        self.engine = engine
+        self.workspace = WorkspaceRepository(engine)
+
+    @contextmanager
+    def transaction(self):
+        with Session(self.engine) as session, session.begin():
+            lock_capacity(session)
+            yield session
+
+    def snapshot(self, project_id):
+        with self.transaction() as session:
+            require(session, Project, project_id)
+            loop = session.get(Loop, project_id)
+            cycles = list(
+                session.scalars(
+                    select(Cycle)
+                    .where(Cycle.project_id == project_id)
+                    .order_by(Cycle.number.desc())
+                    .limit(30)
+                )
+            )
+            return {
+                "loop": record(loop) if loop else None,
+                "cycles": [self.cycle_view(session, cycle) for cycle in cycles],
+            }
+
+    @staticmethod
+    def cycle_view(session, cycle):
+        result = record(cycle)
+        # Return bounded operator evidence, not repeated copies of full source artifacts.
+        result["context"] = {
+            key: value
+            for key, value in result["context"].items()
+            if key not in ("source", "candidate", "develop", "previous_cycles")
+        }
+        result["jobs"] = [
+            {
+                key: value
+                for key, value in record(job).items()
+                if key not in ("output", "checkpoint")
+            }
+            for job in session.scalars(
+                select(Job).where(Job.cycle_id == cycle.id).order_by(Job.sequence)
+            )
+        ]
+        return result
+
+    def save_config(self, project_id, data, key):
+        def action(session):
+            lock_capacity(session)
+            project = require(session, Project, project_id, lock=True)
+            loop = session.get(Loop, project_id)
+            check_version(loop, data["version"])
+            if loop and loop.state != "stopped":
+                raise WorkspaceError(
+                    "conflict", "Stop the loop before changing its deployment target."
+                )
+            if (
+                not project.repository
+                or project.repository.casefold() == "thibaultleveau/infinite_app_builder"
+            ):
+                raise WorkspaceError(
+                    "invalid_target", "Select a separate repository for this project."
+                )
+            connections = {
+                kind: require(session, Connection, kind) for kind in ("github", "codex", "ssh")
+            }
+            if any(c.status != "connected" for c in connections.values()):
+                raise WorkspaceError(
+                    "connection_required",
+                    "Verify GitHub, Codex and SSH before configuring execution.",
+                )
+            if not connections["codex"].details.get("response_verified"):
+                raise WorkspaceError(
+                    "connection_required", "Verify a Codex response in Settings first."
+                )
+            repository_id = project.source.get("repository_id") or next(
+                (
+                    r["id"]
+                    for r in connections["github"].details.get("repositories", [])
+                    if r["name"].casefold() == project.repository.casefold()
+                ),
+                None,
+            )
+            if not repository_id:
+                raise WorkspaceError(
+                    "connection_required", "Refresh GitHub repository access first."
+                )
+            root = PurePosixPath(connections["ssh"].config["base_path"])
+            directory = PurePosixPath(data["directory"])
+            if directory == root or not directory.is_relative_to(root):
+                raise WorkspaceError(
+                    "invalid_target",
+                    "Choose a separate target folder inside the verified SSH workspace.",
+                )
+            config = {
+                **{k: v for k, v in data.items() if k != "version"},
+                "repository": project.repository,
+                "repository_id": repository_id,
+                "connections": {kind: c.version for kind, c in connections.items()},
+                "ssh": connections["ssh"].config,
+                "model": connections["codex"].config["model"],
+            }
+            if loop is None:
+                loop = Loop(project_id=project_id, repository_key=project.repository.casefold())
+                session.add(loop)
+            loop.config = config
+            loop.repository_key = project.repository.casefold()
+            loop.version = data["version"] + 1
+            session.flush()
+            return record(loop)
+
+        return self.workspace.mutate(key, f"development-config:{project_id}", data, action)
+
+    def action(self, project_id, data, key):
+        def action(session):
+            lock_capacity(session)
+            loop = require(session, Loop, project_id)
+            check_version(loop, data["version"])
+            clock = db_time(session)
+            cycles = list(
+                session.scalars(
+                    select(Cycle)
+                    .where(
+                        Cycle.project_id == project_id, Cycle.state.in_(("running", "attention"))
+                    )
+                    .order_by(Cycle.number.desc())
+                )
+            )
+            current = cycles[0] if cycles else None
+            requested = data["action"]
+            if requested == "stop":
+                loop.state, loop.reason = "stopped", "Stopped by the operator."
+                for cycle in cycles:
+                    cycle.state, cycle.reason, cycle.finished_at = "cancelled", loop.reason, clock
+                    for job in session.scalars(
+                        select(Job).where(
+                            Job.cycle_id == cycle.id, Job.state.in_(("queued", "running"))
+                        )
+                    ):
+                        job.state = (
+                            "reaping"
+                            if job.consumer == "runner" and job.state == "running"
+                            else "cancelled"
+                        )
+            elif requested == "pause":
+                if loop.state != "running":
+                    raise WorkspaceError("conflict", "Only a running loop can be paused.")
+                loop.state, loop.reason = (
+                    "paused",
+                    "Paused; any in-flight stage may finish, then scheduling waits.",
+                )
+            else:
+                if not connections_match(session, loop.config, project_id):
+                    raise WorkspaceError(
+                        "connection_required",
+                        "Connections changed. Stop, verify and save deployment settings again.",
+                    )
+                preferences = require(session, LoopSettings, project_id)
+                if preferences.template_id == "custom" or not preferences.objective.strip():
+                    raise WorkspaceError(
+                        "invalid_input", "Save a workflow template and application objective first."
+                    )
+                if requested == "start":
+                    if loop.state != "stopped":
+                        raise WorkspaceError("conflict", "This loop has already started.")
+                    if runner_occupied(session, project_id):
+                        raise WorkspaceError(
+                            "conflict", "Wait for the previous isolated job to be removed."
+                        )
+                    loop.next_cycle_at = clock
+                elif requested == "resume":
+                    if loop.state != "paused":
+                        raise WorkspaceError("conflict", "Only a paused loop can be resumed.")
+                    if current and current.deadline <= clock:
+                        raise WorkspaceError(
+                            "conflict", "The paused cycle expired. Stop it and start a fresh cycle."
+                        )
+                elif requested == "reconcile":
+                    if loop.state != "attention" or not current or current.deadline <= clock:
+                        raise WorkspaceError(
+                            "conflict", "Only an unexpired interrupted cycle can be reconciled."
+                        )
+                    job = session.scalar(
+                        select(Job)
+                        .where(Job.cycle_id == current.id)
+                        .order_by(Job.sequence.desc())
+                        .limit(1)
+                    )
+                    if not job or job.state != "attention":
+                        raise WorkspaceError(
+                            "conflict", "Wait for execution cleanup before reconciling."
+                        )
+                    if (
+                        current.tokens >= current.config["max_tokens"]
+                        or current.model_calls >= current.config["max_model_calls"]
+                    ):
+                        raise WorkspaceError(
+                            "conflict",
+                            "The cycle budget is exhausted. Stop it and start a fresh cycle.",
+                        )
+                    job.state, job.owner, job.ready_at = "queued", None, clock
+                    current.state, current.finished_at = "running", None
+                loop.state, loop.reason = "running", "Execution requested."
+            loop.version += 1
+            session.flush()
+            return record(loop)
+
+        return self.workspace.mutate(key, f"development-action:{project_id}", data, action)
+
+    @staticmethod
+    def attention(session, cycle, reason):
+        cycle.state, cycle.reason = "attention", reason
+        loop = require(session, Loop, cycle.project_id)
+        if loop.state != "stopped":
+            loop.state, loop.reason = "attention", reason
+            loop.version += 1
+
+    @staticmethod
+    def queue(session, cycle, stage, delay=0):
+        sequence = (
+            session.scalar(select(func.max(Job.sequence)).where(Job.cycle_id == cycle.id)) or 0
+        ) + 1
+        session.add(
+            Job(
+                cycle_id=cycle.id,
+                sequence=sequence,
+                stage=stage,
+                consumer=CONSUMERS[stage],
+                ready_at=db_time(session) + timedelta(seconds=delay),
+            )
+        )
+        cycle.stage = stage
+
+    def tick(self):
+        with self.transaction() as session:
+            clock = db_time(session)
+            for job in session.scalars(
+                select(Job).where(Job.state == "running", Job.lease_until <= clock)
+            ):
+                job.state = "reaping" if job.consumer == "runner" else "attention"
+                self.attention(
+                    session,
+                    require(session, Cycle, job.cycle_id),
+                    "A stage was interrupted. Its outcome needs reconciliation.",
+                )
+            for cycle in session.scalars(
+                select(Cycle).where(Cycle.state == "running", Cycle.deadline <= clock)
+            ):
+                self.attention(session, cycle, "The cycle runtime budget was exhausted.")
+                for job in session.scalars(
+                    select(Job).where(
+                        Job.cycle_id == cycle.id, Job.state.in_(("queued", "running"))
+                    )
+                ):
+                    job.state = (
+                        "reaping"
+                        if job.consumer == "runner" and job.state == "running"
+                        else "attention"
+                    )
+            for loop in session.scalars(
+                select(Loop).where(Loop.state == "running", Loop.next_cycle_at <= clock)
+            ):
+                if session.scalar(
+                    select(Cycle.id)
+                    .where(Cycle.project_id == loop.project_id, Cycle.state == "running")
+                    .limit(1)
+                ):
+                    continue
+                if not connections_match(session, loop.config, loop.project_id):
+                    loop.state, loop.reason = (
+                        "attention",
+                        "A provider connection changed; verify and save execution settings again.",
+                    )
+                    loop.version += 1
+                    continue
+                preferences = require(session, LoopSettings, loop.project_id)
+                if preferences.template_id == "custom" or not preferences.objective.strip():
+                    loop.state, loop.reason = (
+                        "attention",
+                        "Save an objective and workflow template before continuing.",
+                    )
+                    loop.version += 1
+                    continue
+                previous = list(
+                    session.scalars(
+                        select(Cycle)
+                        .where(Cycle.project_id == loop.project_id)
+                        .order_by(Cycle.number.desc())
+                        .limit(5)
+                    )
+                )
+                loop.cycle_count += 1
+                cycle = Cycle(
+                    project_id=loop.project_id,
+                    number=loop.cycle_count,
+                    objective=preferences.objective,
+                    instruction=preferences.instruction,
+                    template_id=preferences.template_id,
+                    template_version=preferences.template_version,
+                    config={
+                        **loop.config,
+                        "max_iterations": preferences.max_iterations,
+                        "stop_on_failure": preferences.stop_on_failure,
+                    },
+                    deadline=clock + timedelta(minutes=preferences.max_runtime_minutes),
+                    context={
+                        "previous_cycles": [
+                            {
+                                "number": p.number,
+                                "state": p.state,
+                                "analysis": p.context.get("analyse"),
+                                "release": p.context.get("deploy"),
+                            }
+                            for p in previous
+                        ]
+                    },
+                )
+                session.add(cycle)
+                session.flush()
+                self.queue(session, cycle, "snapshot")
+
+    def claim(self, consumer, owner):
+        with self.transaction() as session:
+            clock = db_time(session)
+            candidates = session.execute(
+                select(Job, Cycle, Loop)
+                .join(Cycle, Job.cycle_id == Cycle.id)
+                .join(Loop, Cycle.project_id == Loop.project_id)
+                .where(
+                    Job.consumer == consumer,
+                    Job.state == "queued",
+                    Job.ready_at <= clock,
+                    Cycle.state == "running",
+                    Cycle.deadline > clock,
+                    Loop.state == "running",
+                )
+                .order_by(Job.ready_at, Job.created_at)
+            ).all()
+            for job, cycle, _loop in candidates:
+                if not connections_match(session, cycle.config, cycle.project_id):
+                    job.state = "attention"
+                    self.attention(
+                        session, cycle, "A provider connection changed; execution was fenced."
+                    )
+                    continue
+                if consumer == "runner":
+                    occupied = session.scalar(
+                        select(func.count()).select_from(Attempt).where(Attempt.state.in_(OCCUPIED))
+                    ) + runner_occupied(session)
+                    if occupied >= session.get(Capacity, 1).maximum:
+                        return None
+                    local = session.scalar(
+                        select(func.count())
+                        .select_from(Attempt)
+                        .join(Run, Attempt.run_id == Run.id)
+                        .where(Attempt.state.in_(OCCUPIED), Run.project_id == cycle.project_id)
+                    ) + runner_occupied(session, cycle.project_id)
+                    limits = require(session, LoopSettings, cycle.project_id)
+                    if local >= limits.max_concurrency:
+                        continue
+                if job.stage in MODEL_STEPS:
+                    if (
+                        cycle.model_calls >= cycle.config["max_model_calls"]
+                        or cycle.tokens >= cycle.config["max_tokens"]
+                    ):
+                        job.state = "attention"
+                        self.attention(session, cycle, "The cycle model budget was exhausted.")
+                        continue
+                    cycle.model_calls += 1
+                    # Usage is cumulative per invocation. Earlier attempts remain charged
+                    # to the cycle; a reconciled invocation starts its own counter at zero.
+                    job.tokens = 0
+                job.state, job.owner = "running", owner
+                job.generation += 1
+                job.lease_until = clock + timedelta(seconds=LEASE_SECONDS)
+                session.flush()
+                return {"job": record(job), "cycle": record(cycle)}
+            return None
+
+    @staticmethod
+    def owned(session, identity, owner, generation):
+        job = require(session, Job, identity)
+        if (
+            job.state != "running"
+            or job.owner != owner
+            or job.generation != generation
+            or job.lease_until <= db_time(session)
+        ):
+            return None
+        return job
+
+    def progress(self, identity, owner, generation, checkpoint=None, tokens=None):
+        with self.transaction() as session:
+            job = self.owned(session, identity, owner, generation)
+            if job is None:
+                return False
+            cycle = require(session, Cycle, job.cycle_id)
+            loop = require(session, Loop, cycle.project_id)
+            if (
+                cycle.state != "running"
+                or loop.state not in ("running", "paused")
+                or cycle.deadline <= db_time(session)
+                or not connections_match(session, cycle.config, cycle.project_id)
+            ):
+                return False
+            if tokens is not None:
+                if not isinstance(tokens, int) or tokens < job.tokens:
+                    return False
+                cycle.tokens += tokens - job.tokens
+                job.tokens = tokens
+            if checkpoint is not None:
+                job.checkpoint = checkpoint
+            job.lease_until = db_time(session) + timedelta(seconds=LEASE_SECONDS)
+            return True
+
+    def finish(self, identity, owner, generation, output=None, reason="", *, cleaned=False):
+        with self.transaction() as session:
+            job = self.owned(session, identity, owner, generation)
+            if job is None:
+                return False
+            if job.consumer == "runner" and not cleaned:
+                raise ValueError("Confirm isolated job cleanup before releasing capacity")
+            cycle = require(session, Cycle, job.cycle_id)
+            loop = require(session, Loop, cycle.project_id)
+            clock = db_time(session)
+            if (
+                reason
+                or not connections_match(session, cycle.config, cycle.project_id)
+                or cycle.deadline <= clock
+            ):
+                job.state, job.reason = (
+                    "attention",
+                    reason or "Target access or cycle deadline changed.",
+                )
+                self.attention(session, cycle, job.reason)
+                return False
+            context = dict(cycle.context)
+            try:
+                result = output["result"] if job.stage in MODEL_STEPS else output
+                transition = advance(
+                    job.stage,
+                    result,
+                    context,
+                    iteration=cycle.iteration,
+                    max_iterations=cycle.config["max_iterations"],
+                    stop_on_failure=cycle.config["stop_on_failure"],
+                )
+            except (KeyError, TypeError, ValueError):
+                job.state, job.reason = (
+                    "attention",
+                    "Stage evidence is invalid; the cycle cannot advance.",
+                )
+                self.attention(session, cycle, job.reason)
+                return False
+            job.output, job.state, job.finished_at = output, "succeeded", clock
+            cycle.context = context
+            if transition.next_step:
+                if transition.next_step == "develop" and job.stage in ("verify", "review"):
+                    cycle.iteration += 1
+                self.queue(session, cycle, transition.next_step, transition.delay_seconds)
+            else:
+                cycle.state, cycle.reason, cycle.finished_at = (
+                    transition.outcome,
+                    transition.reason,
+                    clock,
+                )
+                if transition.outcome == "attention":
+                    self.attention(session, cycle, transition.reason)
+                elif cycle.template_id != "continuous_improvement":
+                    loop.state, loop.reason = "stopped", transition.reason
+                    loop.version += 1
+                else:
+                    seconds = (
+                        loop.config["idle_minutes"] * 60
+                        if transition.outcome == "idle"
+                        else loop.config["cycle_delay_seconds"]
+                    )
+                    loop.next_cycle_at = clock + timedelta(seconds=seconds)
+            return True
+
+    def runner_ids(self, reaping=False):
+        with self.transaction() as session:
+            return set(
+                session.scalars(
+                    select(Job.id).where(
+                        Job.consumer == "runner",
+                        Job.state.in_(("reaping",) if reaping else ("running", "reaping")),
+                    )
+                )
+            )
+
+    def cleaned(self, identity):
+        with self.transaction() as session:
+            job = require(session, Job, identity)
+            if job.consumer == "runner" and job.state == "reaping":
+                cycle = require(session, Cycle, job.cycle_id)
+                job.state = "cancelled" if cycle.state == "cancelled" else "attention"
+                job.reason = "Isolated job removed; execution capacity released."

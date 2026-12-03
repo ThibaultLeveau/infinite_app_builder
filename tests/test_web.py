@@ -21,8 +21,8 @@ def test_workspace_shell_and_liveness(tmp_path):
         assert status["phase"] == "workflows"
         assert status["mode"] == "demo"
         assert status["scheduling_enabled"] is True
-        assert status["execution_scope"] == "fixture_only"
-        assert status["live_execution_enabled"] is False
+        assert status["execution_scope"] == "fixture_and_static_targets"
+        assert status["live_execution_enabled"] is True
         assert client.get("/static/app.css").status_code == 200
         assert client.get("/static/app.js").status_code == 200
         assert "noindex" in home.headers["X-Robots-Tag"]

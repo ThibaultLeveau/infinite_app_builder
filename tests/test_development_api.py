@@ -1,0 +1,45 @@
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from devloop.settings import Settings
+from devloop.web.app import create_app
+from devloop.workflow.development_contracts import DevelopmentConfig
+
+
+def test_development_contracts_and_read_access_are_protected(tmp_path):
+    app = create_app(
+        Settings(
+            _env_file=None,
+            environment="test",
+            docs_dir=tmp_path,
+            operator_proxy_secret="synthetic-proxy-" + "x" * 32,
+        )
+    )
+    identity = str(uuid4())
+    with TestClient(app) as client:
+        assert client.get(f"/api/v1/projects/{identity}/development").status_code == 401
+        assert client.get(f"/projects/{identity}/development/progress").status_code == 401
+        schema = client.get("/api/openapi.json").json()
+        assert "get" in schema["paths"]["/api/v1/projects/{project_id}/development"]
+        assert "put" in schema["paths"]["/api/v1/projects/{project_id}/development"]
+        assert "post" in schema["paths"]["/api/v1/projects/{project_id}/development/actions"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"directory": "/home/deploy/projects/dev.thibault-leveau.com/target"},
+        {"directory": "/home/deploy/.ssh"},
+        {"directory": "/srv/target/../escape"},
+        {"proxy_socket": "/srv/proxy/config.json"},
+        {"max_tokens": 0},
+        {"public_url": "https://dev.thibault-leveau.com"},
+        {"public_url": "https://user:password@example.invalid"},
+    ],
+)
+def test_selected_recipe_rejects_reserved_targets_and_invalid_limits(value):
+    with pytest.raises(ValidationError):
+        DevelopmentConfig(**{"directory": "/srv/synthetic/game", "port": 18080, **value})

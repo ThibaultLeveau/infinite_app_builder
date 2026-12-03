@@ -86,7 +86,7 @@ const screenshots = process.env.DEVLOOP_SCREENSHOTS || "/tmp/devloop-browser";
       .fill("Make one small, tested improvement per iteration.");
     await page.getByLabel("Preferred cadence").selectOption("interval");
     await page.getByLabel("Interval in minutes").fill("45");
-    await page.getByLabel("Maximum iterations per run").fill("4");
+    await page.getByLabel("Maximum revisions per cycle").fill("4");
     await page.getByRole("button", { name: "Save loop settings" }).click();
     await page.waitForURL(/saved=true/);
     await page.reload();
