@@ -44,13 +44,18 @@ class GitHubDevelopment:
             installation["account"]["id"] != app["owner"]["id"]
             or installation.get("suspended_at")
             or any(
-                installation.get("permissions", {}).get(k) != v for k, v in LIVE_PERMISSIONS.items()
+                installation.get("permissions", {}).get(k) not in (v, "write")
+                for k, v in LIVE_PERMISSIONS.items()
             )
         ):
-            fail("Verify installation access, including Checks and Commit statuses: read-only.")
+            fail(
+                "Verify installation access, including at least read access to Checks and "
+                "Commit statuses. Save the App permissions and approve the installation update."
+            )
         if context.get("installation_id", installation["id"]) != installation["id"]:
             fail("The selected installation changed during this cycle.")
         progress.check()
+        # A write grant includes read access; the issued token still requests the minimum.
         token = self.request(
             f"/app/installations/{installation['id']}/access_tokens",
             jwt,

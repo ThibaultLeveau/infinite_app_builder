@@ -265,13 +265,49 @@ def test_release_gates_prevent_merge_for_unverified_revision(context, gate):
     assert not any(p.endswith("/merge") for p, _, _ in github.writes)
 
 
-def test_permissions_and_changed_verification_prevent_external_writes(context):
+@pytest.mark.parametrize("checks", ["read", "write"])
+@pytest.mark.parametrize("statuses", ["read", "write"])
+def test_read_or_write_grants_allow_merge_with_read_only_check_tokens(context, checks, statuses):
     github, adapter, claim = context
-    github.permissions.pop("checks")
+    github.permissions.update(checks=checks, statuses=statuses)
+    candidate(adapter, claim)
+    assert stage(adapter, claim, "merge")["merged"]
+    tokens = [body for path, body, _ in github.writes if path.endswith("/access_tokens")]
+    assert tokens
+    for token in tokens:
+        assert token["repository_ids"] == [321]
+        assert token["permissions"]["checks"] == token["permissions"]["statuses"] == "read"
+
+
+@pytest.mark.parametrize(
+    ("permission", "grant"),
+    [
+        ("checks", None),
+        ("statuses", None),
+        ("checks", "none"),
+        ("statuses", "none"),
+        ("checks", "admin"),
+        ("metadata", None),
+        ("contents", "read"),
+        ("issues", "read"),
+        ("pull_requests", "read"),
+    ],
+)
+def test_missing_or_insufficient_permissions_reject_before_token_creation(
+    context, permission, grant
+):
+    github, adapter, claim = context
+    if grant is None:
+        github.permissions.pop(permission)
+    else:
+        github.permissions[permission] = grant
     with pytest.raises(ConnectionFailure, match="Checks"):
         stage(adapter, claim, "snapshot")
     assert github.writes == []
-    github.permissions = dict(module.LIVE_PERMISSIONS)
+
+
+def test_changed_verification_prevents_external_writes(context):
+    github, adapter, claim = context
     ctx = candidate(adapter, claim)
     ctx["candidate"]["index.html"] += "Changed after checks"
     count = len(github.writes)

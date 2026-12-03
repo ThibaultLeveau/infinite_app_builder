@@ -49,8 +49,16 @@ GitHub, also uninstall/delete the DevLoop App in GitHub Settings. Changing to a
 different App owner requires disconnecting the current App first.
 
 Existing Apps must add **Checks: Read-only** and **Commit statuses: Read-only**
-and approve the permission update on their installation before autonomous
-Development can start publishing. Manual reviewed publishing keeps its previous
+before autonomous Development can start publishing. **Read and write** also
+satisfies these read requirements; DevLoop still requests only read access to
+checks/statuses on each repository-scoped token. Missing permissions remain an error.
+Save changes under the App's **Permissions & events**, then open its installation
+under **Settings → Applications → Installed GitHub Apps → Configure** and approve
+the new permissions. These are separate steps: an installation retains its old
+permissions until the account owner accepts the update. The connector cannot
+approve the update on the owner's behalf. See GitHub's
+[permission approval guide](https://docs.github.com/en/apps/using-github-apps/approving-updated-permissions-for-a-github-app).
+Manual reviewed publishing keeps its previous
 permissions. Runtime checks inspect the actual installation permissions and the
 exact PR commit; a saved connection alone does not establish these permissions.
 

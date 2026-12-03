@@ -21,12 +21,17 @@ separate empty repository `ThibaultLeveau/beauf_land`: a browser game where a ma
 mows his garden. The selected server directory is `/home/deploy/projects/beauf_land`
 and its public origin is `https://beauf.thibault-leveau.com`.
 
-Implementation, final verification and the real rollout are in progress. Consult
-issue #16 for actual checks, review, PR/CI, merge, platform deployment and real
+The initial implementation was merged in PR #17 and deployed at
+`c8a7a7384deae6eb8c80adf0f77db663cea38dfc`. Beauf Land's template, objective and
+static release configuration are saved; its DNS and TLS are verified. No real
+cycle or target release has run yet. At the last verification, GitHub still
+omitted Checks/Commit statuses access on both the App and its installation.
+The follow-up accepts either read or write grants for these read requirements,
+while keeping the issued tokens restricted to read. Save the App's changes and
+approve the installation update, then recheck actual access before starting.
+Consult issue #16 for current permissions, checks, review, PR/CI, deployment and
 application-cycle evidence. Do not claim a running autonomous workflow until it
-has executed and deployed the selected target. GitHub Checks/Commit statuses
-read permissions must be verified on the App installation; DNS/TLS must resolve
-before a public release can pass verification.
+has executed and deployed the selected target.
 
 ## Existing delivery and operation
 
