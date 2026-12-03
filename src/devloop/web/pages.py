@@ -271,11 +271,11 @@ def save_loop(project_id: UUID, request: Request, form: Submission, service: Ser
     )
 
 
-@router.get("/settings")
+@router.get("/settings/profiles")
 def settings_page(request: Request, service: Service, saved: bool = False):
     return render(
         request,
-        "settings.html",
+        "profiles.html",
         integrations=service.integrations(),
         section="settings",
         values={},
@@ -296,8 +296,8 @@ def save_integration(kind: c.Kind, request: Request, form: Submission, service: 
         values,
         c.IntegrationInput,
         service.save_integration,
-        lambda _: f"/settings?saved=true#{kind}",
-        "settings.html",
+        lambda _: f"/settings/profiles?saved=true#{kind}",
+        "profiles.html",
         integrations=service.integrations(),
         section="settings",
         opened=kind,

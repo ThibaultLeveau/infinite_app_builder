@@ -15,11 +15,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from devloop import __version__
 from devloop.settings import Settings
+from devloop.storage.connections import ConnectionRepository
 from devloop.storage.database import database_ready, make_engine
 from devloop.storage.runs import RunRepository
 from devloop.storage.workspace import WorkspaceError, WorkspaceRepository
-from devloop.web import api, pages, workflows
+from devloop.web import api, connections, pages, workflows
 from devloop.web.security import MAX_BODY_BYTES, OperatorAccess
+from devloop.workflow.connections import Connections
 from devloop.workflow.runs import Workflows
 from devloop.workflow.workspace import Workspace
 
@@ -34,6 +36,7 @@ class PlatformStatus(BaseModel):
     execution_enabled: bool = True
     execution_scope: Literal["fixture_only"] = "fixture_only"
     live_execution_enabled: bool = False
+    live_connections_enabled: bool = True
     version: str = __version__
     revision: str
 
@@ -58,7 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description=(
             "Projects, folders, saved chats, integration profiles and loop settings. "
             "Bounded fixture workflows with deterministic agents and isolated checks. "
-            "Live providers and real GitHub publication remain unavailable. "
+            "Real provider connections; live coding/publication unavailable. "
             "Mutations require operator access, "
             "CSRF protection (or an operator API key), and an Idempotency-Key UUID."
         ),
@@ -72,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.workspace = Workspace(WorkspaceRepository(engine))
     app.state.workflows = Workflows(RunRepository(engine))
+    app.state.connections = Connections(ConnectionRepository(engine))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.host_names)
     access = OperatorAccess(settings)
     app.middleware("http")(access.dispatch)
@@ -80,7 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def response_headers(request: Request, call_next):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Referrer-Policy"] = "strict-origin"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -103,7 +107,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(WorkspaceError)
     async def workspace_error(request: Request, error: WorkspaceError):
-        status = 404 if error.code == "not_found" else 409 if "conflict" in error.code else 422
+        status = (
+            503
+            if error.code == "unavailable"
+            else 404
+            if error.code == "not_found"
+            else 409
+            if "conflict" in error.code
+            else 422
+        )
         return problem(request, error.code, error.message, status)
 
     @app.exception_handler(SQLAlchemyError)
@@ -127,6 +139,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(api.router)
     app.include_router(pages.router)
     app.include_router(workflows.router)
+    app.include_router(connections.router)
 
     @app.get("/health/live", response_model=Health, tags=["Health"])
     def live():

@@ -1,0 +1,121 @@
+# Connect your tools
+
+Open **Settings → Integrations**. The four-step guide connects GitHub, Codex and
+Remote SSH and ends with a review of what has been verified. You can leave and
+return; setup is saved on the server. Each provider can be configured independently.
+
+These are real provider connections. No token, private key or credential-reference
+name is needed in the normal setup flow. Signing in requires your own account;
+DevLoop does not inherit the credentials used by a developer’s terminal or editor.
+
+**This delivery verifies connections.** It does not enable AI replies in saved
+chats, autonomous coding runs, live pull requests, or target deployments. Existing
+fixture workflows remain separate and explicitly labeled.
+
+## GitHub
+
+1. Select **Set up GitHub → Connect GitHub**. For an organization, expand the
+   organization option and enter its name; you need permission to register an App.
+2. Select **Continue on GitHub**. GitHub shows a prefilled private App registration.
+   Confirm it. The App requests read-only repository contents and metadata.
+3. On returning to DevLoop, select **Finish connecting GitHub**.
+4. Open **Choose repositories on GitHub**. Install your App on selected repositories.
+   Return to DevLoop and select **I installed it · check access**.
+5. Select a repository from the verified list and choose **Verify repository**.
+
+Your App belongs to you. DevLoop’s platform repository is excluded from target
+selection. A repository selection here records verified access; it does not
+create a project or start a run. Repositories outside the installation are never
+accepted merely because their names were typed into an API request.
+
+If the list is empty, add a separate target repository to the App installation.
+For permission or rate-limit errors, check the installation in GitHub Settings
+and retry. The initial integration supports fewer than 1,000 selected repositories.
+App registration expires after 15 minutes in DevLoop; start again if necessary.
+An ambiguous registration exchange may require deleting the unused App in GitHub
+before retrying. DevLoop never silently creates another App.
+
+**Disconnect GitHub** removes the local App credentials. To revoke access at
+GitHub, also uninstall/delete the DevLoop App in GitHub Settings. Changing to a
+different App owner requires disconnecting the current App first.
+
+The flow uses GitHub’s official [App manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
+
+## Codex
+
+1. Select **Set up Codex → Sign in with ChatGPT**.
+2. Copy the one-time code and open the sign-in link. Complete sign-in with OpenAI.
+3. Return to DevLoop. It detects completion and shows the connected account.
+4. Choose a model and select **Test a response**. This sends a short, fixed
+   connection-test prompt and consumes a small amount of your account allowance.
+
+Device login must be enabled in ChatGPT security settings or permitted by your
+workspace administrator. A compatible account with Codex access is required.
+The model list is a catalog; only the completed response check verifies inference
+access. “Signed in” and “Response verified” therefore appear separately.
+
+An expired/declined sign-in can be restarted. If already signed in, **Check
+existing sign-in** verifies the saved session. A failed response check may mean
+usage limits or unavailable model access; retry or select another listed model.
+**Disconnect Codex** signs out locally and removes this workspace’s credential
+home. This does not sign you out of your other devices.
+
+The service pins Codex CLI/app-server 0.155.0 and uses its supported
+[device-code authentication](https://learn.chatgpt.com/docs/auth) and
+[app-server protocol](https://learn.chatgpt.com/docs/app-server). It never copies
+the operator’s personal auth cache. The test uses an empty temporary workspace,
+disabled tools, a fixed prompt and bounded process lifetime, not a target checkout.
+
+## SSH
+
+1. Select **Set up Remote SSH**. Enter a public server hostname/IP, SSH username
+   and existing writable workspace directory. Port 22 is the default.
+2. Select **Create connection key**. DevLoop generates a dedicated SSH key and
+   shows an authorization command containing only its public key.
+3. Open your server’s trusted console as the selected SSH user and run the command.
+   It authorizes the public key and prints the server’s Ed25519 host fingerprint.
+4. Copy the `SHA256:…` value into **Server fingerprint** and select **Verify SSH
+   connection**.
+
+The check verifies host identity, key authentication, directory permissions and
+Git availability. It does not clone code or run a target application. Create the
+workspace directory on the server and install Git if the check reports these
+prerequisites missing. Use a dedicated account with the access you intend to grant.
+
+Private/loopback/metadata addresses are intentionally unsupported. The server
+must offer an Ed25519 host key and permit public-key authentication. No SSH agent,
+personal SSH config, forwarding or password is used. A changed fingerprint stops
+the check: inspect it through your trusted server console before accepting a new
+value. [OpenSSH warns that a key scan alone cannot authenticate a server](https://man.openbsd.org/ssh-keyscan).
+
+**Disconnect Remote SSH** deletes DevLoop’s private key. Also remove the line
+ending in `devloop-connection` from the server’s `~/.ssh/authorized_keys` to revoke
+that authorization. Reconnecting after deletion generates a new key.
+
+## Review and recovery
+
+The Review page shows the account, selected repository, response-check result
+and SSH host. Verification is considered current for 15 minutes; recheck after
+that or after changing provider permissions. Saved state is not a continuous
+health guarantee. A queued request is never shown as a verified connection.
+
+Cancel stops pending work and fences its result. It does not undo an App created
+on GitHub or remove a public key installed on your server. Use Disconnect and the
+provider’s own access controls to revoke existing authorization.
+
+Interrupted operations become retryable errors after lease recovery. A process
+restart does not silently restart sign-in. If the browser loses its connection,
+it shows this and retries status updates. Reload manually when JavaScript is off.
+
+## Service unavailable
+
+The connection service must be running on the current deployment, have database
+access and own its credential volume. Operators can check its container state
+and heartbeat following the [deployment guide](deployment.md#connection-service).
+Do not share raw auth files, callback URLs, one-time codes, or credential backups
+in logs or support tickets. The ordinary status API contains no login challenge.
+
+Older profiles are retained at `/settings/profiles` and through the original
+profile API for compatibility. Their credential-reference fields are not used
+by the new setup. Existing non-secret configuration is carried into the wizard
+without connecting or enabling anything automatically.

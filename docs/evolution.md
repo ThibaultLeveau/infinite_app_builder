@@ -33,8 +33,18 @@ simulated. The worker is now active; saved preferences never start work implicit
 The [original milestone brief](reference/milestone-1-brief.md) describes the larger
 objective-to-tested-draft-PR flow. Its deterministic demo must produce real Git
 changes and passing regression evidence while clearly marking simulated GitHub
-objects. That fixture slice is now implemented. Real Codex/GitHub/SSH adapters require separate validation and trusted
-publication. Existing saved settings must not enable execution automatically.
+objects. That fixture slice is now implemented. Real provider connections are now delivered as a separate setup slice below.
+Live coding and publication still require a separately defined execution contract. Existing saved settings must not enable execution automatically.
+
+
+## Real connection onboarding — delivered
+
+[ADR 004](decisions/004-real-connections.md) records approval for a dedicated
+connection service and protected credential storage. Guided setup provides
+read-only GitHub App access and repository discovery, Codex device sign-in/model
+response checks, and dedicated-key SSH identity/workspace checks. Durable jobs,
+expiry, cancellation, retry and disconnection are included. No live coding runs
+or draft publication were requested for this delivery.
 
 ## Later possibilities
 

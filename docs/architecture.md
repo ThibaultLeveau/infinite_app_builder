@@ -7,7 +7,9 @@ The platform and existing personal projects are never implicit targets.
 [ADR 001](decisions/001-foundation.md) records the stack;
 [ADR 002](decisions/002-workspace.md) records workspace writes and access;
 [ADR 003](decisions/003-agent-workflows.md) records the approved fixture runner
-and publisher boundary. Earlier decisions remain historical.
+and publisher boundary. [ADR 004](decisions/004-real-connections.md) approves
+real connection onboarding and its dedicated credential service. Earlier
+decisions remain historical.
 
 ## Runtime
 
@@ -21,6 +23,8 @@ Browser / script -> existing Caddy HTTPS + Basic-auth gate
 worker    -> deadline maintenance, publisher lease recovery -> PostgreSQL
 runner    -> leased claims -> isolated disposable job containers -> validated results
 publisher -> leased claims -> reconciled simulated draft record -> PostgreSQL
+connector -> leased setup operations -> GitHub / Codex / SSH -> sanitized evidence
+          -> dedicated protected provider-credential volume
 migrate   -> one Alembic chain -> PostgreSQL
 ```
 
@@ -38,7 +42,9 @@ requirements. `storage` implements atomic state transitions, capacity locks,
 lease fencing, database constraints and idempotency receipts. Neither imports
 HTTP concerns. `agents` contains role prompts and validated output contracts.
 `execution` owns the fixed container broker protocol and fixture-only target
-code. `integrations` remains reserved for real providers. `settings.py` validates
+code. `integrations` implements real connection adapters; `connector.py` owns their
+background process. It has a dedicated credential volume and outbound network,
+without host home, Docker socket or operator access secrets. `settings.py` validates
 process configuration. `docs_theme/` is the existing MkDocs presentation layer.
 
 All durable work is in PostgreSQL: runs, nodes, edges, attempts, events, capacity,
@@ -84,9 +90,9 @@ or loop preference does not start work. Only project concurrency applies to
 already configured fixture runs; each run supplies its own budgets.
 
 The fixture produces real Git changes and subprocess evidence with deterministic
-agents. Publication is simulated and labeled. Live mode still fails validation;
-AI chat replies, provider connections, external writes and automatic target
-releases are unavailable. The [technical guide](technical.md#data-lifecycle)
+agents. Publication is simulated and labeled. Live execution mode still fails validation. Real provider sign-in and connection
+verification are available independently through the setup queue. AI chat replies,
+target coding, GitHub publication and automatic target releases are unavailable. The [technical guide](technical.md#data-lifecycle)
 describes retention, backups and constraints.
 
 ## Evolution rules
@@ -95,3 +101,19 @@ Reuse these boundaries. New storage, frameworks, services, authentication models
 or trust/deployment boundaries require explicit agreement and a new ADR under
 `AGENTS.md`. Roadmap entries alone do not authorize implementation. A live target
 must be explicitly selected and must not silently activate saved preferences.
+
+
+## Connection lifecycle
+
+The connection service serializes short PostgreSQL transitions, processes one
+operation per provider, renews leases and fences late results with generations.
+An exclusive credential-volume lock prevents duplicate services from sharing
+provider state. External I/O never holds a database transaction. Sign-in challenges
+expire; cancelled/interrupted work never becomes a verified connection.
+
+GitHub uses a private App with contents/metadata read access. Codex owns an isolated
+auth home and runs only a fixed response check with tools disabled. SSH uses a
+service-generated key, public destinations, pinned host keys and fixed read-only
+probes. No selected repository code executes. GitHub registration codes use a
+public-key encrypted queue mailbox; private credentials remain in the service
+volume. App-server subprocesses receive no database or operator environment.

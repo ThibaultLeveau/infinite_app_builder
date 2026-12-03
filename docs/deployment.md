@@ -17,8 +17,8 @@
 
 The root and fallback routes go to DevLoop. Preserve all existing specific
 `/admin/`, `/sport/`, `/task/`, and `/patrimoine/` routes and every other domain.
-Do not operate another project's services or remove its volumes. Workspace
-containers contain no GitHub/Codex/SSH credentials. Only the host broker has
+Do not operate another project's services or remove its volumes. Only the dedicated connection container has GitHub/Codex/SSH credentials.
+Web, worker, publisher and fixture jobs never receive its credential volume. Only the host broker has
 Docker access; target execution occurs exclusively in isolated job containers.
 
 ## One-time environment setup
@@ -91,11 +91,11 @@ The script rejects a dirty tree, another branch, a local `main` not matching
 `origin/main` is current. CI approval is checked by the maintainer before invoking
 the script; the script does not query GitHub CI itself.
 
-It builds `local/devloop:<full SHA>` and `local/devloop-runner:<full SHA>` with
-matching OCI revision labels. It backs up the existing database, stops only
-DevLoop web/worker/publisher and the host runner, applies migrations, starts the
-services and checks database/schema readiness plus all three execution heartbeats
-on the deployed revision. The broker runs its isolation probe before heartbeating.
+It builds the application, connection-service and fixture-runner images with
+matching OCI revision labels. It stops only DevLoop web/worker/publisher/connector
+and the host runner, backs up the database and credential volume, applies
+migrations, starts the services and checks database/schema readiness plus all
+four service heartbeats on the deployed revision. The broker runs its isolation probe before heartbeating.
 The initial deployment has no database to back up. Later backups go under ignored
 `.deployment/backups/`; the previous image is recorded in
 `.deployment/previous-image`. A migration failure leaves execution and web stopped rather
@@ -109,8 +109,9 @@ that point use:
 
 ```bash
 export DEVLOOP_IMAGE=$(cat .deployment/current-image)
+export DEVLOOP_CONNECTOR_IMAGE=$(cat .deployment/current-connector-image)
 docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml ps -a
-docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml logs --tail=50 web worker publisher
+docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml logs --tail=50 web worker publisher connector
 systemctl --user status devloop-runner.service
 tail -50 .deployment/runner.log
 ```
@@ -198,7 +199,7 @@ other sites and routes remain unchanged.
 
 ## Verify the deployed revision
 
-1. Confirm web/database health and worker/publisher/runner availability with the commands
+1. Confirm web/database health and worker/publisher/runner/connector availability with the commands
    above. Verify `migrate` exited 0.
 2. Compare the container image label and `/health/ready` revision to `git rev-parse
    HEAD`, and query Alembic:
@@ -243,7 +244,7 @@ docker compose --env-file .env.production -f compose.yaml -f compose.production.
 
 Check the archive with `pg_restore --list` inside the database container. Test a
 restore into a new disposable database first. Restore production only as an
-explicit recovery operation after stopping web/worker/publisher and the host runner,
+explicit recovery operation after stopping web/worker/publisher/connector and the host runner,
 confirming its job containers have stopped, saving the current state,
 and selecting a compatible image; restoring a backup can discard newer data.
 For the disposable restore check, use a unique database name, create it with
@@ -255,8 +256,9 @@ performs a synthetic dump/restore check in its own disposable container.
 ## Rollback
 
 For a compatible schema, stop the host runner, set `DEVLOOP_IMAGE` to the recorded
-previous immutable image, then use the same production Compose arguments with
-`up -d --no-build --no-deps web worker publisher`. Use the retained broker release
+previous immutable image and `DEVLOOP_CONNECTOR_IMAGE` to its matching connection
+image, then use the same production Compose arguments with
+`up -d --no-build --no-deps web worker publisher connector`. Use the retained broker release
 for that revision (or prepare it from its validated checkout), then generate the
 runner environment/unit with the current database container ID, install it, reload the user manager and
 restart the runner as in `scripts/deploy.sh`. Verify all process/image revisions,
@@ -266,10 +268,56 @@ run an older migration container or downgrade automatically. Incompatible schema
 need a reviewed forward fix or an explicitly approved restore from backup.
 Migrations are additive, but previous images expect their old migration head and
 will fail readiness after an upgrade. Prefer a reviewed forward fix. Never
-downgrade `0002_workspace` or `0003_workflows` on a live database: downgrades drop
+downgrade `0002_workspace`, `0003_workflows` or `0004_connections` on a live database: downgrades drop
 workspace/workflow tables and data. A restore requires explicit operator recovery
 authorization and a compatible image.
 
 For a first-deployment proxy failure, restore the saved shared Caddy files,
 validate, and reload; leave unrelated routes unchanged. Stopping DevLoop does not
 require removing its database volume or altering shared proxy authentication.
+
+
+## Connection service
+
+ADR 004 adds the `connector` container, immutable image
+`local/devloop-connections:<SHA>`, dedicated `devloop_connection_credentials`
+volume and an outbound network. It shares the private database network but has no
+published ports, Docker socket, host home or operator access secrets. It runs as
+UID 10001, with a read-only root, dropped capabilities, no new privileges, bounded
+CPU/memory/processes and temporary storage. The image includes OpenSSH and pinned
+Codex 0.155.0. The ordinary web/worker/publisher image does not include that runtime.
+
+`make deploy` builds both application images and the fixture runner. It stops the
+connector before taking a mode-600 credential-volume archive alongside the
+PostgreSQL backup. Credential archives contain private keys/tokens: protect them
+as secrets and encrypt any off-host copy. The initial empty volume is owned by
+UID 10001; the service enforces directory/file permissions. Never mount it in a
+target job or the web container. A volume lock permits one connection service.
+
+Before the first rollout, install the tracked `deploy/devloop.caddy` snippet to
+`/srv/apps/platform/caddy/devloop.caddy`, preserving a protected backup. Validate
+the complete Caddy configuration and reload. Its scoped `log_skip` rule prevents
+GitHub callback query codes from entering proxy access logs; Basic authentication,
+operator assertions and unrelated routes remain intact. Uvicorn access logging is
+also disabled in the application image. The callback remains behind the operator
+gate and requires a CSRF-protected confirmation before its encrypted code is queued.
+
+After deployment, the process verifier requires the connector heartbeat on the
+same revision as the other services. `/api/v1/connections` exposes availability
+and actual saved verification state. It does not assert that provider accounts
+have been authorized. Visit **Settings → Integrations** to finish those human
+sign-in steps. Missing credentials must remain a visible unconnected state.
+
+For recovery, inspect container status and the sanitized connector logs with the
+same production Compose arguments used above. Never print the credential volume,
+rendered environment, callback query, or raw provider output. A failed operation
+can be retried through the UI. Do not copy credentials from the host operator’s
+personal Codex or SSH directories. Stop the connector before restoring its volume;
+restore the matching database/volume backup or reconnect providers. No automatic
+schema downgrade or secret restore is performed. Keep the prior image, volume
+backup and database backup together for reviewed recovery.
+
+Production readiness includes a new connector image revision, schema
+`0004_connections`, current connector heartbeat, protected HTTPS setup routes and
+unchanged unauthenticated 401 responses. An unauthenticated provider protocol
+check is not evidence that the operator’s account or SSH host has connected.

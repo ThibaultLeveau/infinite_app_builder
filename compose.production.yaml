@@ -33,6 +33,10 @@ services:
     image: ${DEVLOOP_IMAGE:?Set the immutable release image}
     environment: *production-environment
 
+  connector:
+    image: ${DEVLOOP_CONNECTOR_IMAGE:?Set the immutable connection service image}
+    environment: *production-environment
+
 networks:
   database:
     internal: true

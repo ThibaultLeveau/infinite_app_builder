@@ -8,6 +8,7 @@ cleanup() {
   docker rm -f "$container" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   docker image rm "local/devloop-runner:integration-$$" >/dev/null 2>&1 || true
+  docker image rm "local/devloop-ssh:integration-$$" >/dev/null 2>&1 || true
   rm -f -- "$backup"
 }
 trap cleanup EXIT
@@ -30,12 +31,14 @@ address=$(uv run --locked python -c 'from devloop.execution.docker import databa
 export DEVLOOP_TEST_DATABASE_URL="postgresql+psycopg://devloop_test:devloop-test-only@$address:5432/devloop_test"
 export DEVLOOP_RUNNER_IMAGE="local/devloop-runner:integration-$$"
 docker build -q -f Dockerfile.runner -t "$DEVLOOP_RUNNER_IMAGE" .
+export DEVLOOP_TEST_SSH_IMAGE="local/devloop-ssh:integration-$$"
+docker build -q -f tests/fixtures/ssh.Dockerfile -t "$DEVLOOP_TEST_SSH_IMAGE" .
 uv run --locked pytest -m integration
 # Verify the same custom-format backup used by deployment restores product data.
 docker exec "$container" pg_dump -U devloop_test -d devloop_test -Fc > "$backup"
 docker exec "$container" createdb -U devloop_test devloop_restore
 docker exec -i "$container" pg_restore -U devloop_test --no-owner --no-acl -d devloop_restore < "$backup"
-for table in projects folders chats messages loop_settings integrations mutations workflow_runs workflow_nodes workflow_edges workflow_attempts workflow_events workflow_publications workflow_capacity workflow_heartbeats; do
+for table in projects folders chats messages loop_settings integrations mutations workflow_runs workflow_nodes workflow_edges workflow_attempts workflow_events workflow_publications workflow_capacity workflow_heartbeats connections connection_jobs connection_service; do
   original=$(docker exec "$container" psql -U devloop_test -d devloop_test -Atc "SELECT count(*) FROM $table")
   restored=$(docker exec "$container" psql -U devloop_test -d devloop_restore -Atc "SELECT count(*) FROM $table")
   [[ "$original" == "$restored" ]] || { echo "Restore mismatch: $table" >&2; exit 1; }

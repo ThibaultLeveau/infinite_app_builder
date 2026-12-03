@@ -12,9 +12,11 @@ umask 077
 mkdir -p .deployment/backups
 export DEVLOOP_REVISION=$(git rev-parse HEAD)
 export DEVLOOP_IMAGE="local/devloop:$DEVLOOP_REVISION"
+export DEVLOOP_CONNECTOR_IMAGE="local/devloop-connections:$DEVLOOP_REVISION"
 compose=(docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml)
 "${compose[@]}" config --quiet
 docker build --build-arg "REVISION=$DEVLOOP_REVISION" -t "$DEVLOOP_IMAGE" .
+docker build --target connector --build-arg "REVISION=$DEVLOOP_REVISION" -t "$DEVLOOP_CONNECTOR_IMAGE" .
 runner_image="local/devloop-runner:$DEVLOOP_REVISION"
 docker build --build-arg "REVISION=$DEVLOOP_REVISION" -f Dockerfile.runner -t "$runner_image" .
 uv sync --locked
@@ -24,16 +26,21 @@ uv run --locked python scripts/prepare-runner-release.py "$runner_release"
 if [[ -f .deployment/current-image ]]; then
   cp .deployment/current-image .deployment/previous-image
 fi
+# Stop only this project's processes during migration. A failure leaves them stopped.
+if systemctl --user list-unit-files devloop-runner.service --no-legend | rg -q '^devloop-runner.service'; then
+  systemctl --user stop devloop-runner.service
+fi
+"${compose[@]}" stop web worker publisher connector
 if [[ -n $("${compose[@]}" ps -q db) ]]; then
   backup=".deployment/backups/$(date -u +%Y%m%dT%H%M%SZ).dump"
   "${compose[@]}" exec -T db pg_dump -U devloop -d devloop -Fc > "$backup"
   [[ -s "$backup" ]]
 fi
-# Stop only this project's processes during migration. A failure leaves them stopped.
-if systemctl --user list-unit-files devloop-runner.service --no-legend | rg -q '^devloop-runner.service'; then
-  systemctl --user stop devloop-runner.service
+if [[ -n $("${compose[@]}" ps -aq connector) ]]; then
+  credential_backup=".deployment/backups/$(date -u +%Y%m%dT%H%M%SZ)-connections.tar"
+  "${compose[@]}" run --rm --no-deps --entrypoint tar connector -C /var/lib/devloop-connections -cf - . > "$credential_backup"
+  [[ -s "$credential_backup" ]]
 fi
-"${compose[@]}" stop web worker publisher
 "${compose[@]}" up -d --wait db
 "${compose[@]}" run --rm --no-deps migrate
 "${compose[@]}" up -d --no-build --wait --wait-timeout 120
@@ -53,4 +60,5 @@ systemctl --user is-active --quiet devloop-runner.service
 printf '%s\n' "$DEVLOOP_IMAGE" > .deployment/current-image
 printf '%s\n' "$DEVLOOP_REVISION" > .deployment/current-revision
 printf '%s\n' "$runner_image" > .deployment/current-runner-image
+printf '%s\n' "$DEVLOOP_CONNECTOR_IMAGE" > .deployment/current-connector-image
 printf 'Deployed %s. Complete HTTPS verification per docs/deployment.md.\n' "$DEVLOOP_REVISION"

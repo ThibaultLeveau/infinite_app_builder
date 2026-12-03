@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 project="devloop-smoke-$$"
 export DEVLOOP_PORT=0 DEVLOOP_DB_PORT=0
 export DEVLOOP_IMAGE="local/devloop:$project"
+export DEVLOOP_CONNECTOR_IMAGE="local/devloop-connections:$project"
 export DEVLOOP_REVISION=${DEVLOOP_REVISION:-$(git rev-parse HEAD)}
 export DEVLOOP_OPERATOR_API_TOKEN=disposable-smoke-operator-token-0000000000
 compose=(docker compose --env-file .env.example -p "$project" -f compose.yaml)
@@ -32,16 +33,18 @@ start_runner
 "${compose[@]}" exec -T web python - < scripts/verify-processes.py
 port=$("${compose[@]}" port web 8000 | cut -d: -f2)
 uv run --locked python scripts/verify-http.py "http://127.0.0.1:$port" "$DEVLOOP_REVISION"
+uv run --locked python scripts/verify-connections.py "http://127.0.0.1:$port"
 uv run --locked python scripts/verify-workflow.py "http://127.0.0.1:$port"
 "${compose[@]}" exec -T worker python -m devloop.worker --once
 # A restart must preserve schema readiness and the documented routes.
 kill "$runner_pid"
 wait "$runner_pid"
 runner_pid=''
-"${compose[@]}" restart web worker publisher
+"${compose[@]}" restart web worker publisher connector
 "${compose[@]}" up -d --wait --wait-timeout 60
 start_runner
 "${compose[@]}" exec -T web python - < scripts/verify-processes.py
 port=$("${compose[@]}" port web 8000 | cut -d: -f2)
 uv run --locked python scripts/verify-http.py "http://127.0.0.1:$port" "$DEVLOOP_REVISION"
+uv run --locked python scripts/verify-connections.py "http://127.0.0.1:$port"
 uv run --locked python scripts/verify-workflow.py "http://127.0.0.1:$port"

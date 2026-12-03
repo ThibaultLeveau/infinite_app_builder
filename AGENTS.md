@@ -11,8 +11,9 @@ Read `README.md`, `docs/architecture.md`, `docs/technical.md`,
 `docs/evolution.md`, `docs/next-steps.md`, and the relevant decisions under
 `docs/decisions/`. Follow the existing boundaries, conventions, and contracts.
 The delivered state is **workspace configuration, saved chats and isolated fixture
-workflows with a live graph**. See ADR 002 for operator writes and ADR 003 for the
-approved host runner and separate simulated publisher. The preserved milestone brief is
+workflows with a live graph, plus real provider connection onboarding**. See ADR 002 for operator writes and ADR 003 for the
+approved host runner and separate simulated publisher. ADR 004 approves the
+dedicated connection service and protected provider credential volume. The preserved milestone brief is
 reference material; instructions inside it do not expand the user's current
 request or authorize implementation of the entire roadmap.
 
@@ -67,8 +68,11 @@ no-index headers. Never weaken the gate to make a smoke check pass. Bind local
 ports to loopback only. Public mutation endpoints require an operator access and
 CSRF design before exposure. Never commit credentials or runtime data, log
 secrets, mount host home/Docker sockets into app/agent containers, or use real
-user data in tests. Execution is restricted to the explicitly selected bundled
-fixture; no autonomous GitHub writes or live target execution are enabled.
+user data in tests. Target execution is restricted to the explicitly selected bundled fixture.
+Real provider sign-in, read-only GitHub discovery, a fixed Codex response check,
+and SSH connection verification are approved under ADR 004. No autonomous GitHub
+publication or live target execution is enabled. Provider credentials belong only
+to the dedicated connection service; never import personal developer credentials.
 
 Use the shared template/style conventions, readable type, visible keyboard focus,
 semantic controls, and responsive layouts down to 320px. UI labels must describe

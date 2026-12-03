@@ -95,29 +95,9 @@ const screenshots = process.env.DEVLOOP_SCREENSHOTS || "/tmp/devloop-browser";
     );
     await page.screenshot({ path: `${screenshots}/loop.png`, fullPage: true });
     await page.goto(`${base}/settings`);
-    await page.locator("#github summary").click();
-    await page.getByLabel("Default owner or organization").fill("example");
-    await page.locator("#github-credential").fill("GITHUB_FIXTURE_TOKEN");
-    await page.getByRole("button", { name: "Save GitHub profile" }).click();
-    await page.waitForURL(/saved=true#github/);
-    await page.locator("#codex summary").click();
-    await page.getByLabel("Model", { exact: true }).fill("fixture-model");
-    await page.getByLabel("Reasoning effort").selectOption("high");
-    await page.getByRole("button", { name: "Save Codex profile" }).click();
-    await page.waitForURL(/saved=true#codex/);
-    await page.locator("#ssh summary").click();
-    await page
-      .getByLabel("Host", { exact: true })
-      .fill("fixture.example.invalid");
-    await page.getByLabel("SSH user").fill("fixture");
-    await page.getByLabel("Workspace directory").fill("/srv/fixtures");
-    await page.getByRole("button", { name: "Save SSH profile" }).click();
-    await page.waitForURL(/saved=true#ssh/);
-    await page.locator("#ssh summary").click();
-    await page.screenshot({
-      path: `${screenshots}/settings.png`,
-      fullPage: true,
-    });
+    await page.getByRole("heading", {name: "Your tools, connected."}).waitFor();
+    assert.equal(await page.getByText("Credential reference", {exact: true}).count(), 0);
+    await page.screenshot({path: `${screenshots}/settings.png`, fullPage: true});
     // Server validation preserves non-secret input when a duplicate is submitted.
     await page.goto(`${projectUrl}/folders/new`);
     await page.getByLabel("Folder name").fill("Product");
@@ -134,6 +114,8 @@ const screenshots = process.env.DEVLOOP_SCREENSHOTS || "/tmp/devloop-browser";
       .getByRole("button", { name: "Save project", exact: true })
       .click();
     await page.waitForURL(/saved=true/);
+    assert.equal(new URL(page.url()).pathname, new URL(projectUrl).pathname + "/settings");
+    assert.ok((await page.getByLabel("Project name", {exact:true}).inputValue()).startsWith("L".repeat(87)));
     await page.goto(`${projectUrl}/folders/new`);
     await page.getByLabel("Folder name").fill("F".repeat(100));
     await page.getByRole("button", { name: "Create folder" }).click();
@@ -202,7 +184,7 @@ const screenshots = process.env.DEVLOOP_SCREENSHOTS || "/tmp/devloop-browser";
     });
     assert.deepEqual(errors, []);
     console.log(
-      "PASS browser: create project/folder/chat; append/reload/rename; save 3 profiles and loop; validation; 320/768/1440 layouts; keyboard navigation; documentation search.",
+      "PASS browser: create project/folder/chat; append/reload/rename; integration overview and saved loop; validation; 320/768/1440 layouts; keyboard navigation; documentation search.",
     );
     console.log(`Screenshots: ${screenshots}`);
   } finally {

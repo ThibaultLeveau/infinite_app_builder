@@ -5,15 +5,18 @@ development. The platform lives here; target applications belong in separate
 repositories.
 
 **Available:** persistent projects and project folders, saved chats, GitHub/Codex/
-remote SSH configuration profiles, and per-project loop settings. The interface
+remote SSH configuration profiles, and per-project loop settings.
+**Settings → Integrations** now guides real GitHub App access, ChatGPT/Codex
+sign-in and response verification, and pinned-key SSH checks. See
+[Connect your tools](docs/integrations.md). The interface
 and searchable documentation share a restrained, Codex-inspired design.
 
 **Concurrent fixture workflows are available.** Watch parallel agents, actual
 isolated checks and bounded revisions in a live, inspectable graph. Pause, resume,
 cancel and configure global/project concurrency. Agents are deterministic;
 Git changes and subprocess evidence are real; draft publication is simulated.
-Chats still save messages without AI replies. Profiles are not connected and live
-mode is rejected. See [agent workflows](docs/agent-workflows.md).
+Chats still save messages without AI replies. Live target execution remains
+disabled; provider connection setup is real and independent of fixture mode. See [agent workflows](docs/agent-workflows.md).
 
 - [Workspace](https://dev.thibault-leveau.com) · [Hosted guides](https://dev.thibault-leveau.com/documentation/)
 - [Usage](docs/usage.md) · [API](docs/api.md) · [Technical guide](docs/technical.md)

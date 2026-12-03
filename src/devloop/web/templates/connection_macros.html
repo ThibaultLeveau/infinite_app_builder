@@ -1,0 +1,6 @@
+{% from 'forms.html' import hidden %}
+{% macro action_form(kind, action, label, connection, csrf, key, primary=false, extras={}) %}
+<form method="post" action="/settings/connect/{{ kind }}" class="connection-action">{{ hidden(csrf, key) }}<input type="hidden" name="version" value="{{ connection.version }}"><input type="hidden" name="action" value="{{ action }}">{% for name,value in extras.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}<button class="button {{ 'primary' if primary else 'secondary' }}" type="submit">{{ label }}</button></form>
+{% endmacro %}
+{% macro state(connection) %}<span class="badge {{ 'connection-error' if connection.status == 'error' }}">{{ {'disconnected':'Not connected', 'pending':'Connecting', 'needs_action':'Action needed', 'connected':'Connected', 'error':'Needs attention'}[connection.status] }}</span>{% endmacro %}
+{% macro steps(current, names) %}<nav class="setup-steps" aria-label="Integration setup">{% for key,name in names.items() %}<a href="/settings/connect/{{ key }}" {% if current == key %}aria-current="step"{% endif %}><span class="step-number" aria-hidden="true">{{ loop.index }}</span>{{ name }}</a>{% endfor %}<a href="/settings" {% if not current %}aria-current="step"{% endif %}><span class="step-number" aria-hidden="true">4</span>Review</a></nav>{% endmacro %}

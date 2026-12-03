@@ -1,18 +1,22 @@
-{% extends 'base.html' %}{% from 'forms.html' import hidden, field %}
-{% block title %}Settings{% endblock %}{% block main_class %}narrow{% endblock %}
+{% extends 'base.html' %}{% from 'connection_macros.html' import state, steps %}
+{% block title %}Integrations{% endblock %}{% block main_class %}narrow{% endblock %}
+{% block actions %}<span class="badge connection-mode">Live connections</span>{% endblock %}
 {% block breadcrumb %}<span>Settings</span><span class="separator">/</span><span>Integrations</span>{% endblock %}
-{% block content %}<div class="page-heading"><div><p class="eyebrow">YOUR WORKSPACE, YOUR TOOLS</p><h1>Integrations</h1><p class="muted">Prepare the tools behind your development workflow.</p></div></div>
-<p class="settings-intro">Save connection profiles for GitHub, Codex, and a remote SSH host. Profiles are not connected or verified yet.</p>
-{% for integration in integrations %}
-{% set kind = integration.kind %}{% set config = values.get('config') if values.get('kind') == kind else integration.config.model_dump() %}
-<details class="integration-row" id="{{ kind }}" {% if opened|default('') == kind %}open{% endif %}>
-<summary class="integration-heading">{{ icon('terminal' if kind == 'ssh' else kind, 26) }}<div><h2>{{ {'github':'GitHub','codex':'Codex','ssh':'Remote SSH'}[kind] }}</h2><p>{{ {'github':'A home for your code and changes.','codex':'Model preferences for future conversations.','ssh':'A remote workspace, explicitly configured.'}[kind] }}</p></div><span class="badge">{{ 'Profile saved' if integration.version else 'Not configured' }}</span><span class="summary-chevron">{{ icon('chevron', 17) }}</span></summary>
-<div class="integration-body"><form method="post" action="/settings/{{ kind }}">{{ hidden(csrf, request_key) }}<input type="hidden" name="version" value="{{ values.get('version', integration.version) if values.get('kind') == kind else integration.version }}">
-<div class="form-grid">
-{% if kind == 'github' %}{{ field('owner', 'Default owner or organization', config, placeholder='your-organization', max=39, full=true) }}
-{% elif kind == 'codex' %}{{ field('model', 'Model', config, placeholder='Provider default', max=80, help='Optional model identifier. Availability is not checked yet.') }}<div class="field"><label for="reasoning_effort">Reasoning effort</label><select id="reasoning_effort" name="reasoning_effort">{% for effort in ['low', 'medium', 'high', 'xhigh'] %}<option value="{{ effort }}" {% if config.get('reasoning_effort') == effort %}selected{% endif %}>{{ {'low':'Low','medium':'Medium','high':'High','xhigh':'Extra high'}[effort] }}</option>{% endfor %}</select></div>
-{% else %}{{ field('host', 'Host', config, placeholder='host.example.com', max=253) }}{{ field('port', 'SSH port', config, type='number', min=1, max=65535, required=true) }}{{ field('username', 'SSH user', config, placeholder='deploy', max=32) }}{{ field('base_path', 'Workspace directory', config, placeholder='/srv/workspaces', max=500) }}{{ field('host_fingerprint', 'Host key fingerprint', config, placeholder='SHA256:…', help='The SHA256 fingerprint obtained through a trusted channel. No host is contacted now.', full=true) }}{% endif %}
-<div class="field full"><label for="{{ kind }}-credential">Credential reference</label><input id="{{ kind }}-credential" name="credential_ref" value="{{ config.get('credential_ref', '') }}" placeholder="{{ {'github':'GITHUB_OPERATOR_TOKEN','codex':'CODEX_WORKSPACE_KEY','ssh':'SSH_WORKSPACE_KEY'}[kind] }}" maxlength="64" pattern="[A-Z][A-Z0-9_]{2,63}" aria-describedby="{{ kind }}-credential-help" autocomplete="off" spellcheck="false"><p class="field-hint" id="{{ kind }}-credential-help">A reference name for a credential provisioned on the server. Enter the name only, never a token, password, or private key.</p></div>
-</div><p class="inline-note">{{ icon('info', 16) }}Not connected. Saving this profile does not validate credentials or contact {{ 'the remote host' if kind == 'ssh' else kind|capitalize }}.</p><div class="form-actions"><button class="button primary" type="submit">Save {{ {'github':'GitHub','codex':'Codex','ssh':'SSH'}[kind] }} profile</button></div></form></div></details>
-{% endfor %}
-<p class="inline-note">{{ icon('book', 17) }}<span>Need help with credential references? <a href="/documentation/usage/#integration-profiles">Read the setup guide</a>.</span></p>{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">CONNECT YOUR WORKSPACE</p><h1>Your tools, connected.</h1><p class="muted">A guided setup for GitHub, Codex and your server. Each connection is checked against the real service.</p></div></div>
+{{ steps('', names) }}
+{% if not setup.service_available %}<div class="notice error" role="status">The connection service is unavailable. Your saved setup is safe. Retry shortly or see the <a href="/documentation/integrations/#service-unavailable">setup guide</a>.</div>{% endif %}
+<div class="connection-list">
+{% for connection in setup.connections %}<section class="connection-summary" aria-labelledby="{{ connection.kind }}-title">
+<div class="connection-summary-icon">{{ icon('terminal' if connection.kind == 'ssh' else connection.kind, 26) }}</div>
+<div class="connection-summary-copy"><h2 id="{{ connection.kind }}-title">{{ names[connection.kind] }}</h2><p>{{ {'github':'Choose the repositories DevLoop can read.','codex':'Sign in with ChatGPT and verify a model response.','ssh':'Authorize a dedicated key and check your server.'}[connection.kind] }}</p>
+{% if connection.details.get('account') %}<p class="connection-meta">{{ connection.details.account }}</p>{% endif %}
+{% if connection.kind == 'github' and connection.status == 'connected' %}<p class="connection-meta">{{ connection.details.get('repository') or 'Choose a repository to finish this step.' }}</p>{% endif %}
+{% if connection.kind == 'codex' and connection.status == 'connected' %}<p class="connection-meta">{{ 'Response verified' if connection.details.get('response_verified') else 'Signed in · response check still needed' }}</p>{% endif %}
+{% if connection.kind == 'ssh' and connection.details.get('host') %}<p class="connection-meta">{{ connection.details.username }}@{{ connection.details.host }}</p>{% endif %}
+{% if connection.status == 'connected' and not connection.verification_current %}<p class="connection-meta">Verification is older than 15 minutes. Check again for current access.</p>{% endif %}
+</div><div class="connection-summary-actions">{{ state(connection) }}<a class="button secondary" href="/settings/connect/{{ connection.kind }}">{{ 'Manage' if connection.status == 'connected' else 'Set up' }} {{ names[connection.kind] }}</a></div>
+</section>{% endfor %}</div>
+<p class="inline-note">{{ icon('info', 17) }}<span>Connecting verifies access. Coding runs and draft pull requests are not enabled by setup.</span></p>
+<p class="inline-note">{{ icon('book', 17) }}<a href="/documentation/integrations/">Step-by-step setup and troubleshooting</a></p>
+{% endblock %}

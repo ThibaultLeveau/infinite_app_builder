@@ -1,0 +1,7 @@
+{% extends 'base.html' %}{% from 'forms.html' import hidden %}
+{% block title %}Finish GitHub setup{% endblock %}{% block main_class %}narrow{% endblock %}
+{% block actions %}<span class="badge connection-mode">Live connections</span>{% endblock %}
+{% block breadcrumb %}<a href="/settings">Integrations</a><span class="separator">/</span><span>GitHub</span>{% endblock %}
+{% block content %}<div class="page-heading"><div><p class="eyebrow">GITHUB AUTHORIZATION</p><h1>Finish connecting GitHub</h1><p class="muted">Your private App is ready to connect to this workspace. Next, choose which repositories it can read.</p></div></div>
+<form method="post" action="/settings/connect/github">{{ hidden(csrf, request_key) }}<input type="hidden" name="action" value="complete"><input type="hidden" name="version" value="{{ connection.version }}"><input type="hidden" name="code" value="{{ code }}"><input type="hidden" name="state" value="{{ state }}"><button class="button primary" type="submit">Finish connecting GitHub</button></form>
+<p class="field-hint">This sign-in return is temporary. If it expires, start setup again.</p>{% endblock %}
