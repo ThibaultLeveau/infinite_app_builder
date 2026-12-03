@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from devloop.integrations.codex import Codex
 from devloop.integrations.common import ConnectionFailure, command
-from devloop.integrations.github import PERMISSIONS, GitHub
+from devloop.integrations.github import CREATION_PERMISSION, PERMISSIONS, GitHub
 from devloop.integrations.secrets import PrivateStore, seal
 from devloop.integrations.ssh import SSH, host_key, public_address
 from devloop.settings import Settings
@@ -93,7 +93,7 @@ def test_github_manifest_callback_and_read_only_repository_access(tmp_path, owne
             return {"object": {"sha": "a" * 40}}
         return {
             "repositories": [
-                {"full_name": "synthetic/target", "private": True},
+                {"id": 321, "full_name": "synthetic/target", "private": True},
                 {"full_name": "ThibaultLeveau/infinite_app_builder", "private": True},
             ]
         }
@@ -101,7 +101,10 @@ def test_github_manifest_callback_and_read_only_repository_access(tmp_path, owne
     adapter = GitHub(store, "https://workspace.example.invalid", request)
     start = adapter.run(job("start", owner=owner), Progress())
     manifest = json.loads(start["challenge"]["manifest"])
-    assert not manifest["public"] and manifest["default_permissions"] == PERMISSIONS
+    assert not manifest["public"] and manifest["default_permissions"] == {
+        **PERMISSIONS,
+        **CREATION_PERMISSION,
+    }
     assert manifest["url"] == "https://workspace.example.invalid"
     assert manifest["hook_attributes"] == {
         "url": "https://workspace.example.invalid",
@@ -137,7 +140,9 @@ def test_github_manifest_callback_and_read_only_repository_access(tmp_path, owne
         adapter.run(complete, Progress())
     result = adapter.run(job("verify", repository="synthetic/target"), Progress())
     assert result["status"] == "connected"
-    assert result["details"]["repositories"] == [{"name": "synthetic/target", "private": True}]
+    assert result["details"]["repositories"] == [
+        {"id": 321, "name": "synthetic/target", "private": True}
+    ]
     assert "synthetic-token-never-returned" not in json.dumps(result)
     assert "PRIVATE KEY" not in json.dumps(result)
     with pytest.raises(ConnectionFailure, match="no longer accessible"):

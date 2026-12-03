@@ -57,6 +57,16 @@ store.save("browser-fixture.json", {"fingerprint": fingerprint})
 def execute(args, **kwargs):
     if args[0] == "ssh" and args[args.index("-l") + 1] == "unauthorized":
         return 255, b"Permission denied (publickey)."
+    if args[0] == "ssh" and "devloop-list" in args[-1]:
+        import shlex
+
+        path = shlex.split(args[-1])[-1]
+        if path not in ("/srv/synthetic", "/srv/synthetic/project with spaces"):
+            return 23, b""
+        children = ["/srv/synthetic/project with spaces"] if path == "/srv/synthetic" else []
+        return 0, (
+            "\0".join(["DEVLOOP_DIRECTORIES", "/srv/synthetic", path, *children, ""])
+        ).encode()
     return (0, b"server " + public + b"\n" if args[0] == "ssh-keyscan" else b"DEVLOOP_SSH_READY\n")
 
 

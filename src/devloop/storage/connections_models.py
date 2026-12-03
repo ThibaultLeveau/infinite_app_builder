@@ -40,6 +40,7 @@ class ConnectionJob(Identity, Base):
     generation: Mapped[int] = mapped_column()
     status: Mapped[str] = mapped_column(String(16), default="queued")
     inputs: Mapped[dict] = mapped_column(JSONB, default=dict)
+    result: Mapped[dict] = mapped_column(JSONB, default=dict)
     sealed_input: Mapped[str | None] = mapped_column(Text)
     owner: Mapped[str | None] = mapped_column(Uuid(as_uuid=False))
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -33,6 +33,7 @@ nav:
       - '003 · Agent workflows': decisions/003-agent-workflows.md
       - '004 · Real connections': decisions/004-real-connections.md
       - '005 · GitHub publishing': decisions/005-github-publishing.md
+      - '006 · Project sources': decisions/006-project-sources.md
   - Reference:
       - Milestone 1 brief: reference/milestone-1-brief.md
 validation:

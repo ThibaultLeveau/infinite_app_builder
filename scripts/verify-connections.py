@@ -49,6 +49,7 @@ assert manifest["default_permissions"] == {
     "issues": "write",
     "pull_requests": "write",
     "metadata": "read",
+    "repository_creation": "write",
 }
 assert manifest["hook_attributes"] == {"url": manifest["url"], "active": False}
 assert not manifest["public"]

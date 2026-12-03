@@ -32,7 +32,7 @@ const directory = process.env.DEVLOOP_SCREENSHOTS || '/tmp/devloop-9-screenshots
         assert.equal(manifest.redirect_url, `${base}/settings/connect/github/return`);
         assert.deepEqual(manifest.default_events, []);
         assert.equal(manifest.public, false);
-        assert.deepEqual(manifest.default_permissions, {contents:'write', issues:'write', pull_requests:'write', metadata:'read'});
+        assert.deepEqual(manifest.default_permissions, {contents:'write', issues:'write', pull_requests:'write', metadata:'read', repository_creation:'write'});
       }
       await route.fulfill({status:302, headers:{location:state
         ? `${base}/settings/connect/github/return?code=synthetic-browser-code&state=${state}`

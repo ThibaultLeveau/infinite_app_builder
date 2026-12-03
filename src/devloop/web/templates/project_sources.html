@@ -1,0 +1,46 @@
+{% if not sources_ready %}
+<div class="form-section"><h2>Connect your tools first</h2><p class="muted">GitHub and Remote SSH are required to create a project.</p>
+{% for kind, label in [('github', 'GitHub'), ('ssh', 'Remote SSH')] %}
+<p><a href="/settings/connect/{{ kind }}">{{ label }}</a> · {{ 'Connected' if source_connections[kind].status == 'connected' else 'Not connected' }}</p>
+{% endfor %}</div>
+{% else %}
+{% set gh = source_jobs.get('github') %}{% set ssh = source_jobs.get('ssh') %}
+{% set repos = gh.result.get('details', {}).get('repositories', []) if gh and gh.status == 'completed' else [] %}
+{% set listing = ssh.result.get('details', {}) if ssh and ssh.status == 'completed' else {} %}
+<input type="hidden" name="github_job_id" value="{{ values.get('github_job_id', '') }}">
+<input type="hidden" name="ssh_job_id" value="{{ values.get('ssh_job_id', '') }}">
+<div class="form-section source-picker" data-picker="ssh">
+  <h2>Remote folder</h2><p class="muted">{{ source_connections.ssh.config.username }}@{{ source_connections.ssh.config.host }}</p>
+  <p class="field-hint" data-current-path>{{ listing.get('path', source_connections.ssh.config.base_path) }}</p>
+  <div class="field"><label for="directory">Select a folder</label><select id="directory" name="directory" required>
+    <option value="">Choose a folder</option>{% for path in listing.get('selectable', []) %}<option value="{{ path }}" {% if values.get('directory') == path %}selected{% endif %}>{{ path }}</option>{% endfor %}
+  </select></div>
+  <div class="source-actions">
+    <button class="button subtle" name="intent" value="directories" data-source-action="directories" formnovalidate>Browse selected folder</button>
+    <button class="button subtle" name="intent" value="parent" data-source-action="parent" data-parent="{{ listing.get('parent') or '' }}" formnovalidate {% if not listing.get('parent') %}hidden{% endif %}>Parent folder</button>
+  </div>
+  <details><summary>Open a folder by path</summary><div class="field"><label for="browse_path">Path inside the SSH workspace</label><input id="browse_path" name="browse_path" maxlength="500" value="{{ values.get('browse_path', '') }}" placeholder="{{ source_connections.ssh.config.base_path }}"></div>
+    <button class="button subtle" name="intent" value="path" data-source-action="path" formnovalidate>Open folder</button></details>
+  <p class="field-hint" role="status" data-source-status="ssh">{{ ssh.result.get('message', 'Loading folders…') if ssh else 'Browse to load available folders.' }}</p>
+</div>
+<div class="form-section source-picker" data-picker="github">
+  <h2>GitHub repository</h2><p class="muted">Connected as {{ source_connections.github.details.get('account', '') }}</p>
+  <div class="field"><label for="repo_query">Search repositories</label><input id="repo_query" name="repo_query" type="search" value="{{ values.get('repo_query', '') }}" placeholder="Search by repository name" autocomplete="off"></div>
+  <div class="field"><label for="repository">Select a repository</label><select id="repository" name="repository" required>
+    <option value="">Choose a repository</option>{% for repo in repos %}<option value="{{ repo.name }}" {% if values.get('repository') == repo.name or (gh.action == 'create_repository' and repos|length == 1) %}selected{% endif %}>{{ repo.name }} · {{ 'Private' if repo.private else 'Public' }}</option>{% endfor %}
+  </select></div>
+  <button class="button subtle" name="intent" value="repositories" data-source-action="repositories" formnovalidate>Refresh repositories</button>
+  <p class="field-hint" role="status" data-source-status="github">{{ gh.result.get('message', 'Loading repositories…') if gh else 'Refresh to load accessible repositories.' }}</p>
+  <details data-new-repository><summary>Create a new repository</summary>
+    <p class="field-hint"><a href="/documentation/integrations/#repository-creation-permission">Enable repository creation</a> in your GitHub App if needed.</p>
+    <p class="field-hint">Creates an empty repository in {{ source_connections.github.details.get('account', 'your connected account') }}. It remains on GitHub if you cancel this project.</p>
+    <div class="form-grid">
+      {{ field('repository_name', 'Repository name', values, placeholder='my-project', max=100) }}
+      <div class="field"><label for="visibility">Visibility</label><select id="visibility" name="visibility"><option value="private">Private</option><option value="public" {% if values.get('visibility') == 'public' %}selected{% endif %}>Public</option></select></div>
+    </div>
+    <button class="button subtle" name="intent" value="create_repository" data-source-action="create_repository" formnovalidate>Create repository</button>
+  </details>
+</div>
+<p class="field-hint">The folder and repository are saved as project context. No files are cloned or executed.</p>
+<noscript><p>After requesting sources, use this button to show completed results.</p><button class="button subtle" name="intent" value="refresh" formnovalidate>Show source results</button></noscript>
+{% endif %}

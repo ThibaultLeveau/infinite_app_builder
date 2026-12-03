@@ -5,17 +5,35 @@ return to when you are ready for the next step.
 
 ## Create a project
 
-1. Open the workspace and choose **Create your first project** or **New project**.
-2. Enter a project name. Add a description and a GitHub `owner/repository` if useful.
-3. Choose **Create project**. Your project appears in the sidebar and workspace.
+1. In **Settings → Integrations**, connect and verify **GitHub** and **Remote SSH**.
+   Both are required for new projects; Codex is optional for this step.
+2. Choose **New project**, enter its name and an optional description.
+3. Select a remote folder. **Browse selected folder** opens its children; **Parent
+   folder** goes up within the configured SSH workspace. You can also open a path.
+4. Search the repositories available to your GitHub App and select one, or expand
+   **Create a new repository**, enter a name, choose **Private** (the default) or
+   **Public**, and choose **Create repository**. Creation uses the connected account.
+5. Choose **Create project**. Its verified repository and remote folder are saved.
 
-Repository selection is optional and saves metadata only. DevLoop itself cannot
-be selected as a target. Select your intended separate application explicitly;
-no repository is inferred or contacted.
+Repository creation makes an empty repository on GitHub immediately. It remains
+there if you cancel the project form. Existing Apps need the **Repository creation:
+read and write** permission; see [permission upgrade](integrations.md#repository-creation-permission).
+If creation is interrupted, refresh the repository list and check GitHub before
+choosing another name. DevLoop will not blindly repeat an attempted creation.
 
-Use the settings icon on a project to change its name, description or repository.
-A name must be unique across projects, ignoring case. Stale saves from another
-tab are rejected so they do not silently overwrite newer settings.
+Remote browsing is read-only and stays within the configured SSH root. Symlink
+folders are excluded; only readable, writable folders appear. Up to 200 children
+are shown per directory; use a precise path for larger directories. Search filters
+up to 1,000 accessible repositories after a live refresh. A selection expires after
+15 minutes or when its provider configuration changes; refresh and select again.
+Without JavaScript, the same form supports source requests and **Show source results**.
+
+The platform repository cannot be selected. Project creation stores context;
+it does not clone files, initialize the remote folder or execute target code.
+Use project settings to change the name or description. A verified repository
+is fixed for that project. Existing projects remain available with their old
+metadata; they are not silently assigned a host or repository. A name must be
+unique across projects, ignoring case. Stale saves are rejected.
 
 ## Organize with folders
 
@@ -96,8 +114,8 @@ make demo
 ```
 
 Open <http://localhost:8010>. The database listens on `127.0.0.1:55432`; web listens
-on `127.0.0.1:8010`. Change `DEVLOOP_DB_PORT` / `DEVLOOP_PORT` if needed. No provider
-credentials are required. Python 3.13, uv and Docker Compose are required. The
+on `127.0.0.1:8010`. Change `DEVLOOP_DB_PORT` / `DEVLOOP_PORT` if needed. Provider credentials are not required to start the stack. Connect GitHub and SSH
+before creating a new project. Python 3.13, uv and Docker Compose are required. The
 migration service exits successfully after upgrading; worker and publisher remain
 running in Compose. Keep the foreground host runner open for isolated execution.
 Ctrl-C stops it cleanly. `docker compose up --build -d --wait` starts the workspace

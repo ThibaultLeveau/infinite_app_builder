@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from devloop.integrations.common import ConnectionFailure, connected, github_request
 
 PERMISSIONS = {"contents": "write", "issues": "write", "pull_requests": "write", "metadata": "read"}
+CREATION_PERMISSION = {"repository_creation": "write"}
 
 
 def encoded(value):
@@ -73,10 +74,10 @@ class GitHub:
                 "public": False,
                 # GitHub requires the nested URL even with webhook delivery disabled.
                 "hook_attributes": {"url": self.base_url, "active": False},
-                "default_permissions": PERMISSIONS,
+                "default_permissions": {**PERMISSIONS, **CREATION_PERMISSION},
                 "default_events": [],
                 "description": (
-                    "Create issues, commits and draft pull requests from your DevLoop workspace."
+                    "Create repositories, issues, commits and draft pull requests from DevLoop."
                 ),
             }
             return {
@@ -107,7 +108,7 @@ class GitHub:
             if (
                 any(app.get("permissions", {}).get(k) != v for k, v in PERMISSIONS.items())
                 or any(
-                    v == "write" and k not in PERMISSIONS
+                    v == "write" and k not in {**PERMISSIONS, **CREATION_PERMISSION}
                     for k, v in app.get("permissions", {}).items()
                 )
                 or app.get("public") is True
@@ -140,6 +141,8 @@ class GitHub:
                 "Install your DevLoop App on selected repositories, then check access again."
             )
         progress.check()
+        if action == "create_repository":
+            return self.create_repository(job, progress, app, installation, jwt)
         token = self.request(
             f"/app/installations/{int(installation['id'])}/access_tokens",
             jwt,
@@ -151,7 +154,9 @@ class GitHub:
             batch = self.request(f"/installation/repositories?per_page=100&page={page}", token)
             for repo in batch["repositories"]:
                 if repo["full_name"].casefold() != "thibaultleveau/infinite_app_builder":
-                    repositories.append({"name": repo["full_name"], "private": repo["private"]})
+                    repositories.append(
+                        {"id": repo["id"], "name": repo["full_name"], "private": repo["private"]}
+                    )
             if len(batch["repositories"]) < 100:
                 break
         else:
@@ -191,6 +196,7 @@ class GitHub:
             **selected_details,
             "installation_id": installation["id"],
             "write_access": write_access,
+            "creation_access": permissions.get("repository_creation") == "write",
             "account": app["owner"]["login"],
             "repositories": repositories,
             "repository": selected,
@@ -200,6 +206,76 @@ class GitHub:
             "manage_url": "https://github.com/settings/installations",
         }
         return connected(details)
+
+    def create_repository(self, job, progress, app, installation, jwt):
+        inputs = job["inputs"]
+        owner = installation["account"]
+        if owner["login"].casefold() != inputs["account"].casefold():
+            raise ConnectionFailure("GitHub account changed. Refresh sources before creating.")
+        if installation.get("permissions", {}).get("repository_creation") != "write":
+            raise ConnectionFailure(
+                "Enable Repository creation: read and write in your GitHub App permissions, "
+                "approve the installation update, then retry."
+            )
+        if owner.get("type", "User") not in ("User", "Organization"):
+            raise ConnectionFailure(
+                "This GitHub account type does not support repository creation."
+            )
+        token = self.request(
+            f"/app/installations/{int(installation['id'])}/access_tokens",
+            jwt,
+            body={"permissions": {**CREATION_PERMISSION, "metadata": "read"}},
+        )["token"]
+        target = f"{owner['login']}/{inputs['name']}"
+        progress.check()
+        if self.request(f"/repos/{target}", token, missing_ok=True):
+            raise ConnectionFailure("That repository already exists. Search for it and select it.")
+        # Commit before the external write. A timeout/crash must never blindly replay creation.
+        progress.checkpoint_creation()
+        try:
+            repo = self.request(
+                f"/orgs/{owner['login']}/repos"
+                if owner.get("type") == "Organization"
+                else "/user/repos",
+                token,
+                body={
+                    "name": inputs["name"],
+                    "private": inputs["visibility"] == "private",
+                    "auto_init": False,
+                },
+            )
+            if (
+                repo["full_name"].casefold() != target.casefold()
+                or repo["private"] != (inputs["visibility"] == "private")
+                or repo["owner"]["id"] != owner["id"]
+            ):
+                raise ConnectionFailure("GitHub returned an unexpected repository identity.")
+            progress.check()
+            # A fresh read-only installation token verifies access to the new repository.
+            read_token = self.request(
+                f"/app/installations/{int(installation['id'])}/access_tokens",
+                jwt,
+                body={"permissions": {"metadata": "read"}, "repository_ids": [repo["id"]]},
+            )["token"]
+            verified = self.request(f"/repos/{target}", read_token)
+            if verified["id"] != repo["id"]:
+                raise ConnectionFailure("Repository identity changed.")
+        except ConnectionFailure:
+            raise ConnectionFailure(
+                "Creation may have completed. Refresh repositories and check GitHub before "
+                "choosing another name. If needed, grant the App access to the new repository."
+            ) from None
+        return {
+            "status": "connected",
+            "message": "Repository created.",
+            "details": {
+                "installation_id": installation["id"],
+                "account": owner["login"],
+                "repositories": [
+                    {"id": repo["id"], "name": repo["full_name"], "private": repo["private"]}
+                ],
+            },
+        }
 
     @staticmethod
     def install(app):

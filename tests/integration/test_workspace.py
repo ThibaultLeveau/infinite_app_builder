@@ -7,6 +7,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from source_fixture import seed
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
@@ -36,8 +37,11 @@ def test_workspace_transactions_retry_restart_and_html(tmp_path, monkeypatch):
         operator_api_token=API_TOKEN,
     )
     app = create_app(settings)
+    sources = seed(app.state.engine)
 
     def write(client, method, path, body, key=None):
+        if path == "/api/v1/projects":
+            body = {**body, **sources}
         return getattr(client, method)(
             path,
             json=body,
@@ -50,7 +54,7 @@ def test_workspace_transactions_retry_restart_and_html(tmp_path, monkeypatch):
             client,
             "post",
             "/api/v1/projects",
-            {"name": "Workspace test", "repository": "fixture/sample"},
+            {"name": "Workspace test", "repository": "synthetic/target"},
             key,
         )
         assert response.status_code == 201, response.text
@@ -60,7 +64,7 @@ def test_workspace_transactions_retry_restart_and_html(tmp_path, monkeypatch):
             client,
             "post",
             "/api/v1/projects",
-            {"name": "Workspace test", "repository": "fixture/sample"},
+            {"name": "Workspace test", "repository": "synthetic/target"},
             key,
         )
         assert replay.json() == project
@@ -121,7 +125,7 @@ def test_workspace_transactions_retry_restart_and_html(tmp_path, monkeypatch):
             client,
             "patch",
             base,
-            {"name": "Renamed project", "repository": "fixture/sample", "version": 1},
+            {"name": "Renamed project", "repository": "synthetic/target", "version": 1},
         )
         assert updated.status_code == 200
         assert (

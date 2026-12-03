@@ -16,7 +16,7 @@ class Workspace:
     def project(self, identity: UUID):
         return c.Project(**self.repository.project(str(identity)))
 
-    def create_project(self, data: c.ProjectInput, key: UUID):
+    def create_project(self, data: c.ProjectCreate, key: UUID):
         return c.Project(**self.repository.save_project(data.model_dump(mode="json"), str(key)))
 
     def update_project(self, identity: UUID, data: c.ProjectUpdate, key: UUID):

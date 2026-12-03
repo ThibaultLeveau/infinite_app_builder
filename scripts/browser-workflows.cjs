@@ -27,6 +27,10 @@ const screenshots = process.env.DEVLOOP_SCREENSHOTS || "/tmp/devloop-browser";
     await page
       .getByLabel("Project name", { exact: true })
       .fill(`Workflow browser fixture ${Date.now()}`);
+    await page.locator('#repository option[value="synthetic/target"]').waitFor({state:'attached'});
+    await page.locator('#directory option[value="/srv/synthetic"]').waitFor({state:'attached'});
+    await page.getByLabel('Select a repository',{exact:true}).selectOption('synthetic/target');
+    await page.getByLabel('Select a folder',{exact:true}).selectOption('/srv/synthetic');
     await page
       .getByRole("button", { name: "Create project", exact: true })
       .click();

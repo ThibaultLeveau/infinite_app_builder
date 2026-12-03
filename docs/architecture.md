@@ -125,3 +125,13 @@ service-generated key, public destinations, pinned host keys and fixed read-only
 probes. No selected repository code executes. GitHub registration codes use a
 public-key encrypted queue mailbox; private GitHub credentials remain in the publisher
 volume; Codex/SSH credentials stay in their separate connector volume. App-server subprocesses receive no database or operator environment.
+
+## Project sources
+
+[ADR 006](decisions/006-project-sources.md) records the requested source-selection
+extension within the existing boundaries. Projects require verified GitHub and
+SSH profiles and retain their explicitly selected repository and remote path.
+The connection queue carries per-operation discovery results and creation evidence;
+SSH browsing belongs to the connector, GitHub discovery/creation to the publisher.
+The GitHub App adds only the repository-creation permission. No authentication,
+service, credential-volume or target-execution boundary changes.

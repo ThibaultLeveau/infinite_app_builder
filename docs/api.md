@@ -26,7 +26,9 @@ JSON bodies reject extra fields.
 
 | Method | Route | Behavior |
 | --- | --- | --- |
-| GET / POST | `/projects` | List / create projects |
+| GET / POST | `/projects` | List / create projects using verified source selections |
+| POST | `/project-sources` | Queue repository discovery, folder browsing or explicit repository creation (202) |
+| GET | `/project-sources/{id}` | Poll the sanitized result of that source operation |
 | GET / PATCH | `/projects/{id}` | Read / update project |
 | GET / POST | `/projects/{id}/folders` | List / create folders |
 | GET / POST | `/projects/{id}/chats` | List / create saved chats |
@@ -67,6 +69,7 @@ import base64
 import getpass
 import json
 import os
+import time
 import urllib.request
 import uuid
 
@@ -92,10 +95,44 @@ def write(method, path, body, key):
         return json.load(response)
 
 
+def source(body):
+    job = write("POST", "/project-sources", body, str(uuid.uuid4()))
+    deadline = time.monotonic() + 130
+    while job["status"] in ("queued", "running"):
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Source service unavailable; inspect this job before retrying")
+        time.sleep(1)
+        request = urllib.request.Request(
+            base + "/api/v1/project-sources/" + job["id"], headers=headers
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            job = json.load(response)
+    if job["status"] != "completed":
+        raise RuntimeError(job["result"].get("message", "Source request failed"))
+    return job
+
+
+# Complete GitHub and SSH connection setup first. Inspect these results and
+# explicitly select a returned repository name and directory.
+github = source({"action": "repositories"})
+ssh = source({"action": "directories"})
+print(github["result"]["details"]["repositories"])
+print(ssh["result"]["details"]["selectable"])
+repository = input("Repository (owner/name): ")
+directory = input("Remote directory: ")
 # Persist these keys if the calling process itself may restart during a retry.
 project_key = str(uuid.uuid4())
 project = write(
-    "POST", "/projects", {"name": "Sample project", "repository": "example/sample"}, project_key
+    "POST",
+    "/projects",
+    {
+        "name": "Sample project",
+        "repository": repository,
+        "directory": directory,
+        "github_job_id": github["id"],
+        "ssh_job_id": ssh["id"],
+    },
+    project_key,
 )
 folder = write("POST", f"/projects/{project['id']}/folders", {"name": "Ideas"}, str(uuid.uuid4()))
 chat = write(
@@ -309,3 +346,52 @@ paths with 24 KB combined UTF-8 content. The existing 64 KiB request-body cap al
 applies. File contents preserve whitespace. Default branch, merge, workflow-file
 updates and automatic execution are not API options. Status now reports
 `operator_github_publishing_enabled=true`; `live_execution_enabled` stays false.
+
+## Project source contracts
+
+`POST /project-sources` accepts one of:
+
+```json
+{"action": "repositories"}
+```
+
+```json
+{"action": "directories", "path": "/srv/workspaces/example"}
+```
+
+```json
+{"action": "create_repository", "name": "new-project", "visibility": "private"}
+```
+
+Omit `path` to browse the configured SSH root. The creation owner is the connected
+GitHub account; visibility is `private` by default or `public`. Names accept ASCII
+letters, digits, dot, underscore and hyphen, up to 100 characters; `.`, `..` and
+`.git` suffixes are rejected. Only creation accepts name/visibility. Each operation
+requires both provider connections, operator/CSRF authorization and an idempotency
+key. Only one source request per provider may be queued/running (409 otherwise).
+
+Poll `/project-sources/{id}` for `queued`, `running`, `completed`, `failed` or
+`cancelled`. A 202 receipt is not evidence that creation succeeded. Completed
+GitHub results include `result.details.repositories` with `id`, `name`, `private`
+and the installation ID. SSH results include `root`, `path`, `parent`, `directories`,
+`selectable`, `truncated` and the non-secret target identity. Raw provider output
+and credentials are never included. GET exposes only source operations, not
+connection login jobs. Requests expire after two minutes; an interrupted external
+creation is never automatically repeated.
+
+`POST /projects` requires `name`, `repository`, `directory`, `github_job_id` and
+`ssh_job_id`; `description` remains optional. Both jobs must be completed, from
+the current connection generations, and finished within the last 15 minutes.
+Selections must exactly match their verified results. Missing/unconnected
+providers, invalid selections and expired evidence return 422; unavailable
+services return 503. Successful projects include `source.repository_id`,
+`source.installation_id` and `source.ssh` (host, port, username, fingerprint,
+configured base path and selected directory). Existing projects return an empty
+`source` object until a separate migration flow is introduced. PATCH preserves
+source metadata and cannot change a verified repository.
+
+A previous repository creation attempt for the same account/name prevents a new
+POST with another key (409). Reusing the original key returns its receipt. If a
+response was lost, refresh repositories and select the resulting repository, or
+check GitHub before choosing a different name. The API never deletes an external
+repository when project creation fails or the user cancels.

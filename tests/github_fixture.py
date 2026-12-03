@@ -4,7 +4,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from devloop.integrations.common import ConnectionFailure
-from devloop.integrations.github import PERMISSIONS
+from devloop.integrations.github import CREATION_PERMISSION, PERMISSIONS
 
 BASE = "a" * 40
 COMMIT = "b" * 40
@@ -17,7 +17,7 @@ class SyntheticGitHub:
             "id": 123,
             "slug": "synthetic-devloop",
             "owner": {"id": 456, "login": "synthetic"},
-            "permissions": PERMISSIONS,
+            "permissions": {**PERMISSIONS, **CREATION_PERMISSION},
             "public": False,
             "pem": key.private_bytes(
                 serialization.Encoding.PEM,
@@ -32,7 +32,12 @@ class SyntheticGitHub:
             "private": True,
             "size": 1,
         }
-        self.installation = {"id": 789, "account": self.app["owner"], "permissions": PERMISSIONS}
+        self.repositories = {self.repo["full_name"]: self.repo}
+        self.installation = {
+            "id": 789,
+            "account": self.app["owner"],
+            "permissions": {**PERMISSIONS, **CREATION_PERMISSION},
+        }
         self.calls, self.issues, self.pulls = [], [], []
         self.branch = None
         self.fail_after = None
@@ -51,6 +56,10 @@ class SyntheticGitHub:
         if path == "/app/installations/789/access_tokens":
             if body["permissions"].get("contents") == "read":
                 assert body == {"permissions": {"contents": "read", "metadata": "read"}}
+            elif body["permissions"] == {**CREATION_PERMISSION, "metadata": "read"}:
+                assert "repository_ids" not in body
+            elif body["permissions"] == {"metadata": "read"}:
+                assert len(body["repository_ids"]) == 1
             else:
                 assert body["repository_ids"] == [321]
                 assert body["permissions"] in (
@@ -59,7 +68,24 @@ class SyntheticGitHub:
                 )
             return {"token": "synthetic-token"}
         if path.startswith("/installation/repositories?"):
-            return {"repositories": [self.repo]}
+            return {"repositories": list(self.repositories.values())}
+        if path in ("/user/repos", "/orgs/synthetic/repos"):
+            result = {
+                "id": 322 + len(self.repositories),
+                "full_name": "synthetic/" + body["name"],
+                "private": body["private"],
+                "owner": self.app["owner"],
+                "default_branch": None,
+            }
+            self.repositories[result["full_name"]] = result
+            if self.fail_after == "create":
+                raise ConnectionFailure("Synthetic response lost")
+            return result
+        if path.startswith("/repos/") and path.count("/") == 3:
+            result = self.repositories.get(path.removeprefix("/repos/"))
+            if result is None:
+                assert missing_ok
+            return result
         assert path.startswith("/repos/synthetic/target")
         suffix = path.removeprefix("/repos/synthetic/target")
         if not suffix:

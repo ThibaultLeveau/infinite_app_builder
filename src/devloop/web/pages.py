@@ -52,6 +52,10 @@ def render(request, name, *, status_code=200, **context):
         "csrf": request.state.csrf_token,
         "request_key": str(uuid4()),
     }
+    if name == "project_form.html" and not context.get("project"):
+        from devloop.web.sources import source_context
+
+        base.update(source_context(request, context.get("values", {})))
     base.update(context)
     return templates.TemplateResponse(
         request=request, name=name, context=base, status_code=status_code
@@ -67,7 +71,9 @@ def project_context(service, project_id):
     }
 
 
-def submit(request, form, model, action, destination, template, **context):
+def submit(
+    request, form, model, action, destination, template, *, preserved_values=None, **context
+):
     key = form.pop("_key")
     try:
         data = TypeAdapter(model).validate_python(form)
@@ -86,7 +92,7 @@ def submit(request, form, model, action, destination, template, **context):
             request,
             template,
             status_code=status,
-            values=form,
+            values=preserved_values if preserved_values is not None else form,
             error=message,
             request_key=str(key),
             **context,
@@ -105,13 +111,55 @@ def new_project(request: Request):
 
 @router.post("/projects/new")
 def create_project(request: Request, form: Submission, service: Service):
+    from devloop.workflow.sources import SourceInput
+
+    intent = form.pop("intent", "create_project")
+    source_values = dict(form)
+    if intent != "create_project":
+        try:
+            if intent != "refresh":
+                inputs = {"action": intent}
+                if intent in ("directories", "path", "parent"):
+                    inputs["action"] = "directories"
+                    inputs["path"] = (
+                        form.get("browse_path", "")
+                        if intent == "path"
+                        else form.get("directory", "")
+                    )
+                    if intent == "parent":
+                        previous = request.app.state.sources.job(UUID(form.get("ssh_job_id", "")))
+                        inputs["path"] = previous.result.get("details", {}).get("parent")
+                        if previous.kind != "ssh" or not inputs["path"]:
+                            raise WorkspaceError("invalid_path", "No parent folder is available.")
+                elif intent == "create_repository":
+                    inputs.update(
+                        name=form.get("repository_name", ""),
+                        visibility=form.get("visibility", "private"),
+                    )
+                job = request.app.state.sources.request(SourceInput(**inputs), form["_key"])
+                source_values[f"{job.kind}_job_id"] = str(job.id)
+            return render(request, "project_form.html", values=source_values, section="project")
+        except (ValueError, WorkspaceError) as error:
+            return render(
+                request,
+                "project_form.html",
+                status_code=422,
+                values=source_values,
+                error=error.message
+                if isinstance(error, WorkspaceError)
+                else "Check the source fields and try again.",
+                section="project",
+            )
+    for key in ("repository_name", "visibility", "repo_query", "browse_path"):
+        form.pop(key, None)
     return submit(
         request,
         form,
-        c.ProjectInput,
+        c.ProjectCreate,
         service.create_project,
         lambda p: f"/projects/{p.id}",
         "project_form.html",
+        preserved_values=source_values,
         section="project",
     )
 

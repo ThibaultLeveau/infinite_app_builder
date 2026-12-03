@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from devloop.integrations.secrets import seal
 from devloop.storage.connections_models import Connection, ConnectionJob, ConnectionService
 from devloop.storage.runs import db_time
+from devloop.storage.sources import SourceOperations
 from devloop.storage.workspace import (
     WorkspaceError,
     WorkspaceRepository,
@@ -17,6 +18,7 @@ from devloop.storage.workspace import (
     record,
     require,
 )
+from devloop.workflow.sources import SOURCE_ACTIONS
 
 KINDS = ("github", "codex", "ssh")
 
@@ -48,7 +50,7 @@ def view(row, kind, timestamp):
     return result
 
 
-class ConnectionRepository(WorkspaceRepository):
+class ConnectionRepository(SourceOperations, WorkspaceRepository):
     def snapshot(self):
         with Session(self.engine) as session:
             timestamp = db_time(session)
@@ -207,7 +209,14 @@ class ConnectionRepository(WorkspaceRepository):
                 ):
                     job.status, job.sealed_input, job.finished_at = "failed", None, timestamp
                     row = require(session, Connection, job.kind, lock=True)
-                    if row.version == job.generation:
+                    if job.action in SOURCE_ACTIONS:
+                        job.result = {
+                            **job.result,
+                            "message": (
+                                "Source request interrupted. Refresh sources before trying again."
+                            ),
+                        }
+                    elif row.version == job.generation:
                         row.status, row.message = (
                             "error",
                             "Connection interrupted. Retry to verify access.",
@@ -288,6 +297,9 @@ class ConnectionRepository(WorkspaceRepository):
                 return False
             job.status = "failed" if result["status"] == "error" else "completed"
             job.sealed_input, job.finished_at = None, timestamp
+            if job.action in SOURCE_ACTIONS:
+                job.result = {**job.result, **result}
+                return True
             row.version += 1
             row.status, row.message = result["status"], result.get("message", "")
             if result["status"] != "error":

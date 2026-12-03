@@ -13,7 +13,8 @@ runner_release=$(mktemp -d /tmp/devloop-smoke-runner-XXXXXX)
 cleanup() {
   if [[ -n "$runner_pid" ]]; then kill "$runner_pid" 2>/dev/null || true; wait "$runner_pid" || true; fi
   "${compose[@]}" down --volumes --remove-orphans >/dev/null
-  docker image rm "local/devloop-runner:$project" >/dev/null 2>&1 || true
+  docker image rm "local/devloop-runner:$project" "$DEVLOOP_IMAGE" \
+    "$DEVLOOP_CONNECTOR_IMAGE" >/dev/null 2>&1 || true
   rm -rf -- "$runner_release"
 }
 trap cleanup EXIT
@@ -35,6 +36,7 @@ uv run --locked python scripts/verify-credential-boundaries.py \
   "$("${compose[@]}" ps -q publisher)" "$("${compose[@]}" ps -q connector)"
 "${compose[@]}" exec -T web python - < scripts/verify-processes.py
 port=$("${compose[@]}" port web 8000 | cut -d: -f2)
+"${compose[@]}" exec -T -e "DEVLOOP_DISPOSABLE_SMOKE=$project" web python - < tests/source_fixture.py
 uv run --locked python scripts/verify-http.py "http://127.0.0.1:$port" "$DEVLOOP_REVISION"
 uv run --locked python scripts/verify-connections.py "http://127.0.0.1:$port"
 uv run --locked python scripts/verify-workflow.py "http://127.0.0.1:$port"
@@ -51,6 +53,7 @@ uv run --locked python scripts/verify-credential-boundaries.py \
   "$("${compose[@]}" ps -q publisher)" "$("${compose[@]}" ps -q connector)"
 "${compose[@]}" exec -T web python - < scripts/verify-processes.py
 port=$("${compose[@]}" port web 8000 | cut -d: -f2)
+"${compose[@]}" exec -T -e "DEVLOOP_DISPOSABLE_SMOKE=$project" web python - < tests/source_fixture.py
 uv run --locked python scripts/verify-http.py "http://127.0.0.1:$port" "$DEVLOOP_REVISION"
 uv run --locked python scripts/verify-connections.py "http://127.0.0.1:$port"
 uv run --locked python scripts/verify-workflow.py "http://127.0.0.1:$port"

@@ -10,6 +10,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from source_fixture import seed
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
@@ -48,7 +49,7 @@ def context(monkeypatch, tmp_path):
     repository = RunRepository(engine)
     workspace = WorkspaceRepository(engine)
     project = workspace.save_project(
-        dict(name="Workflow fixture " + str(uuid4()), description="Synthetic", repository=""),
+        dict(name="Workflow fixture " + str(uuid4()), description="Synthetic", **seed(engine)),
         str(uuid4()),
     )
     flows = Workflows(repository)

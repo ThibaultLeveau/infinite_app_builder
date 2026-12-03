@@ -1,17 +1,24 @@
 {% extends 'base.html' %}{% from 'forms.html' import hidden, field, textarea %}
 {% block title %}{{ 'Project settings' if project else 'New project' }}{% endblock %}
+{% block actions %}{% endblock %}
 {% block main_class %}narrow{% endblock %}
 {% block breadcrumb %}<a href="/">Workspace</a><span class="separator">/</span><span>{{ 'Project settings' if project else 'New project' }}</span>{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">{{ 'MAKE IT YOURS' if project else 'A NEW BEGINNING' }}</p><h1>{{ 'Project settings' if project else 'Give your idea a home.' }}</h1><p class="muted">{{ 'The context behind your conversations.' if project else 'Start with a name. The rest can come later.' }}</p></div></div>
+<div class="page-heading"><div><p class="eyebrow">{{ 'MAKE IT YOURS' if project else 'A NEW BEGINNING' }}</p><h1>{{ 'Project settings' if project else 'Give your idea a home.' }}</h1><p class="muted">{{ 'The context behind your conversations.' if project else 'Choose a name, a remote folder, and a GitHub repository.' }}</p></div></div>
 {% if project %}<nav class="settings-tabs" aria-label="Project settings"><a class="active" href="/projects/{{ project.id }}/settings" aria-current="page">General</a><a href="/projects/{{ project.id }}/loop">Loop settings</a></nav>{% endif %}
-<form method="post">
+<form method="post" {% if not project %}data-project-sources data-ready="{{ sources_ready|string|lower }}"{% endif %}>
   {{ hidden(csrf, request_key) }}{% if project %}<input type="hidden" name="version" value="{{ values.get('version', project.version) }}">{% endif %}
   <div class="form-section"><div class="form-grid">
     {{ field('name', 'Project name', values, placeholder='My next idea', required=true, max=100, full=true) }}
     {{ textarea('description', 'Description', values, placeholder='What are you building? What matters most?', help='A short description to keep the project focused.', max=2000) }}
-    {{ field('repository', 'GitHub repository', values, placeholder='owner/repository', help='Optional. A separate target repository, in owner/repository format. This does not connect to GitHub.', max=200, full=true) }}
+    {% if project %}
+      {% if project.source %}<div class="field full"><label for="repository">GitHub repository</label><input id="repository" name="repository" value="{{ project.repository }}" readonly><p class="field-hint">The verified repository saved for this project.</p></div>
+      {% else %}{{ field('repository', 'GitHub repository', values, help='The repository saved for this project.', max=200, full=true) }}{% endif %}
+      {% if project.source %}<p class="field-hint full project-source">Remote folder: {{ project.source.ssh.username }}@{{ project.source.ssh.host }}:{{ project.source.ssh.directory }}</p>{% endif %}
+    {% endif %}
   </div></div>
-  <div class="form-actions"><a class="button subtle" href="{{ '/projects/' ~ project.id if project else '/' }}">Cancel</a><button class="button primary" type="submit">{{ 'Save project' if project else 'Create project' }}</button></div>
+  {% if not project %}{% include 'project_sources.html' %}{% endif %}
+  <div class="form-actions"><a class="button subtle" href="{{ '/projects/' ~ project.id if project else '/' }}">Cancel</a><button class="button primary" type="submit" {% if not project %}name="intent" value="create_project" data-create-project {% if not sources_ready %}disabled{% endif %}{% endif %}>{{ 'Save project' if project else 'Create project' }}</button></div>
 </form>
+{% if not project %}<script src="/static/project-sources.js" defer></script>{% endif %}
 {% endblock %}

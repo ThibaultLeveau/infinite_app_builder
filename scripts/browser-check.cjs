@@ -42,9 +42,10 @@ const screenshots = process.env.DEVLOOP_SCREENSHOTS || "/tmp/devloop-browser";
       .fill(
         "A small, thoughtful space to explore the next version of our product.",
       );
-    await page
-      .getByLabel("GitHub repository")
-      .fill("example/workspace-fixture");
+    await page.locator('#repository option[value="synthetic/target"]').waitFor({state:'attached'});
+    await page.locator('#directory option[value="/srv/synthetic"]').waitFor({state:'attached'});
+    await page.getByLabel('Select a repository',{exact:true}).selectOption('synthetic/target');
+    await page.getByLabel('Select a folder',{exact:true}).selectOption('/srv/synthetic');
     await page
       .getByRole("button", { name: "Create project", exact: true })
       .click();

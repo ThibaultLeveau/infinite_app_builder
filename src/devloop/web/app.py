@@ -20,11 +20,12 @@ from devloop.storage.database import database_ready, make_engine
 from devloop.storage.publishing import PublicationRepository
 from devloop.storage.runs import RunRepository
 from devloop.storage.workspace import WorkspaceError, WorkspaceRepository
-from devloop.web import api, connections, pages, publishing, workflows
+from devloop.web import api, connections, pages, publishing, sources, workflows
 from devloop.web.security import MAX_BODY_BYTES, OperatorAccess
 from devloop.workflow.connections import Connections
 from devloop.workflow.publishing import Publishing
 from devloop.workflow.runs import Workflows
+from devloop.workflow.sources import Sources
 from devloop.workflow.workspace import Workspace
 
 WEB_ROOT = Path(__file__).parent
@@ -81,6 +82,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.workspace = Workspace(WorkspaceRepository(engine))
     app.state.workflows = Workflows(RunRepository(engine))
     app.state.connections = Connections(ConnectionRepository(engine))
+    app.state.sources = Sources(ConnectionRepository(engine))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.host_names)
     access = OperatorAccess(settings)
     app.middleware("http")(access.dispatch)
@@ -146,6 +148,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(workflows.router)
     app.include_router(connections.router)
     app.include_router(publishing.router)
+    app.include_router(sources.router)
 
     @app.get("/health/live", response_model=Health, tags=["Health"])
     def live():

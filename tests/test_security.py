@@ -29,6 +29,16 @@ def hosted_app(tmp_path):
         projects=lambda: [],
         create_project=lambda *_: pytest.fail("Invalid input must not reach persistence"),
     )
+    from devloop.workflow.connections_contracts import ConnectionsView, ConnectionView
+
+    app.state.connections = SimpleNamespace(
+        snapshot=lambda: ConnectionsView(
+            service_available=False,
+            connections=[
+                ConnectionView(kind=k, status="disconnected") for k in ("github", "codex", "ssh")
+            ],
+        )
+    )
     return app
 
 
@@ -52,6 +62,15 @@ def test_proxy_assertion_is_required_and_api_key_is_separate(tmp_path):
             assert client.get("/api/v1/projects", headers=headers).status_code == 401
         assert client.get("/api/v1/projects", headers=proxy_headers()).status_code == 200
         assert client.get("/api/v1/projects", headers={"X-DevLoop-Api-Key": API}).status_code == 200
+        assert client.get(f"/api/v1/project-sources/{uuid4()}").status_code == 401
+        assert (
+            client.post(
+                "/api/v1/project-sources",
+                json={"action": "create_repository", "name": "blocked"},
+                headers={"Idempotency-Key": str(uuid4())},
+            ).status_code
+            == 401
+        )
         # Health remains available only internally; the public Caddy gate still protects it.
         assert client.get("/health/live").status_code == 200
 
@@ -66,6 +85,14 @@ def test_csrf_origin_signature_cookie_and_api_exemption(tmp_path):
         assert "Secure" in cookie and "HttpOnly" in cookie and "SameSite=strict" in cookie
         fields = {"_csrf": token, "_key": str(uuid4()), "name": ""}
         assert client.post("/projects/new", data=fields).status_code == 403
+        assert (
+            client.post(
+                "/api/v1/project-sources",
+                json={"action": "create_repository", "name": "blocked"},
+                headers={"Idempotency-Key": str(uuid4())},
+            ).status_code
+            == 403
+        )
         assert (
             client.post(
                 "/projects/new", data=fields, headers={"Origin": "https://evil.example"}

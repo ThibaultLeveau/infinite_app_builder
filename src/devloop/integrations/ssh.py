@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from devloop.integrations.common import ConnectionFailure, command, connected
+from devloop.integrations.directories import listing_result, remote_listing
 from devloop.workflow.ssh_setup import ssh_setup_command
 
 
@@ -114,6 +115,8 @@ class SSH:
         remote = (
             "sh -c " + shlex.quote(probe) + " devloop-check " + shlex.quote(config["base_path"])
         )
+        if action == "directories":
+            remote = remote_listing(config, job["inputs"]["path"])
         with tempfile.NamedTemporaryFile(mode="w", dir=self.store.root) as file:
             file.write(known)
             file.flush()
@@ -165,6 +168,8 @@ class SSH:
                 "The server rejected DevLoop's SSH key. Run the authorization command "
                 "again as the SSH user shown below, then retry."
             )
+        if action == "directories":
+            return listing_result(config, code, output)
         failures = {
             (20, b"DEVLOOP_SSH_DIRECTORY_MISSING"): (
                 "SSH sign-in succeeded, but the workspace directory was not found or is "
