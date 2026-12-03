@@ -28,7 +28,13 @@ for line in sys.stdin:
     if method == "initialized":
         continue
     result = {}
-    if method == "account/login/start":
+    if method == "initialize":
+        suppressed = request["params"]["capabilities"]["optOutNotificationMethods"]
+        assert "item/agentMessage/delta" in suppressed
+        assert not {"item/completed", "turn/completed", "thread/tokenUsage/updated"} & set(
+            suppressed
+        )
+    elif method == "account/login/start":
         result = {
             "type": "chatgptDeviceCode",
             "loginId": "synthetic-login",
@@ -84,6 +90,21 @@ for line in sys.stdin:
             if (home / "live-output.json").exists()
             else None
         )
+        if live:
+            # Deliberately send fragments despite opt-out, modelling queued/legacy
+            # notifications. The complete structured response below is authoritative.
+            for index in range(live.get("deltas", 0)):
+                emit(
+                    {
+                        "method": "item/agentMessage/delta"
+                        if index % 2
+                        else "item/reasoning/summaryTextDelta",
+                        "params": {"delta": "x" * live.get("fragment_size", 400)},
+                    }
+                )
+        if live and live.get("request"):
+            emit({"id": 800, "method": "item/agentMessage/delta", "params": {}})
+            continue
         if live and live.get("tool"):
             emit({"method": "item/started", "params": {"item": {"type": "commandExecution"}}})
             continue
