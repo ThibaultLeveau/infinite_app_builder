@@ -71,3 +71,14 @@ Private repository source and objective context are sent to the connected Codex
 account; usage must be visible and bounded. PostgreSQL backups must include cycle
 evidence. Readiness and live end-to-end verification remain required before
 claiming completion; this decision alone is not evidence that the engine works.
+
+
+## Verification record — 2026-12-03
+
+The approved engine completed Beauf Land's first real issue-to-HTTPS release
+(target issue #1, PR #2, merge `9c8ba67a2bb39fecd8c67dcd2e0dab955dfea63f`), then
+started the next bounded cycle automatically. The game is available at the approved
+origin. Node checks, generic browser journeys and additional isolated full-game
+journeys passed. Issue #16 retains exact revisions, limits, subsequent cycle
+outcomes and deployment evidence. This supplements the original acceptance record;
+it does not change the decision or imply unrestricted target execution.
