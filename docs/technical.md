@@ -21,7 +21,7 @@ Local JavaScript/SVG adds the live graph without a frontend framework.
 | `worker.py` | Separate deadline maintenance and expired publisher recovery |
 | `runner.py`, `execution/docker.py` | Trusted host broker supervising bounded disposable containers |
 | `execution/fixture_job.py`, `execution/fixture/` | Deterministic fixture agents, actual Git and subprocess checks; executed only inside isolated jobs |
-| `publisher.py` | Separate trusted, idempotent simulated publication |
+| `publisher.py` | Trusted GitHub setup/publication and separate simulated fixture publication |
 | `agents/` | Bounded role contracts and prompts; no connected model provider |
 | `integrations/`, `connector.py` | Real connection adapters, protected credential files and bounded background operations |
 | `docs_theme/` | Matching MkDocs layout, CSS and local search |
@@ -70,7 +70,9 @@ resolved from this Compose project's database container. Only web receives opera
 no operator credentials. Integration profile fields are database records, not
 process environment settings. Legacy references are not resolved. Real setup uses its own dedicated credentials.
 `DEVLOOP_CONNECTION_STATE_DIR` defaults to `/var/lib/devloop-connections` and is
-used only by the connector. Never mount this volume in web/worker/publisher/jobs.
+used only by the Codex/SSH connector. Never mount this volume in web/worker/publisher/jobs.
+`DEVLOOP_GITHUB_STATE_DIR` defaults to `/var/lib/devloop-github`, mounted only
+in the publisher. Neither service receives the other credential volume.
 
 ## Develop without rebuilding
 
@@ -107,8 +109,9 @@ The broker must have Docker access. Never execute `fixture_job.py` on the host.
 
 ## Data lifecycle
 
-Migration `0004_connections` follows unchanged `0003_workflows`, `0002_workspace`
-and `0001_foundation`. It copies non-secret legacy metadata into disconnected
+Migration `0005_publishing` follows unchanged `0004_connections`,
+`0003_workflows`, `0002_workspace`
+and `0001_foundation`. Migration 0004 copies non-secret legacy metadata into disconnected
 connection records; it never activates saved profiles.
 The earlier workflow migration added project concurrency; existing preferences
 and messages remain unchanged.
@@ -189,7 +192,10 @@ Smoke checks build the real image in an isolated Compose project, exercise pages
 docs, health, assets, saves and a real fixture revision run through a separately
 installed broker package; restart web/worker/
 publisher/runner and recheck persisted evidence and idempotent replay.
-Its cleanup removes only the smoke stack and volume.
+Its cleanup removes only the smoke stack and volumes. It also verifies that
+GitHub and Codex/SSH credential mounts belong exclusively to their respective
+services. The large pinned Codex tool layers are separate from application layers
+so code releases do not duplicate that toolchain in the local build cache.
 
 Integration/deployment runner checks use Linux Docker Engine host-to-bridge
 access, matching the VPS and CI. Docker Desktop's VM networking does not expose
@@ -217,12 +223,14 @@ permissions and no deployment secrets. CI does not deploy; use the approved
 `connections` holds the three provider states, non-secret configuration/evidence,
 verification time, optimistic version and expiring setup challenge. `connection_jobs`
 holds request UUID, action, generation, sanitized input, encrypted callback mailbox,
-lease owner/deadline, expiry and terminal state. `connection_service` holds one
-heartbeat, release revision and mailbox public key. Foreign keys and status/kind
+lease owner/deadline, expiry and terminal state. `connection_service` holds independent
+heartbeats, release revisions and mailbox public keys for connector (ID 1) and
+GitHub publisher (ID 2). Foreign keys and status/kind
 constraints enforce the allowed state space; all mutations reuse atomic receipts.
 An advisory transaction lock serializes short connection transitions. Provider
 I/O runs outside those transactions. One credential-volume file lock permits one
-service; three threads allow one bounded operation per provider. Expired leases
+service; two connector threads allow one operation per Codex/SSH provider; one publisher
+thread serializes GitHub setup and publishing. Expired leases
 become retryable errors, never automatic sign-in or successful evidence.
 
 Login challenges expire after at most 15 minutes; general status responses omit
@@ -232,8 +240,9 @@ expiry while the service is offline. Sanitized connection/job history and receip
 are retained indefinitely. The service clears consumed challenges; backups may
 still contain older challenges/ciphertext and must be protected.
 
-Provider auth files, SSH key and callback-mailbox private key live in a dedicated
-mode-700 volume with mode-600 files. They are protected by service ownership, not
+Codex/SSH auth files and their mailbox key live in a dedicated mode-700 connector
+volume with mode-600 files. GitHub App credentials and their separate mailbox key
+live in the publisher volume with the same permissions. They are protected by service ownership, not
 database encryption. Disconnect deletes the relevant local credential; external
 revocation is described in the setup guide. Database backups alone cannot restore
 connections. Back up the volume while the connector is stopped, protect local
@@ -250,3 +259,29 @@ in runtime images or selectable in production. It verifies all four setup pages 
 320/768/1440px, callbacks, retries, cancellation and keyboard behavior. `make
 integration` additionally verifies actual OpenSSH transport against a disposable
 server; `make smoke` exercises the pinned Codex binary without personal credentials.
+
+## GitHub publication lifecycle
+
+`github_publications` stores UUID, kind, repository name/immutable ID, installation
+ID, verified connection version, title/body/files, status/version, owner/lease,
+recovery checkpoints and result. Status and positive identity constraints apply.
+Draft preparation writes only PostgreSQL. Confirmation requires current verified
+write access and the same repository/installation; all requests use atomic
+idempotency receipts. Claims/checkpoints share the short connection lock so a
+connection change fences subsequent work. An already in-flight GitHub call cannot
+be undone; reconciliation records its result without blindly repeating it.
+
+Data and receipts are retained indefinitely, including submitted file contents.
+The recent list returns 100 records; each UUID remains individually addressable.
+A lost lease moves running work to attention. Explicit reconciliation reads
+operation markers, stored commits and the unique branch. Uncertain issue/PR POSTs
+are never automatically retried; Git objects are content-addressed and references
+are create-only. No force updates or merges are implemented. Repository trees
+must fit the bounded API response and not be truncated; regular file modes are
+preserved. Workflow paths, symlinks, submodules and directories cannot be replaced.
+
+Migration 0005 invalidates previous GitHub connection state without touching
+Codex/SSH setup. Reconnect under the publisher instead of copying credentials.
+Back up PostgreSQL and both credential volumes with their services stopped;
+restore only a matching release and the corresponding stores. Downgrading 0005
+removes publication history and is never an automatic rollback.

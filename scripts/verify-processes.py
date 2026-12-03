@@ -26,11 +26,11 @@ try:
                     )
                 )
             )
-            connector = session.get(ConnectionService, 1)
-            connector_ready = (
-                connector
-                and connector.revision == settings.revision
-                and connector.seen_at > db_time(session) - timedelta(seconds=10)
+            connector_ready = all(
+                (service := session.get(ConnectionService, identity))
+                and service.revision == settings.revision
+                and service.seen_at > db_time(session) - timedelta(seconds=10)
+                for identity in (1, 2)
             )
         if {"worker", "runner", "publisher"} <= alive and connector_ready:
             print(

@@ -1089,3 +1089,13 @@ p {
 .folder-chip {
   max-width: 100%;
 }
+
+.publication-list { list-style: none; padding: 0; }
+.publication-list li { padding: 1rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.publication-list li span { display: block; font-size: .875rem; }
+.publication-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+
+.publication-page h1,
+.publication-page h2,
+.publication-page p { overflow-wrap: anywhere; }
+.publication-page pre { max-width: 100%; overflow: auto; }

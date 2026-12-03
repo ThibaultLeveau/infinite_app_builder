@@ -8,8 +8,9 @@ These are real provider connections. No token, private key or credential-referen
 name is needed in the normal setup flow. Signing in requires your own account;
 DevLoop does not inherit the credentials used by a developer’s terminal or editor.
 
-**This delivery verifies connections.** It does not enable AI replies in saved
-chats, autonomous coding runs, live pull requests, or target deployments. Existing
+**GitHub publishing creates real issues and draft PRs from reviewed text changes.**
+AI replies in saved chats, autonomous coding runs and target deployments remain
+separate. Existing
 fixture workflows remain separate and explicitly labeled.
 
 ## GitHub
@@ -17,7 +18,8 @@ fixture workflows remain separate and explicitly labeled.
 1. Select **Set up GitHub → Connect GitHub**. For an organization, expand the
    organization option and enter its name; you need permission to register an App.
 2. Select **Continue on GitHub**. GitHub shows a prefilled private App registration.
-   Confirm it. The App requests read-only repository contents and metadata.
+   Confirm it. The App requests write access to issues, repository contents and
+   pull requests, plus metadata read. You choose the repositories it can access.
 3. On returning to DevLoop, select **Finish connecting GitHub**.
 4. Open **Choose repositories on GitHub**. Install your App on selected repositories.
    Return to DevLoop and select **I installed it · check access**.
@@ -32,6 +34,12 @@ If the list is empty, add a separate target repository to the App installation.
 For permission or rate-limit errors, check the installation in GitHub Settings
 and retry. The initial integration supports fewer than 1,000 selected repositories.
 App registration expires after 15 minutes in DevLoop; start again if necessary.
+If GitHub rejects the registration form, return to DevLoop, expand **Disconnect
+or restart setup**, and select **Restart GitHub setup** before continuing on
+GitHub. This generates a fresh manifest and invalidates the previous return link.
+An expired setup instead shows **Connect GitHub** again.
+The manifest includes both required URLs (App homepage and webhook configuration);
+webhook delivery is disabled and no events are subscribed.
 An ambiguous registration exchange may require deleting the unused App in GitHub
 before retrying. DevLoop never silently creates another App.
 
@@ -119,3 +127,45 @@ Older profiles are retained at `/settings/profiles` and through the original
 profile API for compatibility. Their credential-reference fields are not used
 by the new setup. Existing non-secret configuration is carried into the wizard
 without connecting or enabling anything automatically.
+
+## Publish to GitHub
+
+After verifying a separate repository, select **Open GitHub publishing**.
+
+- **New issue:** enter a title and description, choose **Review request**, then
+  **Create issue on GitHub**.
+- **New draft pull request:** enter a title, description, file path and complete
+  replacement text, review the saved contents, then **Create commit and draft PR**.
+  The form handles one file; the API accepts up to 10 files. Each file allows
+  12,000 characters, with 24 KB total UTF-8 content and a 64 KiB HTTP request limit.
+
+The review is persisted before any external write. A completed request links to
+its real GitHub issue or PR. PRs use a fresh `devloop/<request UUID>` branch and
+the verified base commit. Existing files are replaced in full and their regular
+file mode is preserved. No default-branch update or merge occurs. No AI code
+generation or code checks run here; existing GitHub Actions may run on normal
+push/PR events. Workflow files, directories, symlinks and submodules are excluded.
+Repositories must already have an initial commit for PRs; issues also work in
+empty repositories. Large/truncated repository trees exceed this bounded editor.
+
+The App has write permissions, but account/repository discovery uses a read-only
+token. Each publishing token is restricted to that one selected repository and
+the permissions its action needs. Write credentials are exclusive to the trusted
+publisher, separate from Codex, SSH and target jobs. Existing read-only setup must
+be reconnected once after this upgrade; no credentials are copied automatically.
+
+### Publishing recovery
+
+If access is stale, verify the repository again. A draft whose connection changed
+must be prepared again; an interrupted request can be reconciled after verifying
+the same repository and installation. If the base branch changed after review,
+prepare a fresh request against the newly verified commit.
+
+**Needs attention** means GitHub success has not been confirmed. Select
+**Reconcile with GitHub** to inspect saved progress and look for the existing
+operation marker. A branch/commit may already exist even if no PR was confirmed.
+Do not create a replacement request until you have checked GitHub: an issue or PR
+whose POST response was lost is never blindly sent again. If GitHub still cannot
+confirm it (or the marker/object was manually removed), the request stays in
+attention for manual inspection. Successful recovery can finish remaining safe
+steps. Disconnection stops further calls but cannot undo a write already in flight.

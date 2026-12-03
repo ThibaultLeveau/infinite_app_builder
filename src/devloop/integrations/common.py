@@ -23,7 +23,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def github_request(path, token=None, body=None):
+def github_request(path, token=None, body=None, *, missing_ok=False):
     if not path.startswith("/") or path.startswith("//"):
         raise ValueError("Fixed GitHub API paths required")
     headers = {
@@ -54,9 +54,7 @@ def github_request(path, token=None, body=None):
                     break
                 data.extend(chunk)
             if len(data) > 2_000_000:
-                raise ConnectionFailure(
-                    "GitHub returned too much data. Limit the App to selected repositories."
-                )
+                raise ConnectionFailure("GitHub returned too much data for this bounded operation.")
             return json.loads(data)
     except urllib.error.HTTPError as error:
         if error.code == 401:
@@ -67,6 +65,8 @@ def github_request(path, token=None, body=None):
             raise ConnectionFailure(
                 "GitHub denied access or reached its rate limit. Check App permissions, then retry."
             ) from None
+        if error.code in (404, 409) and missing_ok and body is None:
+            return None
         if error.code == 404:
             raise ConnectionFailure(
                 "GitHub could not find this App or repository. Check its installation access."

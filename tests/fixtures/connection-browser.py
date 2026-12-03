@@ -8,7 +8,7 @@ from pathlib import Path
 
 import uvicorn
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+from cryptography.hazmat.primitives.asymmetric import ed25519
 from sqlalchemy.engine import make_url
 
 from devloop import connector
@@ -29,27 +29,18 @@ if sys.argv[1] == "web":
     raise SystemExit(0)
 
 store = PrivateStore(settings.connection_state_dir)
-key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-app = {
-    "id": 123,
-    "slug": "synthetic-devloop",
-    "owner": {"id": 456, "login": "synthetic"},
-    "permissions": {"contents": "read", "metadata": "read"},
-    "public": False,
-    "pem": key.private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-    ).decode(),
-}
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from github_fixture import SyntheticGitHub  # noqa: E402
 
+from devloop import publisher  # noqa: E402
+from devloop.integrations.publishing import GitHubPublishing  # noqa: E402
 
-def github_request(path, token=None, body=None):
-    if path.startswith("/app-manifests/") or path == "/app":
-        return app
-    if path.startswith("/app/installations?"):
-        return [{"id": 789, "account": app["owner"]}]
-    if path.endswith("/access_tokens"):
-        return {"token": "synthetic-token"}
-    return {"repositories": [{"full_name": "synthetic/target", "private": True}]}
+api = SyntheticGitHub()
+if sys.argv[1] == "publisher":
+    publisher.GitHub = lambda store, base: GitHub(store, base, api.request)
+    publisher.GitHubPublishing = lambda store: GitHubPublishing(store, api.request)
+    publisher.main()
+    raise SystemExit(0)
 
 
 public = (
@@ -73,7 +64,6 @@ executable.chmod(0o700)
 home = store.path("codex-home")
 home.mkdir(mode=0o700, exist_ok=True)
 (home / "slow-login").touch()
-connector.GitHub = lambda store, base: GitHub(store, base, github_request)
 
 
 class BrowserCodex(Codex):

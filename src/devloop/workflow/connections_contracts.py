@@ -29,6 +29,7 @@ class ConnectionView(BaseModel):
     message: str = ""
     verified_at: datetime | None = None
     verification_current: bool = False
+    service_available: bool = False
 
 
 class ConnectionsView(BaseModel):

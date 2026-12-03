@@ -1,0 +1,19 @@
+{% extends 'base.html' %}{% from 'forms.html' import hidden, field, textarea %}
+{% block title %}{{ 'New issue' if kind == 'issue' else 'New draft pull request' }}{% endblock %}{% block main_class %}narrow publication-page{% endblock %}
+{% block actions %}<span class="badge connection-mode">Live GitHub</span>{% endblock %}
+{% block breadcrumb %}<a href="/github">GitHub publishing</a><span class="separator">/</span><span>Prepare</span>{% endblock %}
+{% block content %}
+<h1>{{ 'New issue' if kind == 'issue' else 'New draft pull request' }}</h1>
+{% if connection.status == 'connected' and connection.details.get('repository') and connection.details.get('write_access') %}
+<p>Repository: <strong>{{ values.get('repository', connection.details.repository) }}</strong></p>
+<form method="post" action="/github/new">{{ hidden(csrf, request_key) }}<input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="repository" value="{{ values.get('repository', connection.details.repository) }}"><input type="hidden" name="connection_version" value="{{ values.get('connection_version', connection.version) }}">
+{{ field('title', 'Title', values, required=true, max=200) }}
+{{ textarea('body', 'Description', values, help='Describe the request in your own words. This text will be sent to GitHub.', max=4000) }}
+{% if kind == 'pull_request' %}
+{{ field('path', 'File path', values, placeholder='docs/getting-started.md', help='Add or replace one text file. Use the API for up to 10 files. Workflow files are excluded.', required=true, max=240) }}
+{{ textarea('content', 'Complete file contents', values, help='These contents replace the entire file. Up to 12,000 characters; whitespace is preserved.', max=12000) }}
+<p class="field-hint">The commit will use a new branch and a draft PR. Your default branch stays unchanged. No AI generation or code checks run in this step.</p>
+{% endif %}
+<button class="button primary" type="submit">Review request</button></form>
+{% else %}<p><a href="/settings/connect/github">Connect and verify a repository</a> to prepare a request.</p>{% endif %}
+{% endblock %}

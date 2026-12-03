@@ -7,7 +7,8 @@ repositories.
 **Available:** persistent projects and project folders, saved chats, GitHub/Codex/
 remote SSH configuration profiles, and per-project loop settings.
 **Settings → Integrations** now guides real GitHub App access, ChatGPT/Codex
-sign-in and response verification, and pinned-key SSH checks. See
+sign-in and response verification, and pinned-key SSH checks. **GitHub publishing**
+creates reviewed issues, text-file commits on new branches, and real draft PRs. See
 [Connect your tools](docs/integrations.md). The interface
 and searchable documentation share a restrained, Codex-inspired design.
 

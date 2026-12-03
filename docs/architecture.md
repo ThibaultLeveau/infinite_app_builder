@@ -8,7 +8,9 @@ The platform and existing personal projects are never implicit targets.
 [ADR 002](decisions/002-workspace.md) records workspace writes and access;
 [ADR 003](decisions/003-agent-workflows.md) records the approved fixture runner
 and publisher boundary. [ADR 004](decisions/004-real-connections.md) approves
-real connection onboarding and its dedicated credential service. Earlier
+real connection onboarding and its dedicated credential service.
+[ADR 005](decisions/005-github-publishing.md) adds reviewed GitHub writes and
+a separate publisher credential volume. Earlier
 decisions remain historical.
 
 ## Runtime
@@ -22,8 +24,9 @@ Browser / script -> existing Caddy HTTPS + Basic-auth gate
 
 worker    -> deadline maintenance, publisher lease recovery -> PostgreSQL
 runner    -> leased claims -> isolated disposable job containers -> validated results
-publisher -> leased claims -> reconciled simulated draft record -> PostgreSQL
-connector -> leased setup operations -> GitHub / Codex / SSH -> sanitized evidence
+publisher -> reviewed intents -> real GitHub writes + separate fixture simulation
+          -> exclusive GitHub credential volume -> PostgreSQL checkpoints
+connector -> leased setup operations -> Codex / SSH -> sanitized evidence
           -> dedicated protected provider-credential volume
 migrate   -> one Alembic chain -> PostgreSQL
 ```
@@ -63,7 +66,8 @@ Models do not authorize actions or choose release policy.
 
 Local application/database ports bind to loopback. Hosted web joins the existing
 proxy network and has no published host port. Database, worker and publisher use
-the private internal network, with no published database port. Deployment resolves
+the private internal network, with no published database port. The publisher
+also joins the outbound network for GitHub API calls. Deployment resolves
 the database's private bridge address for the trusted host broker. The broker runs
 as a lingering systemd user service under the deploy account, using a protected
 environment file and a per-revision installed package/migration directory. The
@@ -73,8 +77,8 @@ Docker access are trusted infrastructure, not an isolation boundary for target c
 The shared Caddy handler preserves Basic authentication and legacy subpaths,
 strips the Basic password and overwrites operator identity/assertion headers.
 Only web receives operator/CSRF secrets. The runner environment contains database
-access and fixed execution settings, not operator/provider credentials. Future
-publication credentials must remain exclusive to the trusted publisher.
+access and fixed execution settings, not operator/provider credentials. GitHub
+publication credentials remain exclusive to the trusted publisher.
 
 Job containers have no network or host mounts, no host home or engine socket,
 no secrets, an unprivileged user, read-only root, dropped capabilities, and
@@ -92,7 +96,8 @@ already configured fixture runs; each run supplies its own budgets.
 The fixture produces real Git changes and subprocess evidence with deterministic
 agents. Publication is simulated and labeled. Live execution mode still fails validation. Real provider sign-in and connection
 verification are available independently through the setup queue. AI chat replies,
-target coding, GitHub publication and automatic target releases are unavailable. The [technical guide](technical.md#data-lifecycle)
+target coding and automatic target releases are unavailable. Operator-reviewed
+GitHub issues and draft PRs with text-file commits are available separately. The [technical guide](technical.md#data-lifecycle)
 describes retention, backups and constraints.
 
 ## Evolution rules
@@ -111,9 +116,12 @@ An exclusive credential-volume lock prevents duplicate services from sharing
 provider state. External I/O never holds a database transaction. Sign-in challenges
 expire; cancelled/interrupted work never becomes a verified connection.
 
-GitHub uses a private App with contents/metadata read access. Codex owns an isolated
+GitHub uses a private App with issues, contents and pull requests write access,
+plus metadata read. Onboarding and all GitHub calls belong to the publisher;
+discovery tokens are read-only and publishing tokens are restricted to one
+selected repository. Codex owns an isolated
 auth home and runs only a fixed response check with tools disabled. SSH uses a
 service-generated key, public destinations, pinned host keys and fixed read-only
 probes. No selected repository code executes. GitHub registration codes use a
-public-key encrypted queue mailbox; private credentials remain in the service
-volume. App-server subprocesses receive no database or operator environment.
+public-key encrypted queue mailbox; private GitHub credentials remain in the publisher
+volume; Codex/SSH credentials stay in their separate connector volume. App-server subprocesses receive no database or operator environment.

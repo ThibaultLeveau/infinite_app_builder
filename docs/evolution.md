@@ -46,6 +46,16 @@ response checks, and dedicated-key SSH identity/workspace checks. Durable jobs,
 expiry, cancellation, retry and disconnection are included. No live coding runs
 or draft publication were requested for this delivery.
 
+## Reviewed GitHub publishing — delivered
+
+[ADR 005](decisions/005-github-publishing.md) records Thibault's expanded scope and
+explicit approval. The existing trusted publisher owns separate GitHub credentials
+and creates operator-reviewed issues or commits on new branches with draft PRs.
+The wizard requests write permissions; durable checkpoints and explicit
+reconciliation handle ambiguous responses. Autonomous coding and releases remain
+separate. The required webhook URL is included in the manifest even with delivery
+disabled, and rejected registrations can be restarted.
+
 ## Later possibilities
 
 | Area | Intended outcome |

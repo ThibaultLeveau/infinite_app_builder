@@ -166,7 +166,10 @@ def test_connection_queue_retries_fencing_secrets_and_restart(tmp_path, monkeypa
     with pytest.raises(RuntimeError, match="Another credential store"):
         repo.heartbeat(replacement, "replacement")
     with Session(app.state.engine) as session, session.begin():
-        session.get(ConnectionService, 1).seen_at = db_time(session) - timedelta(seconds=30)
+        for identity in (1, 2):
+            session.get(ConnectionService, identity).seen_at = db_time(session) - timedelta(
+                seconds=30
+            )
     repo.heartbeat(replacement, "replacement")
     assert all(c["status"] == "error" for c in repo.snapshot()["connections"])
     assert not repo.finish(waiting["id"], owner, {"status": "connected"})

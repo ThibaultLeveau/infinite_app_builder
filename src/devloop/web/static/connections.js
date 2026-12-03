@@ -28,7 +28,7 @@
           location.reload(); return;
         }
       }
-      status.textContent = snapshot.service_available ? '' : 'Connection service unavailable. Waiting to reconnect…';
+      status.textContent = current.service_available ? '' : 'Connection service unavailable. Waiting to reconnect…';
     } catch (_) {
       status.textContent = 'Updates disconnected. Retrying automatically…';
     }

@@ -30,6 +30,9 @@ start_runner() {
   runner_pid=$!
 }
 start_runner
+uv run --locked python scripts/verify-credential-boundaries.py \
+  "$("${compose[@]}" ps -q web)" "$("${compose[@]}" ps -q worker)" \
+  "$("${compose[@]}" ps -q publisher)" "$("${compose[@]}" ps -q connector)"
 "${compose[@]}" exec -T web python - < scripts/verify-processes.py
 port=$("${compose[@]}" port web 8000 | cut -d: -f2)
 uv run --locked python scripts/verify-http.py "http://127.0.0.1:$port" "$DEVLOOP_REVISION"
@@ -43,6 +46,9 @@ runner_pid=''
 "${compose[@]}" restart web worker publisher connector
 "${compose[@]}" up -d --wait --wait-timeout 60
 start_runner
+uv run --locked python scripts/verify-credential-boundaries.py \
+  "$("${compose[@]}" ps -q web)" "$("${compose[@]}" ps -q worker)" \
+  "$("${compose[@]}" ps -q publisher)" "$("${compose[@]}" ps -q connector)"
 "${compose[@]}" exec -T web python - < scripts/verify-processes.py
 port=$("${compose[@]}" port web 8000 | cut -d: -f2)
 uv run --locked python scripts/verify-http.py "http://127.0.0.1:$port" "$DEVLOOP_REVISION"

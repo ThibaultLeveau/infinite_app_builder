@@ -26,6 +26,10 @@ def serialize(session):
     session.execute(text("SELECT pg_advisory_xact_lock(9040004)"))
 
 
+def service_id(kind):
+    return 2 if kind == "github" else 1
+
+
 def available(service, timestamp):
     return bool(service and service.seen_at > timestamp - timedelta(seconds=20))
 
@@ -49,8 +53,18 @@ class ConnectionRepository(WorkspaceRepository):
         with Session(self.engine) as session:
             timestamp = db_time(session)
             return {
-                "service_available": available(session.get(ConnectionService, 1), timestamp),
-                "connections": [view(session.get(Connection, k), k, timestamp) for k in KINDS],
+                "service_available": all(
+                    available(session.get(ConnectionService, i), timestamp) for i in (1, 2)
+                ),
+                "connections": [
+                    {
+                        **view(session.get(Connection, k), k, timestamp),
+                        "service_available": available(
+                            session.get(ConnectionService, service_id(k)), timestamp
+                        ),
+                    }
+                    for k in KINDS
+                ],
             }
 
     def challenge(self, kind):
@@ -67,7 +81,7 @@ class ConnectionRepository(WorkspaceRepository):
         def mutate(session):
             serialize(session)
             timestamp = db_time(session)
-            service = session.get(ConnectionService, 1)
+            service = session.get(ConnectionService, service_id(kind))
             if not available(service, timestamp):
                 raise WorkspaceError(
                     "unavailable", "Connection service unavailable. Try again shortly."
@@ -130,28 +144,39 @@ class ConnectionRepository(WorkspaceRepository):
 
         return self.mutate(key, f"connection:{kind}", fingerprint, mutate)
 
-    def heartbeat(self, public_key, revision):
+    def heartbeat(self, public_key, revision, kinds=KINDS):
+        for identity in {service_id(k) for k in kinds}:
+            self._heartbeat(
+                public_key, revision, identity, tuple(k for k in kinds if service_id(k) == identity)
+            )
+
+    def _heartbeat(self, public_key, revision, identity, kinds):
         with Session(self.engine) as session, session.begin():
             serialize(session)
             timestamp = db_time(session)
-            previous = session.get(ConnectionService, 1)
+            previous = session.get(ConnectionService, identity)
             if previous and previous.public_key != public_key:
                 if available(previous, timestamp):
                     raise RuntimeError("Another credential store owns the connection service")
-                for connection in session.scalars(select(Connection).with_for_update()):
+                for connection in session.scalars(
+                    select(Connection).where(Connection.kind.in_(kinds)).with_for_update()
+                ):
                     connection.version += 1
                     connection.status = "error"
                     connection.message = "Credential storage changed. Reconnect to verify access."
                     connection.details, connection.challenge = {}, {}
                     connection.verified_at, connection.challenge_expires_at = None, None
                 for pending in session.scalars(
-                    select(ConnectionJob).where(ConnectionJob.status.in_(["queued", "running"]))
+                    select(ConnectionJob).where(
+                        ConnectionJob.kind.in_(kinds),
+                        ConnectionJob.status.in_(["queued", "running"]),
+                    )
                 ):
                     pending.status, pending.sealed_input = "cancelled", None
                     pending.finished_at = timestamp
             session.execute(
                 insert(ConnectionService)
-                .values(id=1, public_key=public_key, revision=revision, seen_at=timestamp)
+                .values(id=identity, public_key=public_key, revision=revision, seen_at=timestamp)
                 .on_conflict_do_update(
                     index_elements=[ConnectionService.id],
                     set_={
@@ -163,7 +188,7 @@ class ConnectionRepository(WorkspaceRepository):
             )
             for row in session.scalars(
                 select(Connection)
-                .where(Connection.challenge_expires_at < timestamp)
+                .where(Connection.kind.in_(kinds), Connection.challenge_expires_at < timestamp)
                 .with_for_update()
             ):
                 row.challenge, row.challenge_expires_at = {}, None
@@ -172,7 +197,9 @@ class ConnectionRepository(WorkspaceRepository):
                     row.version += 1
             for job in session.scalars(
                 select(ConnectionJob)
-                .where(ConnectionJob.status.in_(["queued", "running"]))
+                .where(
+                    ConnectionJob.kind.in_(kinds), ConnectionJob.status.in_(["queued", "running"])
+                )
                 .with_for_update()
             ):
                 if job.expires_at <= timestamp or (

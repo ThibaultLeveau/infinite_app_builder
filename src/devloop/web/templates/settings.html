@@ -9,7 +9,7 @@
 <div class="connection-list">
 {% for connection in setup.connections %}<section class="connection-summary" aria-labelledby="{{ connection.kind }}-title">
 <div class="connection-summary-icon">{{ icon('terminal' if connection.kind == 'ssh' else connection.kind, 26) }}</div>
-<div class="connection-summary-copy"><h2 id="{{ connection.kind }}-title">{{ names[connection.kind] }}</h2><p>{{ {'github':'Choose the repositories DevLoop can read.','codex':'Sign in with ChatGPT and verify a model response.','ssh':'Authorize a dedicated key and check your server.'}[connection.kind] }}</p>
+<div class="connection-summary-copy"><h2 id="{{ connection.kind }}-title">{{ names[connection.kind] }}</h2><p>{{ {'github':'Choose repositories for issues, commits and draft PRs.','codex':'Sign in with ChatGPT and verify a model response.','ssh':'Authorize a dedicated key and check your server.'}[connection.kind] }}</p>
 {% if connection.details.get('account') %}<p class="connection-meta">{{ connection.details.account }}</p>{% endif %}
 {% if connection.kind == 'github' and connection.status == 'connected' %}<p class="connection-meta">{{ connection.details.get('repository') or 'Choose a repository to finish this step.' }}</p>{% endif %}
 {% if connection.kind == 'codex' and connection.status == 'connected' %}<p class="connection-meta">{{ 'Response verified' if connection.details.get('response_verified') else 'Signed in · response check still needed' }}</p>{% endif %}
@@ -17,6 +17,7 @@
 {% if connection.status == 'connected' and not connection.verification_current %}<p class="connection-meta">Verification is older than 15 minutes. Check again for current access.</p>{% endif %}
 </div><div class="connection-summary-actions">{{ state(connection) }}<a class="button secondary" href="/settings/connect/{{ connection.kind }}">{{ 'Manage' if connection.status == 'connected' else 'Set up' }} {{ names[connection.kind] }}</a></div>
 </section>{% endfor %}</div>
-<p class="inline-note">{{ icon('info', 17) }}<span>Connecting verifies access. Coding runs and draft pull requests are not enabled by setup.</span></p>
+<p class="inline-note">{{ icon('info', 17) }}<span>Connecting verifies access. Publish reviewed issues and draft PRs from GitHub publishing; coding runs remain separate.</span></p>
+<p><a class="button secondary" href="/github">Open GitHub publishing</a></p>
 <p class="inline-note">{{ icon('book', 17) }}<a href="/documentation/integrations/">Step-by-step setup and troubleshooting</a></p>
 {% endblock %}
