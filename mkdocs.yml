@@ -18,6 +18,7 @@ markdown_extensions:
 nav:
   - Overview: index.md
   - Usage guide: usage.md
+  - Connect your tools: integrations.md
   - Technical guide: technical.md
   - API guide: api.md
   - Design system: design.md
@@ -30,6 +31,7 @@ nav:
       - '001 · Foundation': decisions/001-foundation.md
       - '002 · Workspace access': decisions/002-workspace.md
       - '003 · Agent workflows': decisions/003-agent-workflows.md
+      - '004 · Real connections': decisions/004-real-connections.md
   - Reference:
       - Milestone 1 brief: reference/milestone-1-brief.md
 validation:

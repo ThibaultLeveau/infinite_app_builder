@@ -6,7 +6,7 @@
   <meta name="description" content="DevLoop — a focused workspace for your projects and conversations.">
   <title>{% block title %}Workspace{% endblock %} · DevLoop</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/workflows.css"><script src="/static/app.js" defer></script>
+  <link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/connections.css"><link rel="stylesheet" href="/static/workflows.css"><script src="/static/app.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -32,12 +32,12 @@
     <nav class="sidebar-bottom" aria-label="Resources">
       <a class="nav-link {{ 'active' if section|default('') == 'settings' }}" href="/settings">{{ icon('settings') }}<span>Settings</span></a>
       <a class="nav-link" href="/documentation/">{{ icon('book') }}<span>Documentation</span></a>
-      <div class="workspace-identity"><span class="avatar" aria-hidden="true">D</span><div><strong>Personal workspace</strong><span>Demo environment</span></div></div>
+      <div class="workspace-identity"><span class="avatar" aria-hidden="true">D</span><div><strong>Personal workspace</strong><span>Private workspace</span></div></div>
     </nav>
   </aside>
   <div class="sidebar-backdrop" data-sidebar-close hidden></div>
   <div class="workspace">
-    <header class="topbar"><div class="breadcrumb"><button type="button" class="icon-button mobile-only" data-sidebar-open aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">{{ icon('menu') }}</button>{% block breadcrumb %}<span>Workspace</span>{% endblock %}</div><div class="topbar-actions">{% block actions %}<span class="badge">Demo</span>{% endblock %}</div></header>
+    <header class="topbar"><div class="breadcrumb"><button type="button" class="icon-button mobile-only" data-sidebar-open aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">{{ icon('menu') }}</button>{% block breadcrumb %}<span>Workspace</span>{% endblock %}</div><div class="topbar-actions">{% block actions %}<span class="badge">Fixture workflows</span>{% endblock %}</div></header>
     <main id="main" tabindex="-1" class="page {% block main_class %}{% endblock %}">
       {% if notice|default('') %}<div class="notice" role="status">{{ icon('check', 18) }}{{ notice }}</div>{% endif %}
       {% if error|default('') %}<div class="notice error" role="alert">{{ icon('info', 18) }}<span>{{ error }}</span></div>{% endif %}

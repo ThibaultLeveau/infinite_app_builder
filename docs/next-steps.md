@@ -22,7 +22,7 @@ and retries, priorities, deadlines, cancellation, ordered events and publication
 reconciliation. The graph exposes actual state and evidence, with responsive and
 keyboard access. Every operation has a versioned API.
 
-Read `AGENTS.md`, README, architecture, technical guide and all three ADRs before
+Read `AGENTS.md`, README, architecture, technical guide and all four ADRs before
 changes. Issue/PR evidence is authoritative for verification and deployment.
 `.deployment/current-revision`, image labels and the status API identify the
 running release; the issue records actual rollout results and unavailable checks.
@@ -33,9 +33,12 @@ per revision. The production service must never use the editable working checkou
 
 ## Remaining limits
 
-No live target or actual provider credentials have been selected. Live mode is
-invalid. Codex replies, GitHub access/publication and SSH adapters are unavailable;
-profiles remain `not_connected`. Chats save user messages only. The fixture run
+Real provider setup is delivered in [issue #9](https://github.com/ThibaultLeveau/infinite_app_builder/issues/9):
+GitHub read-only App access/repository selection, Codex device sign-in and a fixed
+response test, and SSH identity/workspace verification. Credentials require the
+operator to complete authorization through the wizard. No personal developer
+credentials or live targets are adopted implicitly. Live target execution remains
+invalid; arbitrary Codex replies and GitHub publication remain unavailable. Chats save user messages only. The fixture run
 name labels fixed scope, not an arbitrary natural-language task. User journeys
 exercise the fixture library/CLI, not a target web browser.
 
@@ -48,6 +51,15 @@ at a simulated draft publication.
 All records and evidence are retained indefinitely. Deletion/archive, nested
 folders, multiple SSH hosts, run-list pagination beyond the latest 100, event
 retention policies and automated off-host backups remain future work.
+
+## Connection delivery
+
+Thibault approved the dedicated connection service/protected credential model and
+selected **real connections and verification only**, excluding coding runs/PRs.
+Do not ask again for that approved scope. Follow [ADR 004](decisions/004-real-connections.md)
+and the [setup guide](integrations.md). Issue #9 records checks and deployment;
+provider authorization must still be completed by the operator before claiming
+that their personal accounts/host are connected.
 
 ## Suggested next slice
 

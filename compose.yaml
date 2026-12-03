@@ -83,9 +83,32 @@ services:
       db: {condition: service_healthy}
       migrate: {condition: service_completed_successfully}
 
+  connector:
+    <<: *app
+    image: ${DEVLOOP_CONNECTOR_IMAGE:-local/devloop-connections:development}
+    build:
+      context: .
+      target: connector
+      args:
+        REVISION: ${DEVLOOP_REVISION:-development}
+    command: [python, -m, devloop.connector]
+    volumes: [connection_credentials:/var/lib/devloop-connections]
+    networks: [database, connections_egress]
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 128
+    stop_grace_period: 30s
+    depends_on:
+      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+
 networks:
   database:
     internal: false
+  connections_egress: {}
 
 volumes:
   postgres_data:
+  connection_credentials:

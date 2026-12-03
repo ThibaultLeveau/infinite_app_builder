@@ -1,5 +1,7 @@
 # Imported inside the authenticated fallback handle of the existing dev domain.
 # The shared Caddyfile retains basic_auth and all legacy path-specific handlers.
+@connectionCallback path /settings/connect/github/return
+log_skip @connectionCallback
 reverse_proxy devloop-web:8000 {
     header_up -Authorization
     header_up X-DevLoop-Operator {http.auth.user.id}

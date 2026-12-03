@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from devloop.settings import Settings
+from devloop.storage.connections_models import ConnectionService
 from devloop.storage.database import make_engine
 from devloop.storage.runs import db_time
 from devloop.storage.runs_models import Heartbeat
@@ -25,8 +26,17 @@ try:
                     )
                 )
             )
-        if {"worker", "runner", "publisher"} <= alive:
-            print(f"PASS worker, isolated runner and publisher: {settings.revision}")
+            connector = session.get(ConnectionService, 1)
+            connector_ready = (
+                connector
+                and connector.revision == settings.revision
+                and connector.seen_at > db_time(session) - timedelta(seconds=10)
+            )
+        if {"worker", "runner", "publisher"} <= alive and connector_ready:
+            print(
+                "PASS worker, isolated runner, publisher and connection service: "
+                f"{settings.revision}"
+            )
             break
         time.sleep(1)
     else:

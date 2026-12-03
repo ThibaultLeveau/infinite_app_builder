@@ -23,7 +23,7 @@ Local JavaScript/SVG adds the live graph without a frontend framework.
 | `execution/fixture_job.py`, `execution/fixture/` | Deterministic fixture agents, actual Git and subprocess checks; executed only inside isolated jobs |
 | `publisher.py` | Separate trusted, idempotent simulated publication |
 | `agents/` | Bounded role contracts and prompts; no connected model provider |
-| `integrations/` | Reserved boundary for real provider adapters |
+| `integrations/`, `connector.py` | Real connection adapters, protected credential files and bounded background operations |
 | `docs_theme/` | Matching MkDocs layout, CSS and local search |
 
 HTML and API requests pass operator checks before accessing workspace data.
@@ -68,7 +68,9 @@ constructs its database URL using the `db` service. Production removes the web
 and database host ports. The hosted broker connects to the private bridge address
 resolved from this Compose project's database container. Only web receives operator/CSRF secrets; other services receive
 no operator credentials. Integration profile fields are database records, not
-process environment settings. References are not resolved in this release.
+process environment settings. Legacy references are not resolved. Real setup uses its own dedicated credentials.
+`DEVLOOP_CONNECTION_STATE_DIR` defaults to `/var/lib/devloop-connections` and is
+used only by the connector. Never mount this volume in web/worker/publisher/jobs.
 
 ## Develop without rebuilding
 
@@ -105,8 +107,11 @@ The broker must have Docker access. Never execute `fixture_job.py` on the host.
 
 ## Data lifecycle
 
-Migration `0003_workflows` follows unchanged `0002_workspace` and `0001_foundation`.
-It adds project concurrency without rewriting existing preferences or messages.
+Migration `0004_connections` follows unchanged `0003_workflows`, `0002_workspace`
+and `0001_foundation`. It copies non-secret legacy metadata into disconnected
+connection records; it never activates saved profiles.
+The earlier workflow migration added project concurrency; existing preferences
+and messages remain unchanged.
 
 | Entity | Lifecycle and constraints |
 | --- | --- |
@@ -205,3 +210,43 @@ the screenshots as well as assertions. See the script header for invocation.
 CI runs check/test/build/integration/smoke on PRs and main with read-only GitHub
 permissions and no deployment secrets. CI does not deploy; use the approved
 [delivery procedure](deployment.md).
+
+
+## Provider connection state
+
+`connections` holds the three provider states, non-secret configuration/evidence,
+verification time, optimistic version and expiring setup challenge. `connection_jobs`
+holds request UUID, action, generation, sanitized input, encrypted callback mailbox,
+lease owner/deadline, expiry and terminal state. `connection_service` holds one
+heartbeat, release revision and mailbox public key. Foreign keys and status/kind
+constraints enforce the allowed state space; all mutations reuse atomic receipts.
+An advisory transaction lock serializes short connection transitions. Provider
+I/O runs outside those transactions. One credential-volume file lock permits one
+service; three threads allow one bounded operation per provider. Expired leases
+become retryable errors, never automatic sign-in or successful evidence.
+
+Login challenges expire after at most 15 minutes; general status responses omit
+them. Callback ciphertext expires with its job (20 minutes) and is cleared on
+completion/cancellation/recovery. The authenticated challenge route also enforces
+expiry while the service is offline. Sanitized connection/job history and receipts
+are retained indefinitely. The service clears consumed challenges; backups may
+still contain older challenges/ciphertext and must be protected.
+
+Provider auth files, SSH key and callback-mailbox private key live in a dedicated
+mode-700 volume with mode-600 files. They are protected by service ownership, not
+database encryption. Disconnect deletes the relevant local credential; external
+revocation is described in the setup guide. Database backups alone cannot restore
+connections. Back up the volume while the connector is stopped, protect local
+archives at mode 600, and encrypt off-host copies. Restore a matching database and
+volume or reconnect providers; never restore secrets into target jobs. Credential
+rotation invalidates relevant checks; reverify after reconnecting.
+
+
+The disposable connection browser harness is `scripts/test-browser-connections.sh`.
+Set `PLAYWRIGHT_MODULE` to a local Playwright installation and optionally
+`CHROMIUM_EXECUTABLE` and `DEVLOOP_SCREENSHOTS`. It creates its own PostgreSQL,
+loopback preview and synthetic provider processes; test adapters are never shipped
+in runtime images or selectable in production. It verifies all four setup pages at
+320/768/1440px, callbacks, retries, cancellation and keyboard behavior. `make
+integration` additionally verifies actual OpenSSH transport against a disposable
+server; `make smoke` exercises the pinned Codex binary without personal credentials.

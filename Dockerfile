@@ -1,3 +1,6 @@
+FROM node:22-bookworm-slim AS codex-build
+RUN npm install --global @openai/codex@0.155.0
+
 FROM python:3.13-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /usr/local/bin/uv
 ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
@@ -27,4 +30,20 @@ COPY migrations /app/migrations
 COPY alembic.ini /app/alembic.ini
 USER 10001:10001
 EXPOSE 8000
-CMD ["uvicorn", "devloop.web.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["uvicorn", "devloop.web.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log"]
+
+
+FROM runtime AS connector
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/lib/devloop-connections \
+    && chown 10001:10001 /var/lib/devloop-connections \
+    && chmod 700 /var/lib/devloop-connections
+COPY --from=codex-build /usr/local/bin/node /usr/local/bin/node
+COPY --from=codex-build /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s /usr/local/lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex
+USER 10001:10001
+CMD ["python", "-m", "devloop.connector"]
+
+FROM runtime AS web

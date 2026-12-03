@@ -3,7 +3,7 @@
 from alembic import context
 
 from devloop.settings import Settings
-from devloop.storage import models, runs_models  # noqa: F401 — register migration metadata
+from devloop.storage import connections_models, models, runs_models  # noqa: F401 — register migration metadata
 from devloop.storage.database import Base, make_engine
 
 

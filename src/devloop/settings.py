@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     runner_image: str = "local/devloop-runner:development"
     runner_slots: int = Field(default=4, ge=1, le=16)
     job_timeout_seconds: int = Field(default=60, ge=5, le=300)
+    connection_state_dir: Path = Path("/var/lib/devloop-connections")
     operator_proxy_secret: SecretStr | None = None
     operator_api_token: SecretStr | None = None
     csrf_secret: SecretStr | None = None

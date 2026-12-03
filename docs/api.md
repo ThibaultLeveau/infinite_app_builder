@@ -215,5 +215,51 @@ Application errors use a stable envelope:
 
 Database details and submitted credential values are not returned in errors.
 Standard HTTP routing errors and the outer gateway may use their own response
-format. Arbitrary/live execution, deletion and provider-connection endpoints are
-not implemented.
+format. Arbitrary/live target execution and workspace deletion are not implemented.
+Provider connection contracts are documented below.
+
+
+## Real provider connections
+
+The legacy `/integrations` contract describes saved, unconnected profiles. The
+following contracts power **Settings → Integrations** and use the same operator,
+CSRF/API-key, UUID idempotency and stale-version rules as other workspace actions.
+
+| Method / path | Result |
+| --- | --- |
+| `GET /api/v1/connections` | Service availability and three non-secret connection snapshots |
+| `GET /api/v1/connections/{kind}/challenge` | Protected, expiring sign-in instructions; never cache/log |
+| `POST /api/v1/connections/{kind}/actions` | `202` receipt with `job_id`, `kind`, `generation`; poll snapshots |
+
+Every action supplies the latest connection `version` and an `action`. `start`
+begins setup; `verify` rechecks; `cancel` fences pending work; `disconnect` removes
+local access. GitHub `start` optionally accepts `owner` for an organization;
+`complete` accepts the temporary `code` and `state` from GitHub; `verify` optionally
+accepts a `repository` from the verified list. Codex `test` accepts an optional
+catalog `model` and performs one fixed real response check. SSH `start`/`verify`
+require an `ssh` object with host, port, username, base_path and (for verification)
+host_fingerprint. Unexpected fields for an action are rejected.
+
+Example JSON bodies, independent of the UI:
+
+```json
+{"action":"start","version":0}
+```
+
+```json
+{"action":"verify","version":4,"repository":"example/target"}
+```
+
+```json
+{"action":"start","version":0,"ssh":{"host":"server.example.com","port":22,"username":"devloop","base_path":"/srv/workspaces"}}
+```
+
+Reuse an Idempotency-Key only for identical retries. Receipts never contain
+credentials or login challenges. `202` means queued, not connected. Snapshot
+states are `disconnected`, `pending`, `needs_action`, `connected`, `error`;
+`verification_current` additionally requires successful verification within
+15 minutes. `details.response_verified` distinguishes Codex inference from sign-in.
+A completed generation changes `version`. An unavailable service returns `503`;
+conflicting/stale requests return `409`; invalid or expired input returns `422`.
+Provider failures become an actionable connection error in the polled snapshot.
+No API endpoint in this delivery starts target coding or publication.
