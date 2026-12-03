@@ -33,6 +33,8 @@ export DEVLOOP_RUNNER_IMAGE="local/devloop-runner:integration-$$"
 docker build -q -f Dockerfile.runner -t "$DEVLOOP_RUNNER_IMAGE" .
 export DEVLOOP_TEST_SSH_IMAGE="local/devloop-ssh:integration-$$"
 docker build -q -f tests/fixtures/ssh.Dockerfile -t "$DEVLOOP_TEST_SSH_IMAGE" .
+export DEVLOOP_TEST_CADDY_IMAGE=caddy:2.11.4
+docker pull -q "$DEVLOOP_TEST_CADDY_IMAGE"
 uv run --locked pytest -m integration
 # Verify the same custom-format backup used by deployment restores product data.
 docker exec "$container" pg_dump -U devloop_test -d devloop_test -Fc > "$backup"
