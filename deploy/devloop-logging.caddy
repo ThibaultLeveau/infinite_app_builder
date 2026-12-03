@@ -1,0 +1,4 @@
+# Import at the dev domain site level, outside the authentication route.
+# This must also exclude returns rejected by Basic authentication.
+@devloopConnectionCallback path /settings/connect/github/return
+log_skip @devloopConnectionCallback

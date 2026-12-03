@@ -294,11 +294,18 @@ as secrets and encrypt any off-host copy. The initial empty volume is owned by
 UID 10001; the service enforces directory/file permissions. Never mount it in a
 target job or the web container. A volume lock permits one connection service.
 
-Before the first rollout, install the tracked `deploy/devloop.caddy` snippet to
-`/srv/apps/platform/caddy/devloop.caddy`, preserving a protected backup. Validate
-the complete Caddy configuration and reload. Its scoped `log_skip` rule prevents
-GitHub callback query codes from entering proxy access logs; Basic authentication,
-operator assertions and unrelated routes remain intact. Uvicorn access logging is
+Before the first rollout, install both tracked snippets, `deploy/devloop.caddy`
+and `deploy/devloop-logging.caddy`, into `/srv/apps/platform/caddy/`, preserving
+protected backups. Keep the upstream import in the authenticated fallback handle.
+Add `import devloop-logging.caddy` at the **dev domain site level**, outside its
+existing authentication `route`. Caddy orders this scoped log exclusion before
+that route, so even a callback rejected with 401 cannot log its query code.
+An exclusion inside the upstream handle is too late for authentication failures.
+Validate the complete Caddy configuration and reload; Basic authentication,
+operator assertions and unrelated routes must remain intact. Verify synthetic
+callback requests with and without authentication are absent from proxy logs,
+while ordinary requests still appear. `make integration` tests this ordering
+against a disposable Caddy server. Uvicorn access logging is
 also disabled in the application image. The callback remains behind the operator
 gate and requires a CSRF-protected confirmation before its encrypted code is queued.
 
