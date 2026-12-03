@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from devloop.integrations.codex import Codex
 from devloop.integrations.common import ConnectionFailure, command
-from devloop.integrations.github import GitHub
+from devloop.integrations.github import PERMISSIONS, GitHub
 from devloop.integrations.secrets import PrivateStore, seal
 from devloop.integrations.ssh import SSH, host_key, public_address
 from devloop.settings import Settings
@@ -54,14 +54,15 @@ def test_private_mailbox_and_file_permissions(tmp_path):
         store.path("../escape")
 
 
-def test_github_manifest_callback_and_read_only_repository_access(tmp_path):
+@pytest.mark.parametrize("owner", ["", "synthetic-org"])
+def test_github_manifest_callback_and_read_only_repository_access(tmp_path, owner):
     store = PrivateStore(tmp_path)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     app = {
         "id": 123,
         "slug": "synthetic-app",
         "owner": {"id": 456, "login": "synthetic"},
-        "permissions": {"contents": "read", "metadata": "read"},
+        "permissions": PERMISSIONS,
         "public": False,
         "pem": key.private_bytes(
             serialization.Encoding.PEM,
@@ -71,18 +72,25 @@ def test_github_manifest_callback_and_read_only_repository_access(tmp_path):
     }
     called = []
 
-    def request(path, token=None, body=None):
+    def request(path, token=None, body=None, **options):
         called.append((path, body))
         if path.startswith("/app-manifests/"):
             return app
         if path == "/app":
             return app
         if path.startswith("/app/installations?"):
-            return [{"id": 999, "account": {"id": 999}}, {"id": 789, "account": app["owner"]}]
+            return [
+                {"id": 999, "account": {"id": 999}},
+                {"id": 789, "account": app["owner"], "permissions": PERMISSIONS},
+            ]
         if path.endswith("/access_tokens"):
             assert path == "/app/installations/789/access_tokens"
             assert body["permissions"] == {"contents": "read", "metadata": "read"}
             return {"token": "synthetic-token-never-returned"}
+        if path == "/repos/synthetic/target":
+            return {"id": 321, "full_name": "synthetic/target", "default_branch": "main", "size": 1}
+        if path == "/repos/synthetic/target/git/ref/heads/main":
+            return {"object": {"sha": "a" * 40}}
         return {
             "repositories": [
                 {"full_name": "synthetic/target", "private": True},
@@ -91,13 +99,31 @@ def test_github_manifest_callback_and_read_only_repository_access(tmp_path):
         }
 
     adapter = GitHub(store, "https://workspace.example.invalid", request)
-    start = adapter.run(job("start"), Progress())
+    start = adapter.run(job("start", owner=owner), Progress())
     manifest = json.loads(start["challenge"]["manifest"])
-    assert not manifest["public"] and manifest["default_permissions"]["contents"] == "read"
+    assert not manifest["public"] and manifest["default_permissions"] == PERMISSIONS
+    assert manifest["url"] == "https://workspace.example.invalid"
+    assert manifest["hook_attributes"] == {
+        "url": "https://workspace.example.invalid",
+        "active": False,
+    }
+    assert manifest["redirect_url"] == (
+        "https://workspace.example.invalid/settings/connect/github/return"
+    )
+    assert manifest["default_events"] == []
+    registration = urlsplit(start["challenge"]["url"])
+    assert registration.scheme == "https" and registration.netloc == "github.com"
+    assert registration.path == (
+        "/organizations/synthetic-org/settings/apps/new" if owner else "/settings/apps/new"
+    )
+    previous_state = parse_qs(registration.query)["state"][0]
+    # Restart replaces the rejected manifest and invalidates its callback state.
+    start = adapter.run(job("start", owner=owner), Progress())
     state = parse_qs(urlsplit(start["challenge"]["url"]).query)["state"][0]
+    assert state != previous_state
     wrong = {
         **job("complete"),
-        "sealed_input": seal(store.public_key(), {"code": "test-code", "state": "wrong"}),
+        "sealed_input": seal(store.public_key(), {"code": "test-code", "state": previous_state}),
     }
     with pytest.raises(ConnectionFailure, match="another attempt"):
         adapter.run(wrong, Progress())
@@ -239,3 +265,27 @@ def test_provider_subprocess_deadline_and_output_limits():
     with pytest.raises(ConnectionFailure, match="unexpected response"):
         command([sys.executable, "-c", "print('x' * 100000)"])
     assert command([sys.executable, "-c", "print('ready')"]) == (0, b"ready\n")
+
+
+def test_publishing_routes_require_operator_and_csrf(tmp_path):
+    settings = Settings(
+        _env_file=None,
+        environment="development",
+        docs_dir=tmp_path,
+        operator_proxy_secret="p" * 40,
+        csrf_secret="s" * 40,
+        public_base_url="https://testserver",
+    )
+    app = create_app(settings)
+    with TestClient(app, base_url="https://testserver") as client:
+        for path in ("/github", "/github/new", "/api/v1/github/publications"):
+            assert client.get(path).status_code == 401
+        for path in ("/github/new", "/api/v1/github/publications"):
+            assert (
+                client.post(
+                    path,
+                    json={},
+                    headers={"X-DevLoop-Proxy": "p" * 40, "X-DevLoop-Operator": "synthetic"},
+                ).status_code
+                == 403
+            )

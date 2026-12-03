@@ -79,6 +79,12 @@ services:
   publisher:
     <<: *app
     command: [python, -m, devloop.publisher]
+    volumes: [github_credentials:/var/lib/devloop-github]
+    networks: [database, connections_egress]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    stop_grace_period: 30s
     depends_on:
       db: {condition: service_healthy}
       migrate: {condition: service_completed_successfully}
@@ -112,3 +118,4 @@ networks:
 volumes:
   postgres_data:
   connection_credentials:
+  github_credentials:

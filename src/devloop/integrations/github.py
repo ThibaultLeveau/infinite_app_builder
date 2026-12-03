@@ -1,4 +1,4 @@
-"""Private read-only GitHub App onboarding; no publication credentials or writes."""
+"""Private GitHub App owned exclusively by the trusted publisher."""
 
 import base64
 import hmac
@@ -11,6 +11,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from devloop.integrations.common import ConnectionFailure, connected, github_request
+
+PERMISSIONS = {"contents": "write", "issues": "write", "pull_requests": "write", "metadata": "read"}
 
 
 def encoded(value):
@@ -69,10 +71,13 @@ class GitHub:
                 "url": self.base_url,
                 "redirect_url": self.base_url + "/settings/connect/github/return",
                 "public": False,
-                "hook_attributes": {"active": False},
-                "default_permissions": {"contents": "read", "metadata": "read"},
+                # GitHub requires the nested URL even with webhook delivery disabled.
+                "hook_attributes": {"url": self.base_url, "active": False},
+                "default_permissions": PERMISSIONS,
                 "default_events": [],
-                "description": "Read-only repository access for your personal DevLoop workspace.",
+                "description": (
+                    "Create issues, commits and draft pull requests from your DevLoop workspace."
+                ),
             }
             return {
                 "status": "needs_action",
@@ -100,8 +105,11 @@ class GitHub:
                 f"/app-manifests/{quote(values['code'], safe='')}/conversions", body={}
             )
             if (
-                app.get("permissions", {}).get("contents") != "read"
-                or any(value == "write" for value in app.get("permissions", {}).values())
+                any(app.get("permissions", {}).get(k) != v for k, v in PERMISSIONS.items())
+                or any(
+                    v == "write" and k not in PERMISSIONS
+                    for k, v in app.get("permissions", {}).items()
+                )
                 or app.get("public") is True
             ):
                 raise ConnectionFailure(
@@ -155,11 +163,40 @@ class GitHub:
             raise ConnectionFailure(
                 "This repository is no longer accessible. Choose from the verified list."
             )
+        selected_details = {}
+        if selected:
+            progress.check()
+            selected_repo = self.request(f"/repos/{selected}", token)
+            if selected_repo["full_name"].casefold() != selected.casefold():
+                raise ConnectionFailure("Repository identity changed. Choose it again.")
+            default_branch = selected_repo.get("default_branch")
+            # Empty repositories can receive issues but require an initial commit for PRs.
+            base_sha = None
+            if default_branch:
+                progress.check()
+                head = self.request(
+                    f"/repos/{selected}/git/ref/heads/{quote(default_branch, safe='')}",
+                    token,
+                    missing_ok=True,
+                )
+                base_sha = head["object"]["sha"] if head else None
+            selected_details = {
+                "repository_id": selected_repo["id"],
+                "default_branch": default_branch,
+                "base_sha": base_sha,
+            }
+        permissions = installation.get("permissions", {})
+        write_access = all(permissions.get(k) == v for k, v in PERMISSIONS.items())
         details = {
+            **selected_details,
+            "installation_id": installation["id"],
+            "write_access": write_access,
             "account": app["owner"]["login"],
             "repositories": repositories,
             "repository": selected,
-            "permissions": "Read-only repository contents",
+            "permissions": "Issues, contents and pull requests: write"
+            if write_access
+            else "Write permissions need approval in GitHub",
             "manage_url": "https://github.com/settings/installations",
         }
         return connected(details)
@@ -170,7 +207,7 @@ class GitHub:
         assert urlsplit(url).hostname == "github.com"
         return {
             "status": "needs_action",
-            "message": "Choose which repositories DevLoop can read.",
+            "message": "Choose which repositories DevLoop can publish to.",
             "details": {"account": app["owner"]["login"]},
             "challenge": {"type": "github_install", "url": url},
         }

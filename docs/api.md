@@ -262,4 +262,50 @@ states are `disconnected`, `pending`, `needs_action`, `connected`, `error`;
 A completed generation changes `version`. An unavailable service returns `503`;
 conflicting/stale requests return `409`; invalid or expired input returns `422`.
 Provider failures become an actionable connection error in the polled snapshot.
-No API endpoint in this delivery starts target coding or publication.
+Connection endpoints do not start target coding or publication. The separate
+reviewed publishing endpoints are described below.
+
+## Reviewed GitHub publishing
+
+All routes retain operator authorization and the usual CSRF or API-key rules.
+Mutations require a UUID `Idempotency-Key`. HTML and API share the same service.
+
+| Method and route | Contract |
+| --- | --- |
+| `GET /api/v1/github/publications` | Latest 100 requests; no secrets/checkpoints |
+| `POST /api/v1/github/publications` | Save a draft for review (201), no GitHub write |
+| `GET /api/v1/github/publications/{id}` | Saved request, status/version, result links |
+| `POST /api/v1/github/publications/{id}/actions` | Queue `publish` or `reconcile` (202) |
+
+Read `/api/v1/connections` first and use the selected GitHub repository and current
+connection version. For example, prepare an issue:
+
+```json
+{"kind":"issue","repository":"your-account/your-target","connection_version":8,"title":"Improve setup instructions","body":"Document the required environment variables."}
+```
+
+For a PR, use `kind: "pull_request"` and include regular text files:
+
+```json
+{"kind":"pull_request","repository":"your-account/your-target","connection_version":8,"title":"Add setup notes","body":"A small documentation change.","files":[{"path":"docs/setup.md","content":"# Setup\n\nInstall dependencies first.\n"}]}
+```
+
+Inspect the returned saved draft. Confirm its UUID with a fresh request key:
+
+```json
+{"action":"publish","version":1}
+```
+
+Poll the individual resource. States are `draft`, `queued`, `running`, `completed`
+and `attention`. Only `completed` confirms a real GitHub result. In attention,
+submit `{"action":"reconcile","version":CURRENT_VERSION}` with a new key after
+checking access. Duplicate keys replay the original receipt; reused keys with
+changed input and stale versions fail with 409. Invalid/bounded input returns
+422; an unavailable publisher returns 503. Reconciliation never blindly repeats
+an uncertain issue/PR creation. See [recovery](integrations.md#publishing-recovery).
+
+Titles allow 200 characters, descriptions 4,000, each file 12,000, up to 10 unique
+paths with 24 KB combined UTF-8 content. The existing 64 KiB request-body cap also
+applies. File contents preserve whitespace. Default branch, merge, workflow-file
+updates and automatic execution are not API options. Status now reports
+`operator_github_publishing_enabled=true`; `live_execution_enabled` stays false.

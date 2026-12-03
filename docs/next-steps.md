@@ -22,7 +22,7 @@ and retries, priorities, deadlines, cancellation, ordered events and publication
 reconciliation. The graph exposes actual state and evidence, with responsive and
 keyboard access. Every operation has a versioned API.
 
-Read `AGENTS.md`, README, architecture, technical guide and all four ADRs before
+Read `AGENTS.md`, README, architecture, technical guide and all five ADRs before
 changes. Issue/PR evidence is authoritative for verification and deployment.
 `.deployment/current-revision`, image labels and the status API identify the
 running release; the issue records actual rollout results and unavailable checks.
@@ -34,11 +34,12 @@ per revision. The production service must never use the editable working checkou
 ## Remaining limits
 
 Real provider setup is delivered in [issue #9](https://github.com/ThibaultLeveau/infinite_app_builder/issues/9):
-GitHub read-only App access/repository selection, Codex device sign-in and a fixed
+GitHub App access/repository selection and reviewed real publishing, Codex device sign-in and a fixed
 response test, and SSH identity/workspace verification. Credentials require the
 operator to complete authorization through the wizard. No personal developer
 credentials or live targets are adopted implicitly. Live target execution remains
-invalid; arbitrary Codex replies and GitHub publication remain unavailable. Chats save user messages only. The fixture run
+invalid; arbitrary Codex replies and autonomous publication remain unavailable.
+Operator-reviewed issues and commits with draft PRs are available. Chats save user messages only. The fixture run
 name labels fixed scope, not an arbitrary natural-language task. User journeys
 exercise the fixture library/CLI, not a target web browser.
 
@@ -55,8 +56,9 @@ retention policies and automated off-host backups remain future work.
 ## Connection delivery
 
 Thibault approved the dedicated connection service/protected credential model and
-selected **real connections and verification only**, excluding coding runs/PRs.
-Do not ask again for that approved scope. Follow [ADR 004](decisions/004-real-connections.md)
+initially selected **real connections and verification only**. He subsequently
+approved operator-reviewed real GitHub publishing under ADR 005; autonomous
+coding remains separate. Do not ask again for either approved boundary. Follow [ADR 004](decisions/004-real-connections.md)
 and the [setup guide](integrations.md). Issue #9 records checks and deployment;
 provider authorization must still be completed by the operator before claiming
 that their personal accounts/host are connected.
@@ -70,3 +72,15 @@ commands, evidence, external publication reconciliation and release limits befor
 live activation. Any additional trust/service boundary still needs agreement.
 Do not treat saved configuration or the original
 [milestone brief](reference/milestone-1-brief.md) as authorization for live effects.
+
+## GitHub setup follow-up
+
+Issue #9 also tracks the reported GitHub manifest rejection: the required nested
+webhook URL is now included with delivery disabled. A restart control generates a
+fresh form for an already-started registration; browser coverage validates the
+outgoing form payload. Thibault has requested real issue/commit/PR writes beyond
+the earlier connection-only scope and explicitly approved real publishing.
+[ADR 005](decisions/005-github-publishing.md) records the dedicated publisher
+credential boundary. Reconnect GitHub to approve write permissions, verify a
+separate target, then use **GitHub publishing** to review and publish. Automatic
+code generation, merge and target deployment remain unavailable.

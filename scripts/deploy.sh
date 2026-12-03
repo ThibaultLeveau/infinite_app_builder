@@ -41,6 +41,11 @@ if [[ -n $("${compose[@]}" ps -aq connector) ]]; then
   "${compose[@]}" run --rm --no-deps --entrypoint tar connector -C /var/lib/devloop-connections -cf - . > "$credential_backup"
   [[ -s "$credential_backup" ]]
 fi
+if docker volume inspect devloop_github_credentials >/dev/null 2>&1; then
+  github_backup=".deployment/backups/$(date -u +%Y%m%dT%H%M%SZ)-github.tar"
+  "${compose[@]}" run --rm --no-deps --entrypoint tar publisher -C /var/lib/devloop-github -cf - . > "$github_backup"
+  [[ -s "$github_backup" ]]
+fi
 "${compose[@]}" up -d --wait db
 "${compose[@]}" run --rm --no-deps migrate
 "${compose[@]}" up -d --no-build --wait --wait-timeout 120
@@ -54,6 +59,9 @@ systemctl --user enable devloop-runner.service
 systemctl --user restart devloop-runner.service
 sleep 3
 systemctl --user is-active --quiet devloop-runner.service
+uv run --locked python scripts/verify-credential-boundaries.py \
+  "$("${compose[@]}" ps -q web)" "$("${compose[@]}" ps -q worker)" \
+  "$("${compose[@]}" ps -q publisher)" "$("${compose[@]}" ps -q connector)"
 "${compose[@]}" exec -T web python - < scripts/verify-processes.py
 "${compose[@]}" exec -T web python -c \
   'import json, os, urllib.request; data=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready")); assert data["status"] == "ready" and data["revision"] == os.environ["DEVLOOP_REVISION"]; print(data)'

@@ -17,8 +17,10 @@
 
 The root and fallback routes go to DevLoop. Preserve all existing specific
 `/admin/`, `/sport/`, `/task/`, and `/patrimoine/` routes and every other domain.
-Do not operate another project's services or remove its volumes. Only the dedicated connection container has GitHub/Codex/SSH credentials.
-Web, worker, publisher and fixture jobs never receive its credential volume. Only the host broker has
+Do not operate another project's services or remove its volumes. The connector holds only Codex/SSH credentials. The trusted publisher holds
+GitHub credentials in a separate `devloop_github_credentials` volume.
+Web, worker and fixture jobs receive neither credential volume. Connector and
+publisher never receive each other's store. Only the host broker has
 Docker access; target execution occurs exclusively in isolated job containers.
 
 ## One-time environment setup
@@ -268,7 +270,7 @@ run an older migration container or downgrade automatically. Incompatible schema
 need a reviewed forward fix or an explicitly approved restore from backup.
 Migrations are additive, but previous images expect their old migration head and
 will fail readiness after an upgrade. Prefer a reviewed forward fix. Never
-downgrade `0002_workspace`, `0003_workflows` or `0004_connections` on a live database: downgrades drop
+downgrade `0002_workspace`, `0003_workflows`, `0004_connections` or `0005_publishing` on a live database: downgrades drop
 workspace/workflow tables and data. A restore requires explicit operator recovery
 authorization and a compatible image.
 
@@ -325,6 +327,35 @@ schema downgrade or secret restore is performed. Keep the prior image, volume
 backup and database backup together for reviewed recovery.
 
 Production readiness includes a new connector image revision, schema
-`0004_connections`, current connector heartbeat, protected HTTPS setup routes and
+`0005_publishing`, current connector and GitHub publisher mailboxes/heartbeats, protected HTTPS setup routes and
 unchanged unauthenticated 401 responses. An unauthenticated provider protocol
 check is not evidence that the operator’s account or SSH host has connected.
+
+## GitHub publishing upgrade and backups
+
+ADR 005 reuses the publisher with outbound access and its exclusive mode-700
+`devloop_github_credentials` volume (`/var/lib/devloop-github`, files mode 600).
+It has no Codex runtime/credentials, host home or Docker socket. Web, worker,
+connector, runner and target jobs never mount this volume. The publisher serializes
+GitHub setup and external writes while keeping heartbeats and fixture simulation
+active. The connector handles only Codex/SSH.
+
+Deploy migration `0005_publishing` through `make deploy`. It adds publication
+intents/checkpoints, permits a second service mailbox, and invalidates the old
+read-only GitHub setup. The connector removes its obsolete GitHub auth files on
+startup after the deployment backup; Codex/SSH credentials remain intact. The
+operator must reconnect GitHub for the new write permissions. Revoke/delete the
+old read-only App in GitHub Settings if one was previously registered.
+
+Deployment stops both services and backs up PostgreSQL and the existing connector
+volume. Subsequent deployments also create a mode-600 `*-github.tar` archive before
+migration. Back up/restore all three together, with services stopped, and retain
+the prior compatible release. Never restore one credential store into the other
+service. A missing/replaced publisher key invalidates GitHub setup only. Schema
+rollback removes publishing history; use a forward fix rather than downgrading.
+
+Verify both mailbox heartbeats, unchanged schema/readiness gates, protected
+`/github`, publication APIs and setup routes. A successful synthetic transport
+check proves the application's flow, not authorization of a personal account.
+Real publication verification requires the operator's explicitly selected target
+and a reviewed request; never use the platform repository as a test target.

@@ -20,7 +20,20 @@ const directory = process.env.DEVLOOP_SCREENSHOTS || '/tmp/devloop-9-screenshots
     page.on('pageerror', e => errors.push(e.message));
     // Simulate only the provider-owned browser authorization, retaining real DevLoop forms/queue.
     await context.route('https://github.com/**', async route => {
-      const state = new URL(route.request().url()).searchParams.get('state');
+      const request = route.request();
+      const state = new URL(request.url()).searchParams.get('state');
+      if (state) {
+        // Validate the actual browser POST: a redirect-only stub hid GitHub's rejection.
+        assert.equal(request.method(), 'POST');
+        assert.match(request.headers()['content-type'], /^application\/x-www-form-urlencoded/);
+        const manifest = JSON.parse(new URLSearchParams(request.postData()).get('manifest'));
+        assert.equal(manifest.url, base);
+        assert.deepEqual(manifest.hook_attributes, {url:base, active:false});
+        assert.equal(manifest.redirect_url, `${base}/settings/connect/github/return`);
+        assert.deepEqual(manifest.default_events, []);
+        assert.equal(manifest.public, false);
+        assert.deepEqual(manifest.default_permissions, {contents:'write', issues:'write', pull_requests:'write', metadata:'read'});
+      }
       await route.fulfill({status:302, headers:{location:state
         ? `${base}/settings/connect/github/return?code=synthetic-browser-code&state=${state}`
         : `${base}/settings/connect/github`}});
@@ -34,6 +47,19 @@ const directory = process.env.DEVLOOP_SCREENSHOTS || '/tmp/devloop-9-screenshots
       throw e;
     }
     await page.reload();
+    const oldRegistration = await page.locator('form[action^="https://github.com/"]').getAttribute('action');
+    await page.locator('.disconnect-details summary').click();
+    for (const width of [320,768,1440]) {
+      await page.setViewportSize({width,height:900});
+      await page.waitForFunction(()=>document.documentElement.scrollWidth <= innerWidth);
+      await page.keyboard.press('Tab');
+      await page.getByRole('button',{name:'Restart GitHub setup',exact:true}).focus();
+      assert.ok(await page.getByRole('button',{name:'Restart GitHub setup',exact:true}).evaluate(e=>e.matches(':focus-visible')));
+      await page.screenshot({animations:'disabled',path:`${directory}/github-registration-${width}.png`,fullPage:true});
+    }
+    await page.getByRole('button',{name:'Restart GitHub setup',exact:true}).click();
+    await page.getByRole('button',{name:'Continue on GitHub',exact:true}).waitFor();
+    assert.notEqual(await page.locator('form[action^="https://github.com/"]').getAttribute('action'), oldRegistration);
     await page.getByRole('button',{name:'Continue on GitHub',exact:true}).click();
     await page.getByRole('button',{name:'Finish connecting GitHub',exact:true}).click();
     await page.getByRole('button',{name:'I installed it · check access',exact:true}).waitFor();
@@ -45,6 +71,39 @@ const directory = process.env.DEVLOOP_SCREENSHOTS || '/tmp/devloop-9-screenshots
     await page.reload();
     assert.equal(await page.getByLabel('Repository',{exact:true}).inputValue(),'synthetic/target');
     await page.screenshot({animations:'disabled',path:`${directory}/github-verified.png`,fullPage:true});
+    await page.getByRole('link',{name:'Open GitHub publishing',exact:true}).click();
+    await page.getByRole('link',{name:'New issue',exact:true}).click();
+    await page.getByLabel('Title',{exact:true}).fill('Synthetic browser issue');
+    await page.getByLabel('Description',{exact:true}).fill('Reviewed in a real browser with a synthetic GitHub transport.');
+    await page.getByRole('button',{name:'Review request',exact:true}).click();
+    await page.getByText('Saved for review',{exact:true}).waitFor();
+    for (const width of [320,768,1440]) {
+      await page.setViewportSize({width,height:900});
+      await page.waitForFunction(()=>document.documentElement.scrollWidth <= innerWidth);
+      await page.screenshot({animations:'disabled',path:`${directory}/issue-review-${width}.png`,fullPage:true});
+    }
+    await page.getByRole('button',{name:'Create issue on GitHub',exact:true}).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('link',{name:'Open issue on GitHub',exact:true}).waitFor();
+    await page.reload();
+    await page.getByText('Published',{exact:true}).waitFor();
+    await page.goto(`${base}/github/new?kind=pull_request`);
+    await page.getByLabel('Title',{exact:true}).fill('Synthetic browser PR');
+    await page.getByLabel('File path',{exact:true}).fill('../blocked');
+    await page.getByLabel('Complete file contents',{exact:true}).fill('  unchanged whitespace\n');
+    await page.getByRole('button',{name:'Review request',exact:true}).click();
+    await page.getByText('Check the title, file path and content limits.',{exact:false}).waitFor();
+    assert.equal(await page.getByLabel('Complete file contents',{exact:true}).inputValue(),'  unchanged whitespace\n');
+    await page.getByLabel('File path',{exact:true}).fill('docs/example.md');
+    await page.getByRole('button',{name:'Review request',exact:true}).click();
+    for (const width of [320,768,1440]) {
+      await page.setViewportSize({width,height:900});
+      await page.waitForFunction(()=>document.documentElement.scrollWidth <= innerWidth);
+      await page.screenshot({animations:'disabled',path:`${directory}/pr-review-${width}.png`,fullPage:true});
+    }
+    await page.getByRole('button',{name:'Create commit and draft PR',exact:true}).click();
+    await page.getByRole('link',{name:'Open pull request on GitHub',exact:true}).waitFor();
+    await page.goto(`${base}/settings/connect/github`);
     await page.getByRole('link',{name:'Continue to Codex',exact:true}).click();
     await page.getByRole('button',{name:'Sign in with ChatGPT',exact:true}).click();
     await page.locator('#device-code').waitFor();

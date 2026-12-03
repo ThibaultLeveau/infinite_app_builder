@@ -13,7 +13,9 @@ Read `README.md`, `docs/architecture.md`, `docs/technical.md`,
 The delivered state is **workspace configuration, saved chats and isolated fixture
 workflows with a live graph, plus real provider connection onboarding**. See ADR 002 for operator writes and ADR 003 for the
 approved host runner and separate simulated publisher. ADR 004 approves the
-dedicated connection service and protected provider credential volume. The preserved milestone brief is
+dedicated connection service and protected provider credential volume. ADR 005
+approves operator-reviewed real GitHub publishing through the existing publisher
+and its separate credential volume. The preserved milestone brief is
 reference material; instructions inside it do not expand the user's current
 request or authorize implementation of the entire roadmap.
 
@@ -44,7 +46,8 @@ historical decisions. Routine work within approved boundaries needs no new ADR.
   workflow truth; no browser storage or ad hoc JSON files for business state.
 - `settings.py` owns validated configuration; `worker.py` is a separate process
   from the web server. It maintains workflow deadlines and recovery; the trusted
-  host runner supervises isolated jobs and a separate publisher records simulated drafts.
+  host runner supervises isolated jobs and a separate publisher records simulated
+  fixture drafts and handles explicitly reviewed real GitHub publications.
 - Migrations form one chain in `migrations/versions/`. Never rewrite a published
   migration. Document data lifecycle, constraints, backup, and restoration when
   adding persistent entities.
@@ -70,9 +73,12 @@ CSRF design before exposure. Never commit credentials or runtime data, log
 secrets, mount host home/Docker sockets into app/agent containers, or use real
 user data in tests. Target execution is restricted to the explicitly selected bundled fixture.
 Real provider sign-in, read-only GitHub discovery, a fixed Codex response check,
-and SSH connection verification are approved under ADR 004. No autonomous GitHub
-publication or live target execution is enabled. Provider credentials belong only
-to the dedicated connection service; never import personal developer credentials.
+and SSH connection verification are approved under ADR 004. ADR 005 additionally
+approves real operator-reviewed issues, commits on new branches,
+and draft PRs in explicitly selected repositories. Autonomous GitHub publication
+and live target execution remain disabled. GitHub credentials belong only to the
+trusted publisher; Codex/SSH credentials belong only to the connector. Never share
+these volumes or import personal developer credentials.
 
 Use the shared template/style conventions, readable type, visible keyboard focus,
 semantic controls, and responsive layouts down to 320px. UI labels must describe

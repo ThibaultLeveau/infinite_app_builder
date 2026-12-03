@@ -49,7 +49,7 @@ class ConnectionJob(Identity, Base):
 
 class ConnectionService(Base):
     __tablename__ = "connection_service"
-    __table_args__ = (CheckConstraint("id = 1"),)
+    __table_args__ = (CheckConstraint("id IN (1,2)"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     public_key: Mapped[str] = mapped_column(Text)
     revision: Mapped[str] = mapped_column(String(100))

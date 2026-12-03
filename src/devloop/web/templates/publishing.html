@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}GitHub publishing{% endblock %}{% block main_class %}narrow publication-page{% endblock %}
+{% block actions %}<span class="badge connection-mode">Live GitHub</span>{% endblock %}
+{% block breadcrumb %}<a href="/settings">Integrations</a><span class="separator">/</span><span>GitHub publishing</span>{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Publish to GitHub</h1><p class="muted">Create an issue, or turn file changes into a commit and draft pull request.</p></div></div>
+{% if connection.status == 'connected' and connection.details.get('repository') and connection.details.get('write_access') and connection.verification_current and connection.service_available %}
+<p>Repository: <strong>{{ connection.details.repository }}</strong></p><p>Review every request before publishing it. Existing repository workflows may run when a branch or pull request is created.</p>
+<div class="form-actions"><a class="button primary" href="/github/new?kind=issue">New issue</a><a class="button secondary" href="/github/new?kind=pull_request">New draft pull request</a></div>
+{% else %}<div class="notice">Connect GitHub, approve write access and verify your selected repository before publishing. <a href="/settings/connect/github">Open GitHub setup</a>.</div>{% endif %}
+<section class="setup-panel"><h2>Recent requests</h2>{% if publications %}<ul class="publication-list">{% for item in publications %}<li><a href="/github/{{ item.id }}">{{ item.title }}</a><span class="muted">{{ item.repository }} · {{ {'draft':'Saved for review','queued':'Queued','running':'Publishing','completed':'Published','attention':'Needs attention'}[item.status] }}</span></li>{% endfor %}</ul>{% else %}<p>No publishing requests yet.</p>{% endif %}</section>
+<p><a href="/documentation/integrations/#publish-to-github">Publishing guide and recovery</a></p>
+{% endblock %}

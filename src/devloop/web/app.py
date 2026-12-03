@@ -17,11 +17,13 @@ from devloop import __version__
 from devloop.settings import Settings
 from devloop.storage.connections import ConnectionRepository
 from devloop.storage.database import database_ready, make_engine
+from devloop.storage.publishing import PublicationRepository
 from devloop.storage.runs import RunRepository
 from devloop.storage.workspace import WorkspaceError, WorkspaceRepository
-from devloop.web import api, connections, pages, workflows
+from devloop.web import api, connections, pages, publishing, workflows
 from devloop.web.security import MAX_BODY_BYTES, OperatorAccess
 from devloop.workflow.connections import Connections
+from devloop.workflow.publishing import Publishing
 from devloop.workflow.runs import Workflows
 from devloop.workflow.workspace import Workspace
 
@@ -37,6 +39,7 @@ class PlatformStatus(BaseModel):
     execution_scope: Literal["fixture_only"] = "fixture_only"
     live_execution_enabled: bool = False
     live_connections_enabled: bool = True
+    operator_github_publishing_enabled: bool = True
     version: str = __version__
     revision: str
 
@@ -61,7 +64,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description=(
             "Projects, folders, saved chats, integration profiles and loop settings. "
             "Bounded fixture workflows with deterministic agents and isolated checks. "
-            "Real provider connections; live coding/publication unavailable. "
+            "Real provider connections and operator-reviewed GitHub publishing; "
+            "live coding unavailable. "
             "Mutations require operator access, "
             "CSRF protection (or an operator API key), and an Idempotency-Key UUID."
         ),
@@ -71,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
         max_body_size=MAX_BODY_BYTES,
     )
+    app.state.publishing = Publishing(PublicationRepository(engine))
     app.state.settings = settings
     app.state.engine = engine
     app.state.workspace = Workspace(WorkspaceRepository(engine))
@@ -140,6 +145,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pages.router)
     app.include_router(workflows.router)
     app.include_router(connections.router)
+    app.include_router(publishing.router)
 
     @app.get("/health/live", response_model=Health, tags=["Health"])
     def live():

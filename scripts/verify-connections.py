@@ -44,7 +44,13 @@ assert request("/api/v1/connections")["service_available"]
 assert run("github", "start")["status"] == "needs_action"
 challenge = request("/api/v1/connections/github/challenge")["data"]
 manifest = json.loads(challenge["manifest"])
-assert manifest["default_permissions"] == {"contents": "read", "metadata": "read"}
+assert manifest["default_permissions"] == {
+    "contents": "write",
+    "issues": "write",
+    "pull_requests": "write",
+    "metadata": "read",
+}
+assert manifest["hook_attributes"] == {"url": manifest["url"], "active": False}
 assert not manifest["public"]
 assert run("github", "disconnect")["status"] == "disconnected"
 ssh = run(
