@@ -84,3 +84,13 @@ the earlier connection-only scope and explicitly approved real publishing.
 credential boundary. Reconnect GitHub to approve write permissions, verify a
 separate target, then use **GitHub publishing** to review and publish. Automatic
 code generation, merge and target deployment remain unavailable.
+
+## SSH setup follow-up
+
+Issue #9 tracks an authorization failure when an existing `authorized_keys` file
+had no final newline. The copyable command now starts each key on its own line,
+repairs file/directory permissions and remains safe to rerun. Resumed setup uses
+the updated command without rotating the dedicated key. Verification separates
+key rejection from directory and Git failures, with authored recovery messages.
+The real OpenSSH regression executes the actual setup command as the selected
+user against an existing unterminated key and verifies both keys still work.

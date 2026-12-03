@@ -5,6 +5,7 @@ import re
 
 from devloop.storage.workspace import WorkspaceError
 from devloop.workflow import connections_contracts as c
+from devloop.workflow.ssh_setup import ssh_setup_command
 
 
 class Connections:
@@ -12,7 +13,15 @@ class Connections:
         self.repository = repository
 
     def snapshot(self):
-        return c.ConnectionsView(**self.repository.snapshot())
+        result = c.ConnectionsView(**self.repository.snapshot())
+        for connection in result.connections:
+            if connection.kind == "ssh" and (public := connection.details.get("public_key")):
+                # Refresh instructions for keys created by an earlier release as well.
+                connection.details = {
+                    **connection.details,
+                    "setup_command": ssh_setup_command(public),
+                }
+        return result
 
     def challenge(self, kind):
         return c.SetupChallenge(**self.repository.challenge(kind))
