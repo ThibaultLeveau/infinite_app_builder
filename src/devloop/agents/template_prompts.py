@@ -44,7 +44,10 @@ DEVELOPMENT = (
 
 REVIEW = (
     "Review the entire candidate diff against the objective, issue and exact-revision test "
-    "evidence. Check correctness, security, regressions, accessibility and documentation. "
+    "evidence. source contains current files; base_contents_of_changed_files contains the "
+    "original contents for every changed path (null for additions, absent source for deletions), "
+    "against base_revision, including earlier revision attempts. "
+    "Check correctness, security, regressions, accessibility and documentation. "
     "Return actionable findings or an evidence-backed pass. A model review cannot bypass "
     "required GitHub approvals or grant deployment permission."
 )

@@ -1,6 +1,72 @@
 import pytest
 
-from devloop.workflow.development import advance, digest
+from devloop.workflow.development import advance, digest, model_context
+
+
+def test_review_context_preserves_full_base_across_revisions_without_connection_secrets():
+    base = {"index.html": "original", "removed.txt": "deleted", "unchanged.txt": "kept"}
+    context = {"source": base, "base_sha": "a" * 40, "credential": "private-context"}
+    advance(
+        "develop",
+        {
+            "summary": "First change",
+            "files": [
+                {"path": "index.html", "content": "first attempt"},
+                {"path": "removed.txt", "content": None},
+                {"path": "empty.txt", "content": ""},
+                {"path": "game.test.mjs", "content": "behavioral test"},
+            ],
+        },
+        context,
+        iteration=1,
+        max_iterations=3,
+    )
+    advance(
+        "develop",
+        {"summary": "Revision", "files": [{"path": "index.html", "content": "final"}]},
+        context,
+        iteration=2,
+        max_iterations=3,
+    )
+    cycle = {
+        "objective": "Game",
+        "instruction": "Keep scope",
+        "stage": "review",
+        "template_id": "continuous_improvement",
+        "context": context,
+        "config": {"credential": "private-config"},
+    }
+    model = model_context(cycle)
+    assert model["base_revision"] == "a" * 40
+    assert model["source"]["index.html"] == "final"
+    assert model["base_contents_of_changed_files"] == {
+        "index.html": "original",
+        "removed.txt": "deleted",
+        "empty.txt": None,
+        "game.test.mjs": None,
+    }
+    restored = dict(model["source"])
+    for path, before in model["base_contents_of_changed_files"].items():
+        if before is None:
+            del restored[path]
+        else:
+            restored[path] = before
+    assert restored == base
+    assert "private-" not in repr(model)
+    assert context["source"] == base
+
+
+def test_planning_context_has_no_changes_before_a_candidate_exists():
+    cycle = {
+        "objective": "Game",
+        "instruction": "",
+        "stage": "plan",
+        "template_id": "continuous_improvement",
+        "context": {"source": {"README.md": "Initial"}, "base_sha": "b" * 40},
+    }
+    model = model_context(cycle)
+    assert model["source"] == {"README.md": "Initial"}
+    assert model["base_contents_of_changed_files"] == {}
 
 
 def test_release_cannot_skip_candidate_checks_or_mismatch_revision():

@@ -65,7 +65,7 @@ per project; no checkout or target execution starts. Existing project data and
 credentials remain in place. [ADR 006](decisions/006-project-sources.md) records the
 scope and existing-boundary implementation.
 
-## Workflow templates and continuous development — current delivery
+## Workflow templates and continuous development — delivered
 
 Five [versioned templates](workflow-templates.md) describe continuous improvement,
 feature delivery, bug repair, quality/tests and performance. Each can be selected
@@ -74,7 +74,11 @@ branch, development, tests, PR, protected merge, server deployment and repetitio
 The worker schedules bounded durable cycles through Codex, isolated static checks,
 GitHub release gates and a fixed SSH recipe. [ADR 007](decisions/007-continuous-development.md)
 records approval and Beauf Land as the selected target. Issue #16 records actual
-checks, deployment and real end-to-end verification.
+checks, deployment and real end-to-end verification. The first Beauf Land issue,
+PR, protected merge and HTTPS release completed through the engine; another cycle
+started automatically. The live game supports keyboard/touch mowing, completion
+and replay. Review context preserves changes against the original pinned base;
+feature-specific checks run within the existing isolated test recipe.
 
 ## Later possibilities
 

@@ -22,7 +22,7 @@ Local JavaScript/SVG adds the live graph without a frontend framework.
 | `runner.py`, `execution/docker.py` | Trusted host broker supervising bounded disposable containers |
 | `execution/fixture_job.py`, `execution/fixture/` | Deterministic fixture agents, actual Git and subprocess checks; executed only inside isolated jobs |
 | `publisher.py` | Trusted GitHub setup/publication and separate simulated fixture publication |
-| `agents/` | Bounded role contracts and prompts; no connected model provider |
+| `agents/` | Bounded fixture and live role contracts and prompts; provider I/O belongs to integrations |
 | `integrations/`, `connector.py` | Real connection adapters, protected credential files and bounded background operations |
 | `docs_theme/` | Matching MkDocs layout, CSS and local search |
 
@@ -380,6 +380,25 @@ protocol input/output/events. Usage notifications accumulate durably, including
 reconciled invocations; reported limits cancel the turn. No usage report means no
 accepted result. Source/instructions reach Codex; provider configuration and
 credentials do not enter model context or the subprocess environment.
+
+Model context contains the current candidate plus the pinned base revision and
+original contents of every changed path (`null` for additions; a path absent
+from current source is deleted). This reconstructs the complete change set across
+revision attempts without trusting a model-written diff. Unchanged files are sent
+once. Connection configuration/checkpoints are excluded. The existing 1.5 MB
+encoded prompt limit still applies; oversized source/review context stops for
+attention instead of silently truncating the diff.
+
+Roles receive the verifier's actual capabilities. Generic browser checks do not
+prove feature-specific behavior or visual readability; stored screenshot hashes
+are not inspected images. Target `*.test.mjs` files may make additional browser
+assertions within the existing isolated Node test process: use `createRequire`
+from `node:module` for `/opt/browser/node_modules/playwright-core`, Chromium at
+`/usr/bin/chromium` and the fixed runner launch flags. Only container-local source
+and loopback HTTP are available. Close resources and leave candidate files
+unchanged; the entire Node test command has a 30-second limit. Report assertions
+through TAP, never fabricated execution or visual-inspection claims. Model roles
+remain tools-disabled; the runner alone executes target code.
 
 The connector opts out of redundant text/reasoning fragments and discards any
 that still arrive, after rejecting server requests and accounting for usage.

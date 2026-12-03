@@ -1,13 +1,13 @@
 # Next steps
 
-## Active request: five templates and continuous improvement
+## Delivered: five templates and continuous improvement
 
 [Issue #16](https://github.com/ThibaultLeveau/infinite_app_builder/issues/16) tracks
 Thibault's objective: five templates, including application objective →
 orchestrator → analysis → GitHub issue → branch/development/tests/PR → merge →
 server deployment → repeat until paused. Configuration alone is not completion.
 
-The branch implements [five template recipes](workflow-templates.md), their API
+The deployed platform implements [five template recipes](workflow-templates.md), their API
 catalog, saved objectives and the approved static application workflow. Migration
 0007 extends loop settings; 0008 adds development loops, cycles and leased jobs.
 The existing worker schedules bounded cycles, the connector generates validated
@@ -17,23 +17,31 @@ release recipe. Continuous improvement repeats; the other templates run one cycl
 
 Thibault explicitly approved this architecture. [ADR 007](decisions/007-continuous-development.md)
 records the decision; do not ask for it again. The selected real target is the
-separate empty repository `ThibaultLeveau/beauf_land`: a browser game where a man
+separate repository `ThibaultLeveau/beauf_land` (empty when selected): a browser game where a man
 mows his garden. The selected server directory is `/home/deploy/projects/beauf_land`
 and its public origin is `https://beauf.thibault-leveau.com`.
 
-The initial implementation was merged in PR #17; PR #18 accepts read or write
-grants for check/status reads while keeping issued tokens restricted to read.
-Beauf Land's configuration, DNS/TLS and installed GitHub permissions are verified.
-Its first real cycle initialized the empty repository, completed Codex planning
-and analysis, and created issue #1 with a dedicated branch. Development then hit
-the retained-event limit before completing. The streaming follow-up discards
-redundant fragments and separates bounded protocol traffic from final output.
-Reconcile that cycle after deployment, retaining its issue, branch and budgets.
-The game has not yet been published or deployed; release and repeat-cycle
-verification remain outstanding.
-Consult issue #16 for current permissions, checks, review, PR/CI, deployment and
-application-cycle evidence. Do not claim a running autonomous workflow until it
-has executed and deployed the selected target.
+The implementation was merged in PR #17; PR #18 accepts read or write grants
+for check/status reads while keeping issued tokens restricted to read. PR #19
+handles bounded Codex streams without retaining redundant fragments. GitHub
+installation permissions, DNS and TLS have been verified.
+
+**Beauf Land is playable at <https://beauf.thibault-leveau.com>.** The first real
+cycle created target issue #1 and PR #2, merged revision
+`9c8ba67a2bb39fecd8c67dcd2e0dab955dfea63f`, and verified its SSH deployment and
+public HTTPS content. Eight behavioral tests and generic browser checks passed.
+Additional isolated browser journeys on byte-matched public files verified
+keyboard hold/release, the entire 192-square lawn, victory and replay at
+320/768/1440px, plus touch hold/release at 320px.
+
+The next cycle started automatically and selected four-direction gardener/mower
+orientation. Its review exposed missing base context; model roles now receive
+all original changed-file contents against the pinned base, including changes
+from earlier attempts. They also receive the existing isolated test capabilities
+and their limits. Missing evidence remains a review finding and cannot authorize
+release. Consult [issue #16](https://github.com/ThibaultLeveau/infinite_app_builder/issues/16)
+and the project's Development page for subsequent cycle, release and maintenance
+state; this guide is not a live execution log.
 
 ## Existing delivery and operation
 

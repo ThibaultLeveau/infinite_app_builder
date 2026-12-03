@@ -66,13 +66,42 @@ def role_instruction(stage, template_id):
 
 def model_context(cycle):
     context = cycle["context"]
+    base = context.get("source", {})
+    source = context.get("candidate", base)
     # Only relevant non-secret work context reaches a model, never connection config.
     return {
         "objective": cycle["objective"],
         "instruction": cycle["instruction"],
         "stage": cycle["stage"],
         "template_id": cycle["template_id"],
-        "source": context.get("candidate", context.get("source", {})),
+        "source": source,
+        "base_revision": context.get("base_sha"),
+        # Together with source, this is a lossless change set against the original
+        # pinned base, including additions/deletions and earlier revision attempts.
+        "base_contents_of_changed_files": {
+            path: base.get(path)
+            for path in sorted(base.keys() | source.keys())
+            if base.get(path) != source.get(path)
+        },
+        "verification_capabilities": {
+            "node": "node --test --test-reporter=tap *.test.mjs in /work; 30-second limit",
+            "browser": (
+                "Fixed generic browser checks cover loading, local resources, main region, "
+                "keyboard/touch activation, errors and overflow at 320/768/1440px. "
+                "Screenshot hashes are metadata, not visual inspection. Feature-specific "
+                "browser assertions can run in *.test.mjs using createRequire from node:module "
+                "to load "
+                "/opt/browser/node_modules/playwright-core, executablePath /usr/bin/chromium, "
+                "args --no-sandbox --disable-dev-shm-usage --disable-gpu. Serve only /work "
+                "on 127.0.0.1 or fulfill requests from its files; no external network. Close "
+                "browsers/servers, leave source files unchanged, and keep evidence in TAP."
+            ),
+            "execution": (
+                "Only the isolated runner executes tests. Model roles have no tools. "
+                "Use observable, testable acceptance criteria. Never claim an unexecuted "
+                "test or human visual inspection; missing proof remains a review finding."
+            ),
+        },
         "plan": context.get("plan"),
         "analysis": context.get("analyse"),
         "issue": context.get("issue"),
