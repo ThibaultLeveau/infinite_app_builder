@@ -97,13 +97,6 @@ class SSH:
             }
         if not self.store.read("ssh-key"):
             raise ConnectionFailure("Create a dedicated SSH key before checking this server.")
-        address = self.resolve(config["host"])
-        progress.check()
-        _, scanned = self.execute(
-            ["ssh-keyscan", "-T", "5", "-p", str(config["port"]), "-t", "ed25519", address]
-        )
-        known = host_key(scanned, config["host_fingerprint"])
-        progress.check()
         probe = (
             'test -d "$1" || { printf "DEVLOOP_SSH_DIRECTORY_MISSING\\n"; exit 20; }; '
             'test -w "$1" && test -x "$1" || '
@@ -117,52 +110,7 @@ class SSH:
         )
         if action == "directories":
             remote = remote_listing(config, job["inputs"]["path"])
-        with tempfile.NamedTemporaryFile(mode="w", dir=self.store.root) as file:
-            file.write(known)
-            file.flush()
-            args = [
-                "ssh",
-                "-F",
-                "/dev/null",
-                "-T",
-                "-p",
-                str(config["port"]),
-                "-i",
-                str(self.store.path("ssh-key")),
-                "-l",
-                config["username"],
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "LogLevel=ERROR",
-                "-o",
-                "IdentitiesOnly=yes",
-                "-o",
-                "IdentityAgent=none",
-                "-o",
-                "StrictHostKeyChecking=yes",
-                "-o",
-                "HostKeyAlias=devloop-target",
-                "-o",
-                "UserKnownHostsFile=" + file.name,
-                "-o",
-                "GlobalKnownHostsFile=/dev/null",
-                "-o",
-                "ConnectTimeout=8",
-                "-o",
-                "ConnectionAttempts=1",
-                "-o",
-                "ClearAllForwardings=yes",
-                "-o",
-                "ForwardAgent=no",
-                "-o",
-                "PermitLocalCommand=no",
-                "-o",
-                "RequestTTY=no",
-                address,
-                remote,
-            ]
-            code, output = self.execute(args, include_stderr=True)
+        code, output = self.transport(config, progress, remote)
         if code == 255 and b"Permission denied" in output:
             raise ConnectionFailure(
                 "The server rejected DevLoop's SSH key. Run the authorization command "
@@ -212,3 +160,58 @@ class SSH:
             },
             config=config,
         )
+
+    def transport(self, config, lease, remote, **options):
+        address = self.resolve(config["host"])
+        lease.check()
+        _, scanned = self.execute(
+            ["ssh-keyscan", "-T", "5", "-p", str(config["port"]), "-t", "ed25519", address]
+        )
+        known = host_key(scanned, config["host_fingerprint"])
+        lease.check()
+        with tempfile.NamedTemporaryFile(mode="w", dir=self.store.root) as file:
+            file.write(known)
+            file.flush()
+            args = [
+                "ssh",
+                "-F",
+                "/dev/null",
+                "-T",
+                "-p",
+                str(config["port"]),
+                "-i",
+                str(self.store.path("ssh-key")),
+                "-l",
+                config["username"],
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "LogLevel=ERROR",
+                "-o",
+                "IdentitiesOnly=yes",
+                "-o",
+                "IdentityAgent=none",
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-o",
+                "HostKeyAlias=devloop-target",
+                "-o",
+                "UserKnownHostsFile=" + file.name,
+                "-o",
+                "GlobalKnownHostsFile=/dev/null",
+                "-o",
+                "ConnectTimeout=8",
+                "-o",
+                "ConnectionAttempts=1",
+                "-o",
+                "ClearAllForwardings=yes",
+                "-o",
+                "ForwardAgent=no",
+                "-o",
+                "PermitLocalCommand=no",
+                "-o",
+                "RequestTTY=no",
+                address,
+                remote,
+            ]
+            return self.execute(args, include_stderr=True, **options)

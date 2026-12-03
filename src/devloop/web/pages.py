@@ -14,6 +14,7 @@ from devloop import __version__
 from devloop.storage.workspace import WorkspaceError
 from devloop.web.api import Service
 from devloop.workflow import contracts as c
+from devloop.workflow.templates import TEMPLATES, get_template
 
 router = APIRouter(include_in_schema=False)
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -295,12 +296,21 @@ def update_chat(chat_id: UUID, request: Request, form: Submission, service: Serv
 
 
 @router.get("/projects/{project_id}/loop")
-def loop_page(project_id: UUID, request: Request, service: Service, saved: bool = False):
+def loop_page(
+    project_id: UUID, request: Request, service: Service, saved: bool = False, template: str = ""
+):
+    values = service.loop(project_id).model_dump()
+    notice = "Loop preferences saved. No run was started." if saved else ""
+    if template:
+        selected = get_template(template)
+        values.update(template_id=selected.id, template_version=selected.version)
+        notice = "Template selected for preview. Save to keep this choice."
     return render(
         request,
         "loop.html",
-        values=service.loop(project_id).model_dump(),
-        notice="Loop preferences saved. No run was started." if saved else "",
+        values=values,
+        workflow_templates=TEMPLATES,
+        notice=notice,
         **project_context(service, project_id),
     )
 
@@ -315,8 +325,15 @@ def save_loop(project_id: UUID, request: Request, form: Submission, service: Ser
         lambda data, key: service.save_loop(project_id, data, key),
         lambda _: f"/projects/{project_id}/loop?saved=true",
         "loop.html",
+        workflow_templates=TEMPLATES,
         **project_context(service, project_id),
     )
+
+
+@router.get("/workflow-templates")
+def template_catalog(request: Request, service: Service, project_id: UUID | None = None):
+    context = project_context(service, project_id) if project_id else {"section": "templates"}
+    return render(request, "workflow_templates.html", workflow_templates=TEMPLATES, **context)
 
 
 @router.get("/settings/profiles")

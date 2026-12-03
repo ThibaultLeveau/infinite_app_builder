@@ -50,6 +50,8 @@ assert manifest["default_permissions"] == {
     "pull_requests": "write",
     "metadata": "read",
     "repository_creation": "write",
+    "checks": "read",
+    "statuses": "read",
 }
 assert manifest["hook_attributes"] == {"url": manifest["url"], "active": False}
 assert not manifest["public"]
@@ -68,5 +70,5 @@ assert "PRIVATE KEY" not in json.dumps(ssh)
 assert run("ssh", "disconnect")["status"] == "disconnected"
 codex = run("codex", "verify")
 assert codex["status"] == "error" and "Sign in" in codex["message"], codex["message"]
-assert request("/api/v1/status")["live_execution_enabled"] is False
+assert request("/api/v1/status")["live_execution_enabled"] is True
 print("PASS connection service: GitHub manifest, SSH key, unauthenticated Codex, cleanup")

@@ -1,0 +1,329 @@
+import os
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from source_fixture import seed
+from sqlalchemy import select
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
+
+from devloop.settings import Settings
+from devloop.storage.connections_models import Connection
+from devloop.storage.database import make_engine
+from devloop.storage.development import DevelopmentRepository
+from devloop.storage.development_models import DevelopmentCycle as Cycle
+from devloop.storage.development_models import DevelopmentJob as Job
+from devloop.storage.development_models import DevelopmentLoop as Loop
+from devloop.storage.runs import RunRepository, db_time
+from devloop.storage.runs_models import Capacity
+from devloop.storage.workspace import WorkspaceError, WorkspaceRepository
+from devloop.web.app import create_app
+from devloop.workflow.contracts import LoopInput
+from devloop.workflow.development import digest
+from devloop.workflow.development_contracts import DevelopmentConfig
+from devloop.workflow.runs import Workflows
+from devloop.workflow.runs_contracts import ControlInput, RunInput
+
+pytestmark = pytest.mark.integration
+BASE, HEAD, MERGED = "a" * 40, "b" * 40, "c" * 40
+FILES = {
+    "index.html": "<main><button>Play</button></main>",
+    "game.test.mjs": "import test from 'node:test';test('synthetic',()=>{});",
+}
+
+
+@pytest.fixture
+def context(monkeypatch):
+    url = os.environ.get("DEVLOOP_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Run make integration with disposable PostgreSQL")
+    assert make_url(url).database == "devloop_test"
+    monkeypatch.setenv("DEVLOOP_DATABASE_URL", url)
+    command.upgrade(Config("alembic.ini"), "head")
+    engine = make_engine(Settings(_env_file=None, database_url=url))
+    workspace = WorkspaceRepository(engine)
+    project = workspace.save_project(
+        {"name": "Live synthetic " + str(uuid4()), "description": "", **seed(engine)}, str(uuid4())
+    )["id"]
+    with Session(engine) as session, session.begin():
+        session.get(Capacity, 1).maximum = 1
+        codex = session.get(Connection, "codex")
+        if not codex:
+            codex = Connection(kind="codex", version=1)
+            session.add(codex)
+        codex.status, codex.config = "connected", {"model": "synthetic-model"}
+        codex.details = {"response_verified": True}
+    workspace.save_loop(
+        project,
+        LoopInput(
+            template_id="continuous_improvement",
+            objective="Improve a synthetic mowing game",
+            max_iterations=2,
+            max_runtime_minutes=30,
+            max_concurrency=1,
+        ).model_dump(),
+        str(uuid4()),
+    )
+    repo = DevelopmentRepository(engine)
+    repo.save_config(
+        project,
+        DevelopmentConfig(
+            directory="/srv/synthetic/game",
+            port=18999,
+        ).model_dump(),
+        str(uuid4()),
+    )
+    yield engine, repo, project
+    current = repo.snapshot(project)["loop"]
+    repo.action(project, {"version": current["version"], "action": "stop"}, str(uuid4()))
+    for identity in repo.runner_ids(reaping=True):
+        repo.cleaned(identity)
+    engine.dispose()
+
+
+def action(repo, project, name):
+    return repo.action(
+        project,
+        {"version": repo.snapshot(project)["loop"]["version"], "action": name},
+        str(uuid4()),
+    )
+
+
+def finish(repo, claim, result, **kwargs):
+    job = claim["job"]
+    return repo.finish(job["id"], job["owner"], job["generation"], result, **kwargs)
+
+
+def output(claim):
+    stage, ctx = claim["job"]["stage"], claim["cycle"]["context"]
+    return {
+        "snapshot": {
+            "repository_id": 321,
+            "installation_id": 789,
+            "base_sha": BASE,
+            "source": {},
+            "base_branch": "main",
+        },
+        "plan": {
+            "result": {"summary": "Synthetic plan", "success_criteria": ["Play"], "constraints": []}
+        },
+        "analyse": {
+            "result": {
+                "needs_change": True,
+                "title": "Add mowing",
+                "evidence": "No game yet",
+                "objective_progress": "Playable game",
+                "acceptance_criteria": ["Player can mow"],
+            }
+        },
+        "issue": {"number": 1},
+        "branch": {"branch": "devloop/synthetic", "base_sha": BASE},
+        "develop": {
+            "result": {
+                "summary": "Synthetic fixture",
+                "files": [{"path": p, "content": v} for p, v in FILES.items()],
+            }
+        },
+        "verify": {
+            "source_digest": digest(FILES),
+            "passed": True,
+            "tests_passed": 1,
+            "browser_passed": True,
+            "checks": [{"exit_code": 0}],
+        },
+        "review": {"result": {"passed": True, "summary": "Reviewed fixture", "findings": []}},
+        "publish": {"head_sha": HEAD, "number": 2, "source_digest": digest(FILES)},
+        "merge": {"head_sha": HEAD, "merge_sha": MERGED, "checks_passed": True, "merged": True},
+        "deploy": {"revision": MERGED, "source_digest": ctx.get("candidate_digest"), "ready": True},
+    }[stage]
+
+
+def to_stage(repo, stage):
+    for _ in range(20):
+        for consumer in ("github", "codex", "runner", "ssh"):
+            claim = repo.claim(consumer, "synthetic-owner")
+            if claim:
+                if claim["job"]["stage"] == stage:
+                    return claim
+                assert finish(repo, claim, output(claim), cleaned=consumer == "runner")
+    raise AssertionError("Requested stage never became available")
+
+
+def test_two_cycles_restart_pause_and_idempotent_start(context):
+    engine, repo, project = context
+    assert repo.snapshot(project)["cycles"] == []
+    key, payload = str(uuid4()), {"version": 1, "action": "start"}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: repo.action(project, payload, key), range(4)))
+    assert all(r == results[0] for r in results)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda _: repo.tick(), range(4)))
+    assert len(repo.snapshot(project)["cycles"]) == 1
+    claim = to_stage(repo, "plan")
+    action(repo, project, "pause")
+    assert finish(repo, claim, output(claim))
+    assert repo.claim("codex", "paused") is None
+    repo = DevelopmentRepository(engine)
+    action(repo, project, "resume")
+    deploy = to_stage(repo, "deploy")
+    assert finish(repo, deploy, output(deploy))
+    repo.tick()
+    assert len(repo.snapshot(project)["cycles"]) == 1  # bounded repeat delay
+    with Session(engine) as session, session.begin():
+        session.get(Loop, project).next_cycle_at = db_time(session) - timedelta(seconds=1)
+    repo.tick()
+    second = to_stage(repo, "analyse")
+    assert second["cycle"]["number"] == 2
+    assert second["cycle"]["context"]["previous_cycles"][0]["state"] == "succeeded"
+    no_change = {
+        "result": {
+            "needs_change": False,
+            "title": "Nothing pending",
+            "evidence": "Synthetic idle",
+            "objective_progress": "Complete",
+            "acceptance_criteria": [],
+        }
+    }
+    assert finish(repo, second, no_change)
+    snap = repo.snapshot(project)
+    assert snap["cycles"][0]["state"] == "idle"
+    assert snap["loop"]["state"] == "running"
+    assert snap["loop"]["next_cycle_at"] > snap["cycles"][0]["finished_at"]
+
+
+def test_runner_expiry_retains_shared_capacity_and_fences_old_owner(context):
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "verify")
+    job = claim["job"]
+    fixtures = RunRepository(engine)
+    flows = Workflows(fixtures)
+    run = flows.create(project, RunInput(), uuid4())
+    assert fixtures.capacity()["occupied"] == 1
+    assert fixtures.claim("fixture-owner") is None
+    with Session(engine) as session, session.begin():
+        session.get(Job, job["id"]).lease_until = db_time(session) - timedelta(seconds=1)
+    repo.tick()
+    assert repo.runner_ids(reaping=True) == {job["id"]}
+    assert fixtures.claim("fixture-owner") is None
+    assert not repo.progress(job["id"], job["owner"], job["generation"])
+    with pytest.raises(WorkspaceError):
+        action(repo, project, "reconcile")
+    repo.cleaned(job["id"])
+    action(repo, project, "reconcile")
+    fixture = fixtures.claim("fixture-owner")
+    assert fixture
+    assert repo.claim("runner", "replacement") is None
+    flows.control(
+        run.id, ControlInput(action="cancel", version=flows.snapshot(run.id).run.version), uuid4()
+    )
+    fixtures.cleanup(fixture["attempt"]["id"], "Synthetic cleanup")
+    replacement = repo.claim("runner", "replacement")
+    assert replacement["job"]["generation"] == 2
+    assert not finish(repo, claim, output(claim), cleaned=True)
+    assert finish(repo, replacement, output(replacement), cleaned=True)
+
+
+def test_model_usage_checkpoint_reconciliation_and_budget(context):
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    job = claim["job"]
+    assert repo.progress(
+        job["id"], job["owner"], job["generation"], tokens=100, checkpoint={"safe": 1}
+    )
+    assert not finish(repo, claim, None, reason="Synthetic interruption")
+    action(repo, project, "reconcile")
+    retry = repo.claim("codex", "new-owner")
+    assert retry["job"]["tokens"] == 0
+    assert retry["job"]["checkpoint"] == {"safe": 1}
+    job = retry["job"]
+    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=20)
+    assert finish(repo, retry, output(retry))
+    with Session(engine) as session, session.begin():
+        cycle = session.get(Cycle, retry["cycle"]["id"])
+        assert cycle.tokens == 120
+        cycle.model_calls = cycle.config["max_model_calls"]
+    assert repo.claim("codex", "exhausted") is None
+    assert repo.snapshot(project)["loop"]["state"] == "attention"
+    with pytest.raises(WorkspaceError):
+        action(repo, project, "reconcile")
+
+
+def test_connection_change_fences_claim_and_stopping_removes_runner(context):
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "verify")
+    action(repo, project, "stop")
+    assert repo.runner_ids(reaping=True) == {claim["job"]["id"]}
+    assert not finish(repo, claim, output(claim), cleaned=True)
+    with pytest.raises(WorkspaceError):
+        action(repo, project, "start")
+    repo.cleaned(claim["job"]["id"])
+    action(repo, project, "start")
+    repo.tick()
+    with Session(engine) as session, session.begin():
+        session.get(Connection, "github").version += 1
+    assert repo.claim("github", "stale") is None
+    assert repo.snapshot(project)["loop"]["state"] == "attention"
+    with Session(engine) as session:
+        assert all(
+            j.state != "running"
+            for j in session.scalars(select(Job).join(Cycle).where(Cycle.project_id == project))
+        )
+
+
+def test_http_config_controls_and_html_share_persistence_and_csrf(context, tmp_path):
+    engine, repo, project = context
+    token = "synthetic-development-api-" + "x" * 32
+    app = create_app(
+        Settings(
+            _env_file=None,
+            environment="test",
+            docs_dir=tmp_path,
+            database_url=engine.url.render_as_string(hide_password=False),
+            operator_api_token=token,
+            public_base_url="http://testserver",
+        )
+    )
+    path = f"/api/v1/projects/{project}/development"
+    form_path = f"/projects/{project}/development"
+    with TestClient(app) as client:
+        assert client.get(path).json()["cycles"] == []
+        page = client.get(form_path)
+        assert page.status_code == 200 and "Start workflow" in page.text
+        fields = {
+            name: re.search(rf'name="{name}" value="([^"]+)"', page.text)[1]
+            for name in ("_csrf", "_key")
+        }
+        assert (
+            client.post(
+                form_path + "/actions", data={**fields, "version": 1, "action": "start"}
+            ).status_code
+            == 403
+        )
+        started = client.post(
+            form_path + "/actions",
+            headers={"Origin": "http://testserver"},
+            data={**fields, "version": 1, "action": "start"},
+        )
+        assert started.status_code == 200 and "Pause workflow" in started.text
+        assert repo.snapshot(project)["loop"]["state"] == "running"
+        assert repo.snapshot(project)["cycles"] == []  # HTTP never runs scheduling/providers
+        headers = {"X-DevLoop-Api-Key": token, "Idempotency-Key": str(uuid4())}
+        data = {"action": "pause", "version": 2}
+        paused = client.post(path + "/actions", headers=headers, json=data)
+        assert paused.status_code == 202, paused.text
+        assert client.post(path + "/actions", headers=headers, json=data).json() == paused.json()
+        assert "Resume workflow" in client.get(form_path + "/progress").text
+        headers["Idempotency-Key"] = str(uuid4())
+        assert client.post(path + "/actions", headers=headers, json=data).status_code == 409

@@ -8,6 +8,7 @@ from fastapi.security import APIKeyHeader
 
 from devloop.storage.workspace import WorkspaceError
 from devloop.workflow import contracts as c
+from devloop.workflow.templates import TEMPLATES, WorkflowTemplate, get_template
 from devloop.workflow.workspace import Workspace
 
 
@@ -52,6 +53,23 @@ router = APIRouter(
         503: {"model": c.ErrorResponse, "description": "Database unavailable"},
     },
 )
+
+
+@router.get(
+    "/workflow-templates", response_model=list[WorkflowTemplate], tags=["Workflow templates"]
+)
+def workflow_templates():
+    """Versioned recipes and role briefs. These templates cannot execute yet."""
+    return TEMPLATES
+
+
+@router.get(
+    "/workflow-templates/{template_id}",
+    response_model=WorkflowTemplate,
+    tags=["Workflow templates"],
+)
+def workflow_template(template_id: str):
+    return get_template(template_id)
 
 
 @router.get("/projects", response_model=list[c.Project], tags=["Projects"])

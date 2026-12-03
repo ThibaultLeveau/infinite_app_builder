@@ -74,7 +74,12 @@ class GitHub:
                 "public": False,
                 # GitHub requires the nested URL even with webhook delivery disabled.
                 "hook_attributes": {"url": self.base_url, "active": False},
-                "default_permissions": {**PERMISSIONS, **CREATION_PERMISSION},
+                "default_permissions": {
+                    **PERMISSIONS,
+                    **CREATION_PERMISSION,
+                    "checks": "read",
+                    "statuses": "read",
+                },
                 "default_events": [],
                 "description": (
                     "Create repositories, issues, commits and draft pull requests from DevLoop."

@@ -9,11 +9,14 @@ from uuid import uuid4
 
 from devloop.integrations.codex import Codex
 from devloop.integrations.connection_jobs import perform
+from devloop.integrations.development_jobs import perform as perform_development
+from devloop.integrations.development_ssh import SSHDevelopment
 from devloop.integrations.secrets import PrivateStore
 from devloop.integrations.ssh import SSH
 from devloop.settings import Settings
 from devloop.storage.connections import ConnectionRepository
 from devloop.storage.database import database_ready, make_engine
+from devloop.storage.development import DevelopmentRepository
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +36,7 @@ def main():
     store.delete("github-pending.json")
     engine = make_engine(settings)
     repository = ConnectionRepository(engine)
+    development = DevelopmentRepository(engine)
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
@@ -41,6 +45,7 @@ def main():
         "codex": Codex(store),
         "ssh": SSH(store),
     }
+    developers = {"codex": providers["codex"], "ssh": SSHDevelopment(store)}
     futures = {}
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -54,6 +59,15 @@ def main():
                             if job := repository.claim(kind, owner):
                                 futures[kind] = pool.submit(
                                     perform, providers[kind], repository, job, owner, stop
+                                )
+                            elif claim := development.claim(kind, owner):
+                                futures[kind] = pool.submit(
+                                    perform_development,
+                                    developers[kind],
+                                    development,
+                                    claim,
+                                    owner,
+                                    stop,
                                 )
                 except Exception:
                     logger.warning("Connection queue temporarily unavailable")

@@ -9,12 +9,15 @@ from uuid import uuid4
 
 from devloop.integrations.common import Cancelled, ConnectionFailure
 from devloop.integrations.connection_jobs import perform
+from devloop.integrations.development_github import GitHubDevelopment
+from devloop.integrations.development_jobs import perform as perform_development
 from devloop.integrations.github import GitHub
 from devloop.integrations.publishing import GitHubPublishing
 from devloop.integrations.secrets import PrivateStore
 from devloop.settings import Settings
 from devloop.storage.connections import ConnectionRepository
 from devloop.storage.database import database_ready, make_engine
+from devloop.storage.development import DevelopmentRepository
 from devloop.storage.publishing import PublicationRepository
 from devloop.storage.runs import RunRepository
 from devloop.storage.workspace import WorkspaceError
@@ -73,8 +76,10 @@ def main():
     repository = RunRepository(engine)
     connections = ConnectionRepository(engine)
     publications = PublicationRepository(engine)
+    development = DevelopmentRepository(engine)
     workflows = Workflows(repository)
     github, writer = GitHub(store, settings.public_base_url), GitHubPublishing(store)
+    developer = GitHubDevelopment(store)
     public_key = store.public_key()
     stop, owner = Event(), str(uuid4())
     for signum in (signal.SIGTERM, signal.SIGINT):
@@ -93,6 +98,10 @@ def main():
                             elif claim := publications.claim(owner):
                                 future = pool.submit(
                                     publish, writer, publications, claim, owner, stop
+                                )
+                            elif claim := development.claim("github", owner):
+                                future = pool.submit(
+                                    perform_development, developer, development, claim, owner, stop
                                 )
                         claim = repository.claim(owner, publisher=True)
                         if claim:

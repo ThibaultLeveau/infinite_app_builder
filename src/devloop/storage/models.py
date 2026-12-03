@@ -82,6 +82,16 @@ class Message(Identity, Base):
 class LoopSettings(Base):
     __tablename__ = "loop_settings"
     __table_args__ = (
+        CheckConstraint(
+            "template_id IN ('custom', 'continuous_improvement', 'feature_delivery', "
+            "'bug_repair', 'quality_tests', 'performance')",
+            name="loop_template_id",
+        ),
+        CheckConstraint("template_version = 1", name="loop_template_version"),
+        CheckConstraint(
+            "length(objective) <= 4000 AND (template_id = 'custom' OR length(trim(objective)) > 0)",
+            name="loop_template_objective",
+        ),
         CheckConstraint("cadence IN ('manual', 'interval')"),
         CheckConstraint("interval_minutes BETWEEN 5 AND 10080"),
         CheckConstraint("max_iterations BETWEEN 1 AND 100"),
@@ -93,6 +103,9 @@ class LoopSettings(Base):
         Uuid(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
     )
     instruction: Mapped[str] = mapped_column(Text, default="")
+    template_id: Mapped[str] = mapped_column(String(32), default="custom", server_default="custom")
+    template_version: Mapped[int] = mapped_column(default=1, server_default="1")
+    objective: Mapped[str] = mapped_column(Text, default="", server_default="")
     cadence: Mapped[str] = mapped_column(String(16), default="manual")
     interval_minutes: Mapped[int] = mapped_column(default=60)
     max_iterations: Mapped[int] = mapped_column(default=5)

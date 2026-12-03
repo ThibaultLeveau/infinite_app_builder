@@ -23,6 +23,10 @@ def test_platform_cannot_be_a_target():
         {"interval_minutes": 4},
         {"cadence": "cron"},
         {"execution_enabled": True},
+        {"template_id": "invented"},
+        {"template_id": "continuous_improvement", "objective": "  "},
+        {"template_id": "bug_repair", "objective": "x", "template_version": 2},
+        {"objective": "x" * 4001},
     ],
 )
 def test_loop_limits_and_unavailable_execution(payload):

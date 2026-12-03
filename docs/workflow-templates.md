@@ -1,0 +1,115 @@
+# Workflow templates
+
+Five templates turn a saved application objective into a bounded development cycle.
+Open **Workflow templates**, choose a project and inspect the instructions before
+saving. **Development** configures the target and explicitly starts execution.
+
+| Template | Intended result | Repetition policy |
+| --- | --- | --- |
+| Continuous improvement | The next feature or fix that advances the application objective | Reanalyse after each verified deployment, until paused |
+| Feature delivery | One complete user-facing feature | Stop after verified delivery |
+| Bug repair | A defect fixed with a regression test | Stop after verified repair |
+| Quality and tests | A meaningful reliability or maintainability improvement | Stop after verified delivery |
+| Performance improvement | A measured improvement against a reproducible baseline | Stop after verified delivery |
+
+## Configure and start
+
+1. Verify GitHub, Codex (including its response test) and SSH in **Settings**.
+   The GitHub App needs contents/issues/pull requests write, metadata read, and
+   **Checks** and **Commit statuses** read-only. Existing installations must approve
+   those additional read permissions. Repository creation is needed only to create
+   a repository, not to develop in an existing one.
+2. Select a separate target repository. DevLoop itself is never an application target.
+3. Choose a template in **Loop settings**, enter the **Application objective** and
+   optional instructions, then save. Previewing another template preserves these
+   fields. Template versions are pinned; version 1 is currently supported.
+4. Set maximum revisions and minutes per cycle. Uncheck **Stop on a failed check**
+   to allow verification/review findings to return to development within that limit.
+5. In **Development**, save the application folder, unused loopback port and public
+   HTTPS origin. The folder must be a separate child of the verified SSH workspace.
+   Provision DNS/proxy routing and a lingering systemd user manager first; see
+   [deployment](deployment.md#static-application-release-recipe).
+6. Set model-call/token limits, the delay between completed cycles and idle backoff.
+   Saving these settings starts no work. **Start workflow** explicitly permits
+   real issues, commits, PRs, protected merges and deployment to this target.
+
+The first recipe supports bounded static HTML/CSS/JavaScript applications, including
+browser games. It does not install target dependencies or execute target code on
+the SSH server. Maximum source size is 150 regular UTF-8 files / 1 MB, with 64 KiB
+per file. Hidden files, executable modes, submodules, symlinks, workflow/deployment
+scripts and reserved `_devloop` paths are rejected. An empty repository receives
+one fixed README initial commit so subsequent changes can use branches and PRs.
+
+## How a cycle works
+
+```text
+Saved objective and limits + pinned repository revision
+  → Codex orchestrator plans the cycle
+  → Codex analysis selects a justified feature/fix
+  → trusted publisher creates a real issue and branch
+  → Codex development returns validated text changes
+  → isolated JavaScript tests and browser checks
+  → Codex review of source and verification evidence
+  → publisher creates a PR from the verified candidate
+  → exact-head GitHub checks, reviews and branch protection
+  → protected merge → fixed SSH release
+  → revision, source digest, local readiness and public HTTPS checks
+  → next bounded cycle, or completion for a single-delivery template
+```
+
+Codex uses the connected model through the existing connector. Source is untrusted
+prompt context; tools and target execution in the model process are disabled.
+Only deterministic application logic decides whether a stage may advance. The
+publisher's repository-scoped GitHub token never reaches Codex or target code.
+
+Tests run in a disposable, unprivileged container with no network, host mounts,
+credentials or Docker socket. The fixed verifier runs JavaScript syntax checks,
+Node's built-in `*.test.mjs` behavioral tests and Chromium journeys at 320, 768
+and 1440 pixels. It checks loading, local resources, main content, keyboard/touch
+controls, overflow and browser errors, and verifies that tests did not change the
+candidate. Screenshot hashes and bounded command evidence are retained. The model
+review is explicitly a model review; it is not an independent human approval.
+
+GitHub checks and statuses must succeed on the published head. Requested changes,
+pending checks and required approvals wait; failures stop the cycle. DevLoop never
+bypasses repository protections or force-pushes. A changed base/head or a merged
+tree different from the tested candidate blocks deployment. Repositories without
+external CI still require the isolated checks and model review.
+
+## Progress and recovery
+
+The **Development** page polls durable stage state, usage and evidence. It links to
+real issues, PRs and the deployed application. The authenticated API exposes the
+same controls and latest 30 cycles; full candidate artifacts stay in PostgreSQL
+and published Git history, not browser storage.
+
+- **Pause** prevents new stages and cycles. An in-flight stage may finish; the
+  existing deadline still applies. **Resume** continues an unexpired paused cycle.
+- **Stop** cancels pending work. A running test retains its capacity slot until its
+  container is confirmed removed. Already completed GitHub writes/deployments are
+  not undone by stopping.
+- **Reconcile interrupted stage** reuses its saved external checkpoints. An
+  ambiguous issue/PR/merge is inspected, never blindly sent again. Expired cycles
+  or exhausted budgets require stopping and starting a fresh cycle.
+- Verification/review failures can return to development within the saved revision
+  limit. A release failure, invalid evidence, connection change or lost lease
+  requires attention. Fix the cause before reconciling; configuration changes
+  require stopping and saving the target again.
+- No useful change produces idle/backoff. Continuous improvement repeats bounded
+  cycles; it is not one unlimited model invocation. Other templates finish after
+  one verified delivery (or an idle finding).
+
+Reported tokens are accumulated from Codex usage notifications, including retries;
+these are not a monetary invoice. A call is cancelled when a reported limit is
+exceeded, so the final notification can exceed the threshold. Call/runtime limits
+also apply. Changing preferences affects subsequent cycles, not an already pinned
+cycle. The legacy cadence/interval preference is still planned; continuous repeat
+uses the explicit development delays.
+
+[ADR 007](decisions/007-continuous-development.md) records Thibault's approval.
+[Issue #16](https://github.com/ThibaultLeveau/infinite_app_builder/issues/16) records
+actual implementation, validation and live rollout evidence. The first selected
+target is **Beauf Land**, a browser game about mowing a garden, at
+`beauf.thibault-leveau.com`.
+
+The [API guide](api.md#application-development) provides equivalent non-UI operations.

@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from devloop.settings import Settings
 from devloop.storage.database import database_ready, make_engine
+from devloop.storage.development import DevelopmentRepository
 from devloop.storage.runs import RunRepository
 
 logger = logging.getLogger(__name__)
@@ -23,6 +24,7 @@ def main() -> None:
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(message)s")
     engine = make_engine(settings)
     repository = RunRepository(engine)
+    development = DevelopmentRepository(engine)
     identity = str(uuid4())
     stop = Event()
     for signum in (signal.SIGTERM, signal.SIGINT):
@@ -33,10 +35,9 @@ def main() -> None:
             if ready:
                 try:
                     repository.tick()
+                    development.tick()
                     repository.heartbeat("worker", identity, settings.revision)
-                    logger.info(
-                        "Workflow scheduler ready; fixture mode; no target code runs in worker"
-                    )
+                    logger.info("Workflow scheduler ready; no target code runs in worker")
                 except SQLAlchemyError:
                     ready = False
                     logger.warning("Scheduler database operation unavailable")

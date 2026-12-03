@@ -375,3 +375,90 @@ the installation update is an operator step before creating new repositories.
 The app does not force reconnection or expand tokens used for existing publishing.
 New projects require both verified connections; old projects remain accessible.
 Never downgrade 0006 on a live database because it drops source/creation evidence.
+
+## Workflow template upgrade
+
+Migration `0007_workflow_templates` adds the selected template ID/version and
+application objective to existing loop settings, defaulting legacy records to
+custom preferences without altering their prior values. Deploy with the usual
+backup, migration and revision checks. No new service, volume, port or proxy change
+is needed. Verify protected `/workflow-templates`, `/api/v1/workflow-templates`,
+the project loop form and schema `0008_development_cycles`. Saving templates must
+still return `execution_enabled=false` and queue no live work. Migration 0008
+adds development loops, cycles and leased jobs; back up all three tables with the
+rest of the database. Explicit Development Start activates the separate workflow. PostgreSQL backups
+include selections/objectives and receipts; retain the matching release. Do not
+downgrade on production because the three new fields would be lost.
+
+## Static application release recipe
+
+ADR 007 permits a separate, explicitly selected static application. The operator
+configures its GitHub repository, canonical SSH child folder, unused loopback
+port and optional public HTTPS origin in **Development**. The first target is
+`ThibaultLeveau/beauf_land`, `/home/deploy/projects/beauf_land`, and
+`https://beauf.thibault-leveau.com`. DNS and a route for that exact origin must be
+provisioned separately; cycle models cannot change proxy or DNS configuration.
+
+The SSH account needs Python 3, a systemd user manager and lingering enabled.
+The existing pinned SSH identity/key is reused. The connector sends the packaged
+fixed recipe and validated source as data, with no target-selected shell command.
+No target package installation, build script or server-side code executes there.
+The target folder must be empty or already marked as this project's recipe.
+Existing unrelated directories, symlink parents and conflicting services are rejected.
+
+A successful first release creates:
+
+- `.devloop-target.json`: fixed recipe/project ownership marker.
+- `releases/<merged SHA>/`: regular immutable text files and a generated revision/digest manifest.
+- `current`: an atomically replaced pointer to the selected release.
+- `.previous-release`: the prior pointer retained for recovery.
+- `.devloop-server.py` and `.devloop-server.json`: the trusted static server and fixed configuration.
+- `~/.config/systemd/user/devloop-target-<project UUID>.service`: enabled service running
+  `/usr/bin/python3 -I` on that trusted script; target source is never imported.
+
+The static server binds `127.0.0.1:<port>`. A containerized reverse proxy can use
+an explicitly provisioned Unix socket in a directory already shared with it;
+only the socket is exposed, not host home or target source. For this host, provision
+`/srv/apps/platform/caddy/targets/beauf.sock`, accessible inside the existing proxy
+as `/etc/caddy/targets/beauf.sock`. A new target refuses an existing socket.
+The socket carries public static HTTP only. Keep the parent directory protected
+against replacement by unrelated users.
+
+The operator-owned route is limited to the selected hostname:
+
+```caddy
+beauf.thibault-leveau.com {
+    encode zstd gzip
+    header X-Content-Type-Options nosniff
+    header Referrer-Policy strict-origin-when-cross-origin
+    reverse_proxy unix//etc/caddy/targets/beauf.sock
+}
+```
+
+Back up the shared Caddy configuration, add only that separate route, validate
+inside the existing proxy and reload. Preserve DevLoop's Basic authentication,
+operator assertion, no-index headers, legacy subpaths and all other domains.
+The game domain is public; no DevLoop operator/provider credentials are forwarded.
+Point its A record at the selected server and confirm TLS before declaring a live
+release verified. Never change nameservers or email records for this deployment.
+
+Each deployment saves a preflight pointer in PostgreSQL before transferring files.
+The fixed script serializes the release with a file lock, verifies immutable
+content, switches atomically, restarts the fixed service and checks its exact
+revision/digest and served index. A failed local restart/readiness check restores
+the saved previous pointer and attempts to restart it; an initial failed release
+stops the service. An unconfirmed rollback remains an attention condition, never a
+successful cycle. The connector additionally checks public HTTPS revision/index
+when an origin is configured. A public-routing failure leaves the locally verified
+release intact and waits for reconciliation.
+
+After an interrupted deployment, reconcile the same stage. Never delete an
+unconfirmed staging directory, release pointer or service to force a check green.
+Inspect the saved checkpoint, `systemctl --user status devloop-target-<UUID>.service`
+and target files first. Stop the loop before changing deployment configuration;
+changing an already-installed serving recipe/port/socket requires an explicit
+operator migration because the fixed installer refuses incompatible service files.
+Keep current and previous releases. Old releases are retained until an operator
+archives them; back up the target releases/configuration separately from DevLoop's
+PostgreSQL and credential volumes. Rebuild source from Git only after verifying
+the recorded merge revision and release digest.

@@ -48,7 +48,7 @@ class DockerRunner:
     def name(attempt_id):
         return "devloop-job-" + str(UUID(attempt_id))
 
-    def create(self, attempt_id):
+    def create(self, attempt_id, *, static=False):
         name = self.name(attempt_id)
         result = self.command(
             "create",
@@ -68,19 +68,19 @@ class DockerRunner:
             "--security-opt",
             "no-new-privileges:true",
             "--pids-limit",
-            "64",
+            "128" if static else "64",
             "--memory",
-            "128m",
+            "768m" if static else "128m",
             "--memory-swap",
-            "128m",
+            "768m" if static else "128m",
             "--cpus",
-            "0.5",
+            "1" if static else "0.5",
             "--user",
             "10001:10001",
             "--tmpfs",
             "/work:rw,nosuid,nodev,size=16m,uid=10001,gid=10001",
             "--tmpfs",
-            "/tmp:rw,nosuid,nodev,size=16m,uid=10001,gid=10001",
+            f"/tmp:rw,nosuid,nodev,size={'128m' if static else '16m'},uid=10001,gid=10001",
             "--log-driver",
             "none",
             self.image,
@@ -123,7 +123,8 @@ class DockerRunner:
         return [str(UUID(value)) for value in result.stdout.splitlines() if value]
 
     def execute(self, attempt_id, payload, renew, stop):
-        name = self.create(attempt_id)
+        static = payload.get("role") == "static" or payload.get("static_probe") is True
+        name = self.create(attempt_id, static=static)
         if not renew() or stop.is_set():
             raise RunnerError("Execution lease is no longer owned")
         proc = subprocess.Popen(
@@ -135,19 +136,29 @@ class DockerRunner:
         output = bytearray()
         started = last_renew = time.monotonic()
         try:
-            proc.stdin.write(json.dumps(payload).encode())
-            proc.stdin.close()
+            pending = memoryview(json.dumps(payload).encode())
+            if len(pending) > 1_500_000:
+                raise RunnerError("Job input limit reached")
+            os.set_blocking(proc.stdin.fileno(), False)
             with selectors.DefaultSelector() as selector:
                 selector.register(proc.stdout, selectors.EVENT_READ)
+                selector.register(proc.stdin, selectors.EVENT_WRITE)
                 while True:
                     clock = time.monotonic()
-                    if stop.is_set() or clock - started > self.timeout:
+                    if stop.is_set() or clock - started > (120 if static else self.timeout):
                         raise RunnerError("Job cancelled or execution time limit reached")
                     if clock - last_renew >= 2:
                         if not renew():
                             raise RunnerError("Execution lease is no longer owned")
                         last_renew = clock
                     for key, _ in selector.select(0.2):
+                        if key.fileobj is proc.stdin:
+                            written = os.write(proc.stdin.fileno(), pending[:8192])
+                            pending = pending[written:]
+                            if not pending:
+                                selector.unregister(proc.stdin)
+                                proc.stdin.close()
+                            continue
                         chunk = os.read(key.fileobj.fileno(), 8192)
                         if chunk:
                             output.extend(chunk)
@@ -163,11 +174,18 @@ class DockerRunner:
                 proc.kill()
             proc.wait(timeout=5)
             proc.stdout.close()
+            if not proc.stdin.closed:
+                proc.stdin.close()
 
-    def verify_isolation(self, stop):
+    def verify_isolation(self, stop, *, static=False):
         identity = str(uuid4())
         try:
-            result = json.loads(self.execute(identity, {"role": "probe"}, lambda: True, stop))
+            # Probe the same resource profile used by real target tests as well.
+            result = json.loads(
+                self.execute(
+                    identity, {"role": "probe", "static_probe": static}, lambda: True, stop
+                )
+            )
             if result != {"isolated": True}:
                 raise RunnerError("Runner isolation probe failed")
             inspected = self.command("inspect", self.name(identity))
@@ -178,8 +196,8 @@ class DockerRunner:
                 or host.get("Binds")
                 or not host["ReadonlyRootfs"]
                 or host["Privileged"]
-                or host["Memory"] != 128 * 1024 * 1024
-                or host["PidsLimit"] != 64
+                or host["Memory"] != (768 if static else 128) * 1024 * 1024
+                or host["PidsLimit"] != (128 if static else 64)
             ):
                 raise RunnerError("Runner container controls were not applied")
         finally:

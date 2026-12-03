@@ -5,14 +5,16 @@ prepare the tools behind your development workflow.
 
 DevLoop is a personal workspace for continuous application development. This
 release delivers **projects, project folders, saved chats, integration profiles,
-project loop settings, real provider connection setup, and concurrent fixture workflows with a live graph**.
+five workflow templates, explicitly configured static application development,
+real provider connections, and concurrent fixture workflows with a live graph**.
 Your records and execution evidence persist in PostgreSQL across restarts.
 
-!!! note "Explicit fixture execution"
-    Start a fixture run to see deterministic agents make real Git changes and
-    execute isolated checks. Publication is simulated. Chats still save messages
-    only; autonomous live coding and scheduled loops remain unavailable.
-    Real GitHub, Codex and SSH setup is available under Settings → Integrations.
+!!! note "Choose the workflow you intend to run"
+    **Development** generates, tests, publishes, merges and deploys a separately
+    configured static application. Continuous improvement repeats bounded cycles
+    until paused. Saving settings starts no work. **Fixture workflows** use
+    deterministic agents, real isolated checks and simulated publication.
+    Chats still save messages only. Connect GitHub, Codex and SSH in Settings first.
 
 ## Start here
 
@@ -20,7 +22,8 @@ Your records and execution evidence persist in PostgreSQL across restarts.
 | --- | --- |
 | Create a project and start a saved conversation | [Use your workspace](usage.md) |
 | Connect GitHub, Codex or Remote SSH | [Connect your tools](integrations.md) |
-| Watch agents and revisions run | [Agent workflows](agent-workflows.md) |
+| Configure an objective and run a static application workflow | [Workflow templates](workflow-templates.md) |
+| Watch fixture agents and revisions run | [Agent workflows](agent-workflows.md) |
 | Use DevLoop from scripts | [API guide](api.md) |
 | Run and develop the application | [Technical guide](technical.md) |
 | Understand the interface conventions | [Design system](design.md) |

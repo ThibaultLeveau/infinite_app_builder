@@ -235,7 +235,14 @@ class WorkspaceRepository:
             session.flush()
             return record(row)
 
-        return self.mutate(key, f"loop:{project_id}", data, action)
+        # Keep identical pre-template requests replayable after the additive migration.
+        # Persist the complete replacement, but canonicalize the new default fields
+        # to their historical absence when computing the retry fingerprint.
+        defaults = {"template_id": "custom", "template_version": 1, "objective": ""}
+        payload = data
+        if all(data.get(name, default) == default for name, default in defaults.items()):
+            payload = {name: value for name, value in data.items() if name not in defaults}
+        return self.mutate(key, f"loop:{project_id}", payload, action)
 
     def integrations(self) -> list[dict]:
         with Session(self.engine) as session:

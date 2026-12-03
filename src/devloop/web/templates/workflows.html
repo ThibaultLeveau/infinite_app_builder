@@ -4,6 +4,7 @@
 {% block content %}
 <div class="page-heading"><div><p class="eyebrow">WORKFLOWS</p><h1>From intention to iteration.</h1><p class="muted">Follow the work, across agents and every revision.</p></div><a class="button primary" href="/projects/{{ project.id }}/workflows/new">{{ icon('plus',18) }}New fixture run</a></div>
 <div class="workflow-overview"><span class="badge">Fixture environment</span><span>{{ capacity.occupied }} / {{ capacity.maximum }} execution slots occupied</span><a href="/projects/{{ project.id }}/loop">Project concurrency</a><a href="/workflows/capacity">Global limit</a></div>
+<p><a href="/projects/{{ project.id }}/development">Application development</a> · <a href="/workflow-templates?project_id={{ project.id }}">Configure a workflow template</a> · Five recipes for your application's next steps.</p>
 <p class="inline-note">{{ icon('info',17) }}Deterministic agents work on a bundled task application. Git changes and checks are real; draft PRs are simulated.</p>
 {% if not capacity.runner_online %}<div class="notice">{{ icon('terminal',18) }}<span>Runner unavailable. New runs will remain queued until the runner is online.</span></div>{% endif %}
 <div class="section-heading"><h2>Recent runs</h2><span class="badge">{{ runs|length }}</span></div>

@@ -1,0 +1,17 @@
+{% extends 'base.html' %}{% from 'template_stages.html' import stages %}
+{% block title %}Workflow templates{% endblock %}
+{% block actions %}{% endblock %}
+{% block breadcrumb %}{% if project %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span>{% endif %}<span class="current-location">Workflow templates</span>{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">WORKFLOW TEMPLATES</p><h1>A clear path for the next change.</h1><p class="muted">Choose a starting point, give it an objective, and inspect every step.</p></div></div>
+<div class="notice">{{ icon('info',18) }}<span>Choose an objective and template, then configure Development to run a static application workflow. Saving a template does not start execution.</span></div>
+{% for template in workflow_templates %}
+<article class="workflow-template" id="{{ template.id }}">
+<div class="section-heading"><h2>{{ template.name }}</h2><span class="badge">v{{ template.version }}</span></div>
+<p>{{ template.summary }}</p><p class="field-hint">{{ template.repeat_description }}</p>
+<details><summary>View steps and agent instructions</summary>{{ stages(template) }}</details>
+{% if project %}<a class="button subtle" href="/projects/{{ project.id }}/loop?template={{ template.id }}">Configure {{ template.name|lower }}</a>
+{% else %}<details><summary>Choose a project to configure</summary><ul class="template-projects">{% for item in projects %}<li><a href="/projects/{{ item.id }}/loop?template={{ template.id }}">{{ item.name }}</a></li>{% else %}<li><a href="/projects/new">Create a project</a> to save this template and your objective.</li>{% endfor %}</ul></details>{% endif %}
+</article>
+{% endfor %}
+{% endblock %}

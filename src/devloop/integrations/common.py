@@ -23,7 +23,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def github_request(path, token=None, body=None, *, missing_ok=False):
+def github_request(path, token=None, body=None, *, missing_ok=False, method=None):
     if not path.startswith("/") or path.startswith("//"):
         raise ValueError("Fixed GitHub API paths required")
     headers = {
@@ -39,6 +39,7 @@ def github_request(path, token=None, body=None, *, missing_ok=False):
         "https://api.github.com" + path,
         headers=headers,
         data=json.dumps(body).encode() if body is not None else None,
+        method=method,
     )
     deadline = time.monotonic() + 15
     try:
@@ -78,11 +79,11 @@ def github_request(path, token=None, body=None, *, missing_ok=False):
         raise ConnectionFailure("GitHub is unreachable. Check the connection and retry.") from None
 
 
-def command(arguments, *, timeout=15, include_stderr=False):
+def command(arguments, *, timeout=15, include_stderr=False, input_data=None, progress=None):
     """No shell; enforce an absolute deadline and a 64 KiB output limit."""
     process = subprocess.Popen(
         arguments,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.PIPE if input_data is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT if include_stderr else subprocess.DEVNULL,
         start_new_session=True,
@@ -93,17 +94,34 @@ def command(arguments, *, timeout=15, include_stderr=False):
     try:
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
+            pending = memoryview(input_data or b"")
+            if input_data is not None:
+                os.set_blocking(process.stdin.fileno(), False)
+                if pending:
+                    selector.register(process.stdin, selectors.EVENT_WRITE)
+                else:
+                    process.stdin.close()
             while time.monotonic() < deadline:
-                if not selector.select(timeout=min(0.2, max(0, deadline - time.monotonic()))):
-                    continue
-                chunk = os.read(process.stdout.fileno(), 65536)
-                if not chunk:
-                    return process.wait(timeout=max(0.01, deadline - time.monotonic())), bytes(
-                        output
-                    )
-                output.extend(chunk)
-                if len(output) > 65536:
-                    raise ConnectionFailure("The server returned an unexpected response.")
+                if progress:
+                    progress.check()
+                for key, _ in selector.select(
+                    timeout=min(0.2, max(0, deadline - time.monotonic()))
+                ):
+                    if key.fileobj is process.stdin:
+                        size = os.write(process.stdin.fileno(), pending[:8192])
+                        pending = pending[size:]
+                        if not pending:
+                            selector.unregister(process.stdin)
+                            process.stdin.close()
+                        continue
+                    chunk = os.read(process.stdout.fileno(), 65536)
+                    if not chunk:
+                        return process.wait(timeout=max(0.01, deadline - time.monotonic())), bytes(
+                            output
+                        )
+                    output.extend(chunk)
+                    if len(output) > 65536:
+                        raise ConnectionFailure("The server returned an unexpected response.")
         raise subprocess.TimeoutExpired(arguments, timeout)
     except subprocess.TimeoutExpired:
         raise ConnectionFailure(
@@ -117,6 +135,8 @@ def command(arguments, *, timeout=15, include_stderr=False):
                 pass
         process.wait()
         process.stdout.close()
+        if process.stdin is not None and not process.stdin.closed:
+            process.stdin.close()
 
 
 def connected(details, **extra):

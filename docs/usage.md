@@ -75,15 +75,24 @@ credential references are not resolved or adopted by the new service.
 
 Open a project’s **Loop settings**. Save:
 
-- The instruction describing what future iterations should work toward.
+- A [workflow template](workflow-templates.md) and its application objective,
+  or Custom preferences. Previewing a template does not save it.
+- The instruction describing what development iterations should work toward.
 - Manual or interval cadence, with an interval from 5 minutes to 7 days.
 - A limit of 1–100 iterations per run and 1–480 minutes per run.
 - Whether the preferred policy is to stop after a failed check.
 - Maximum concurrent jobs (1–16), enforced across all fixture runs in this project.
 
 **Save loop settings** starts no work. Project concurrency applies immediately to
-future claims; cadence, instruction and other limits remain preferences for
-future live execution. Fixture runs specify their own limits when started.
+future claims. Application development captures the objective, instruction,
+iteration/runtime limits and failure policy at each cycle start. Continuous
+improvement schedules bounded cycles with its configured delay; fixture runs
+specify their own limits when started.
+
+Open **Development**, save the separate target directory, loopback port and
+optional public HTTPS origin, then select **Start workflow** explicitly. See
+[workflow templates](workflow-templates.md) for publication, release gates,
+model budgets and pause/stop/recovery behavior.
 
 ## Watch a workflow run
 
@@ -154,12 +163,12 @@ owned by the shared infrastructure.
 | Name is already used | Choose a different project/folder name; matching ignores case |
 | Connection needs attention | Follow the specific next step in Settings; see [connection recovery](integrations.md#review-and-recovery) |
 | Chat has no AI reply | Expected: this release saves messages only |
-| Loop settings save but nothing runs | Expected: choose Workflows → New fixture run explicitly |
+| Loop settings save but nothing runs | Choose Development → Start workflow for the configured static target, or Workflows → New fixture run for the bundled demo |
 | Runner unavailable / jobs queued | Start `make demo` locally or inspect the hosted runner service; queued time still consumes the deadline |
 | Graph says Disconnected | The saved snapshot remains visible; reconnect restores authoritative state |
 | Run stays Stopping | The broker must confirm old containers stopped before releasing capacity; inspect runner availability |
 | Workspace or readiness returns 503 | Inspect `db` and `migrate` logs and restore database/schema readiness |
-| Live mode fails validation | Expected; this release executes only the isolated fixture, live connection verification is separate |
+| Live mode fails validation | Expected; global live mode remains invalid. Explicit Development controls enable the approved static recipe per project |
 
 See [deployment](deployment.md) for recovery and [next steps](next-steps.md) for the
 remaining implementation boundaries.

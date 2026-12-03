@@ -1,0 +1,183 @@
+"""Deterministic live-cycle policy. Models cannot skip checks or authorize releases."""
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+
+from devloop.agents import template_prompts
+from devloop.agents.development import Analysis, Development, Plan, Review, apply_changes
+
+CONSUMERS = {
+    "snapshot": "github",
+    "plan": "codex",
+    "analyse": "codex",
+    "issue": "github",
+    "branch": "github",
+    "develop": "codex",
+    "verify": "runner",
+    "review": "codex",
+    "publish": "github",
+    "merge": "github",
+    "deploy": "ssh",
+}
+EXTERNAL_WRITES = {"issue", "branch", "publish", "merge", "deploy"}
+MODEL_STEPS = {"plan", "analyse", "develop", "review"}
+
+
+def digest(files):
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
+def sha(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{40}", value):
+        raise ValueError("A full Git revision is required")
+    return value
+
+
+@dataclass(frozen=True)
+class Transition:
+    next_step: str | None
+    outcome: str = "running"
+    reason: str = ""
+    delay_seconds: int = 0
+
+
+def role_instruction(stage, template_id):
+    if stage == "plan":
+        return template_prompts.ORCHESTRATOR
+    if stage == "analyse":
+        return template_prompts.ANALYSIS[template_id]
+    if stage == "review":
+        return template_prompts.REVIEW
+    if stage == "develop":
+        return (
+            template_prompts.DEVELOPMENT + " Build a static HTML/CSS/JavaScript application "
+            "with index.html at its root, relative local assets and no remote dependencies. "
+            "Use accessible keyboard and touch controls. Include substantive Node built-in "
+            "tests named *.test.mjs for the application behavior, importing its real code. "
+            "Use .mjs for importable modules. No package installation, backend, secrets, "
+            "hidden files, service workers or deployment scripts. Return complete contents "
+            "of changed regular text files; null content means delete. Preserve unrelated work. "
+            "At least one visible main region and keyboard-focusable control are required."
+        )
+    raise ValueError("Unknown model stage")
+
+
+def model_context(cycle):
+    context = cycle["context"]
+    # Only relevant non-secret work context reaches a model, never connection config.
+    return {
+        "objective": cycle["objective"],
+        "instruction": cycle["instruction"],
+        "stage": cycle["stage"],
+        "template_id": cycle["template_id"],
+        "source": context.get("candidate", context.get("source", {})),
+        "plan": context.get("plan"),
+        "analysis": context.get("analyse"),
+        "issue": context.get("issue"),
+        "verification": context.get("verify"),
+        "review": context.get("review"),
+        "previous_cycles": context.get("previous_cycles", []),
+        "open_issues": context.get("open_issues", []),
+    }
+
+
+def advance(stage, result, context, *, iteration, max_iterations, stop_on_failure=False):
+    """Validate evidence and update a caller-owned context inside its transaction."""
+
+    def revise(reason):
+        if stop_on_failure:
+            return Transition(None, "attention", "Stopped after a failed check: " + reason)
+        if iteration >= max_iterations:
+            return Transition(None, "attention", "Revision budget exhausted: " + reason)
+        return Transition("develop", reason=reason)
+
+    if stage == "snapshot":
+        sha(result["base_sha"])
+        if not result.get("repository_id") or not result.get("installation_id"):
+            raise ValueError("The publisher must establish target identity")
+        context.update(result)
+        return Transition("plan")
+    if stage == "plan":
+        context[stage] = Plan.model_validate(result).model_dump()
+        return Transition("analyse")
+    if stage == "analyse":
+        analysis = Analysis.model_validate(result)
+        context[stage] = analysis.model_dump()
+        return (
+            Transition("issue")
+            if analysis.needs_change
+            else Transition(None, "idle", analysis.evidence)
+        )
+    if stage == "issue":
+        if not isinstance(result.get("number"), int) or result["number"] <= 0:
+            raise ValueError("A real issue number is required")
+        context[stage] = result
+        return Transition("branch")
+    if stage == "branch":
+        if result.get("base_sha") != context["base_sha"] or not result.get("branch", "").startswith(
+            "devloop/"
+        ):
+            raise ValueError("Branch must reference the cycle's pinned base")
+        context[stage] = result
+        return Transition("develop")
+    if stage == "develop":
+        change = Development.model_validate(result)
+        context["candidate"] = apply_changes(context.get("candidate", context["source"]), change)
+        context["candidate_digest"] = digest(context["candidate"])
+        context[stage] = change.model_dump()
+        context.pop("verify", None)
+        context.pop("review", None)
+        return Transition("verify")
+    if stage == "verify":
+        if result.get("source_digest") != context["candidate_digest"]:
+            raise ValueError("Verification belongs to a different candidate")
+        context[stage] = result
+        if (
+            result.get("passed") is not True
+            or not result.get("checks")
+            or any(c.get("exit_code") != 0 for c in result["checks"])
+            or result.get("tests_passed", 0) < 1
+            or result.get("browser_passed") is not True
+        ):
+            return revise("Candidate checks failed.")
+        return Transition("review")
+    if stage == "review":
+        review = Review.model_validate(result)
+        context[stage] = review.model_dump()
+        if not review.passed:
+            return revise("Review has unresolved findings.")
+        if context.get("verify", {}).get("source_digest") != context["candidate_digest"]:
+            raise ValueError("Review requires current candidate verification")
+        return Transition("publish")
+    if stage == "publish":
+        sha(result["head_sha"])
+        if result.get("source_digest") != context["candidate_digest"] or not result.get("number"):
+            raise ValueError("Published PR does not match the verified candidate")
+        context[stage] = result
+        return Transition("merge")
+    if stage == "merge":
+        if result.get("head_sha") != context["publish"]["head_sha"]:
+            raise ValueError("Release checks must match the published PR head")
+        if result.get("pending") is True:
+            return Transition(
+                "merge", reason="Waiting for required checks or approvals.", delay_seconds=30
+            )
+        if result.get("merged") is not True or result.get("checks_passed") is not True:
+            return Transition(None, "attention", "The required release gates did not pass.")
+        sha(result["merge_sha"])
+        context[stage] = result
+        return Transition("deploy")
+    if stage == "deploy":
+        if (
+            result.get("revision") != context["merge"]["merge_sha"]
+            or result.get("source_digest") != context["candidate_digest"]
+            or result.get("ready") is not True
+        ):
+            return Transition(
+                None, "attention", "The deployed revision or readiness is unverified."
+            )
+        context[stage] = result
+        return Transition(None, "succeeded", "Deployed revision and readiness verified.")
+    raise ValueError("Unknown development stage")

@@ -1,0 +1,25 @@
+{% extends 'base.html' %}{% from 'forms.html' import hidden, field %}
+{% block title %}Application development · {{ project.name }}{% endblock %}
+{% block actions %}{% endblock %}{% block main_class %}narrow{% endblock %}
+{% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span class="current-location">Development</span>{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">APPLICATION DEVELOPMENT</p><h1>One improvement at a time.</h1><p class="muted">Follow each change from your objective to the running application.</p></div></div>
+<nav class="settings-tabs" aria-label="Project settings"><a href="/projects/{{ project.id }}/settings">General</a><a href="/projects/{{ project.id }}/loop">Loop settings</a><a class="active" aria-current="page" href="/projects/{{ project.id }}/development">Development</a></nav>
+<section class="form-section"><h2>Application objective</h2><p>{{ preferences.objective or 'Choose a template and save an application objective first.' }}</p><p><a href="/projects/{{ project.id }}/loop">Edit objective and workflow limits</a></p></section>
+{% if request.query_params.get('saved') %}<div class="notice"><span>Deployment settings saved. Start the loop when ready.</span></div>{% endif %}
+<div id="development-progress" data-progress-url="/projects/{{ project.id }}/development/progress">{% include 'development_progress.html' %}</div>
+{% if not snapshot.loop or snapshot.loop.state == 'stopped' %}
+<section class="form-section"><h2>Deployment settings</h2><p>Static HTML, CSS and JavaScript. GitHub, Codex and SSH must be verified in <a href="/settings">Settings</a>. Each cycle uses the selected repository and the connected Codex model.</p>
+<form method="post" action="/projects/{{ project.id }}/development">{{ hidden(csrf, request_key) }}<input type="hidden" name="version" value="{{ values.get('version', 0) }}">
+{{ field('directory', 'Application folder on the SSH server', values, required=true, max=400, help='A separate folder inside the verified SSH workspace. Existing unrelated files are preserved.') }}
+{{ field('public_url', 'Public HTTPS address', values, type='url', max=500, placeholder='https://game.example.com', help='Configure its DNS and reverse proxy before starting. The release must be reachable here.') }}
+<div class="form-grid">{{ field('port', 'Local application port', values, type='number', required=true, min=1024, max=65535, help='The static server listens on loopback only.') }}
+{{ field('proxy_socket', 'Reverse proxy socket (optional)', values, max=100, help='For a containerized proxy: an explicitly provisioned .sock path in a shared directory.') }}</div>
+<h3>Cycle budgets</h3><div class="form-grid">{{ field('max_model_calls', 'Maximum model calls per cycle', values, type='number', required=true, min=4, max=100) }}
+{{ field('max_tokens', 'Maximum reported tokens per cycle', values, type='number', required=true, min=1000, max=1000000, help='Usage is charged from Codex notifications. A call stops when the reported limit is exceeded.') }}
+{{ field('cycle_delay_seconds', 'Seconds between completed cycles', values, type='number', required=true, min=5, max=3600) }}
+{{ field('idle_minutes', 'Minutes before checking an idle application', values, type='number', required=true, min=5, max=10080) }}</div>
+<div class="form-actions"><button class="button primary" type="submit">Save deployment settings</button></div></form></section>
+{% else %}<section class="form-section"><h2>Selected target</h2><p class="break-anywhere">{{ project.repository }}<br>{{ snapshot.loop.config.directory }}<br>{{ snapshot.loop.config.public_url or 'Local server only' }}</p><p class="field-hint">Stop the loop to change its deployment settings.</p></section>{% endif %}
+<script src="/static/development.js" defer></script>
+{% endblock %}

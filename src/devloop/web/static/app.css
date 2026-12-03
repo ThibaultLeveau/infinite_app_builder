@@ -1109,3 +1109,25 @@ p {
 
 .source-picker [hidden] { display: none !important; }
 .project-source { overflow-wrap: anywhere; }
+
+.workflow-template { padding-block: 24px; border-bottom: 1px solid var(--border); }
+.workflow-template:first-of-type { padding-top: 0; }
+.workflow-template p, .workflow-template h2, .template-picker { overflow-wrap: anywhere; }
+.workflow-template details, .template-preview details { margin-block: 12px; }
+.workflow-template summary, .template-preview summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
+.template-stages { padding-left: 24px; }
+.template-stages li { padding: 8px 0 16px 8px; border-bottom: 1px solid var(--border); }
+.template-stages h3 { margin-bottom: 0; font-size: 1rem; }
+.template-stages p { margin-block: 8px; }
+.template-projects { padding-left: 20px; }
+.template-projects a { display: inline-block; padding-block: 10px; }
+.template-picker select { min-width: 0; width: 100%; }
+.template-picker [hidden] { display: none !important; }
+
+/* Durable application cycles use the same quiet workspace rows and focus styles. */
+.development-controls, .development-links { display: flex; flex-wrap: wrap; gap: .75rem; }
+.development-stages { padding-left: 1.5rem; }
+.development-stages li { padding: .5rem 0; }
+.development-stages li > span:first-child { display: inline-block; min-width: 6rem; }
+.development-cycle pre { max-width: 100%; overflow-x: auto; }
+.break-anywhere { overflow-wrap: anywhere; }

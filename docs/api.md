@@ -35,6 +35,8 @@ JSON bodies reject extra fields.
 | GET / PATCH | `/chats/{id}` | Read / rename or move a chat |
 | GET / POST | `/chats/{id}/messages` | List / append saved user messages |
 | GET / PUT | `/projects/{id}/loop` | Read / save loop preferences |
+| GET | `/workflow-templates` | List five versioned recipes, role briefs and availability |
+| GET | `/workflow-templates/{template_id}` | Read one recipe (unknown ID: 404) |
 | GET | `/integrations` | Read the three profiles, including unsaved defaults |
 | PUT | `/integrations/{kind}` | Save `github`, `codex` or `ssh` profile |
 | GET / POST | `/projects/{id}/runs` | Latest 100 runs / explicitly queue a fixture run |
@@ -169,6 +171,9 @@ A project loop save uses PUT `/api/v1/projects/{id}/loop`:
 ```json
 {
   "version": 0,
+  "template_id": "continuous_improvement",
+  "template_version": 1,
+  "objective": "Help users finish their daily tasks with keyboard-accessible journeys.",
   "instruction": "Improve the project one reviewed change at a time.",
   "cadence": "interval",
   "interval_minutes": 60,
@@ -182,6 +187,29 @@ A project loop save uses PUT `/api/v1/projects/{id}/loop`:
 The response always includes `execution_enabled: false`. Saving these values does
 not start execution. `max_concurrency` applies to future claims across explicit
 fixture runs in this project; remaining preferences are not consumed by fixtures.
+
+## Workflow templates
+
+GET `/api/v1/workflow-templates` returns five recipes with stable `id`, `version`,
+`name`, `summary`, `objective_hint`, `repeat_policy`, `repeat_description`, ordered
+`stages` (key, title, owner, instruction, evidence) and `execution_available: true`.
+GET `/api/v1/workflow-templates/continuous_improvement` returns one complete recipe.
+Both require the usual operator access. Unknown IDs return 404.
+
+Save the selected ID/version and objective using the loop PUT above with a new
+`Idempotency-Key` and the current loop `version` from GET. IDs are
+`continuous_improvement`, `feature_delivery`, `bug_repair`, `quality_tests`,
+`performance`, or `custom` for preferences without a template. Only template
+version 1 is supported. A nonblank objective (maximum 4,000 characters) is required
+unless `template_id` is `custom`. Invalid IDs, versions, objectives and attempts
+to set `execution_enabled` return 422. Stale versions or changed idempotency
+payloads return 409; identical retries replay the committed response.
+
+PUT replaces preferences: omitted fields take their documented defaults,
+including `template_id: "custom"`, `template_version: 1`, `objective: ""`.
+Read and retain the current fields when updating only one preference. This
+preserves compatibility for existing clients but does not enable execution.
+Execution is explicitly controlled through the application development endpoints below.
 
 ## Fixture runs and event cursors
 
@@ -252,7 +280,7 @@ Application errors use a stable envelope:
 
 Database details and submitted credential values are not returned in errors.
 Standard HTTP routing errors and the outer gateway may use their own response
-format. Arbitrary/live target execution and workspace deletion are not implemented.
+format. Arbitrary target stacks and workspace deletion are not implemented; static targets use explicit development controls.
 Provider connection contracts are documented below.
 
 
@@ -345,7 +373,7 @@ Titles allow 200 characters, descriptions 4,000, each file 12,000, up to 10 uniq
 paths with 24 KB combined UTF-8 content. The existing 64 KiB request-body cap also
 applies. File contents preserve whitespace. Default branch, merge, workflow-file
 updates and automatic execution are not API options. Status now reports
-`operator_github_publishing_enabled=true`; `live_execution_enabled` stays false.
+`operator_github_publishing_enabled=true`; static application execution is separately configured per project.
 
 ## Project source contracts
 
@@ -395,3 +423,76 @@ POST with another key (409). Reusing the original key returns its receipt. If a
 response was lost, refresh repositories and select the resulting repository, or
 check GitHub before choosing a different name. The API never deletes an external
 repository when project creation fails or the user cancels.
+
+## Application development
+
+All endpoints require operator access. PUT/POST require the same `Idempotency-Key`
+and CSRF/API-key rules as workspace writes. There is no provider I/O in a request.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| GET | `/api/v1/projects/{id}/development` | Saved loop plus latest 30 cycles/jobs and bounded evidence |
+| PUT | `/api/v1/projects/{id}/development` | Replace deployment configuration while stopped; never starts execution |
+| POST | `/api/v1/projects/{id}/development/actions` | `start`, `pause`, `resume`, `stop`, or `reconcile`; returns 202 |
+
+Example using the `write` helper above, after saving a template/objective and
+verifying all three provider connections:
+
+```python
+configuration = write(
+    "PUT",
+    f"/projects/{project['id']}/development",
+    {
+        "version": 0,
+        "directory": "/srv/applications/game",
+        "port": 18930,
+        "public_url": "https://game.example.com",
+        "proxy_socket": "",
+        "max_model_calls": 20,
+        "max_tokens": 200000,
+        "cycle_delay_seconds": 15,
+        "idle_minutes": 30,
+    },
+    str(uuid.uuid4()),
+)
+started = write(
+    "POST",
+    f"/projects/{project['id']}/development/actions",
+    {
+        "version": configuration["version"],
+        "action": "start",
+    },
+    str(uuid.uuid4()),
+)
+```
+
+Get the latest `loop.version` before each control/configuration save. Identical
+retries replay the original receipt; changed payloads/stale versions return 409.
+Invalid targets, missing verified connections or exhausted reconciliation budgets
+return 422/409 with an authored error. The directory must be a separate canonical
+child of the connected SSH workspace; DevLoop and hidden paths are forbidden.
+Ports are 1024–65535; public origins are separate HTTPS origins without credentials,
+paths or queries. Optional proxy sockets end in `.sock` and require preprovisioning.
+Model calls are 4–100, reported tokens 1,000–1,000,000, cycle delay 5–3,600 seconds,
+and idle delay 5–10,080 minutes. Connection generations, repository identity and
+configured model are captured by the server, not accepted from clients.
+
+Loop states are `stopped`, `running`, `paused`, `attention`. Cycle states are
+`running`, `succeeded`, `idle`, `attention`, `cancelled`; stage job states additionally
+include `queued` and `reaping`. Returned context contains issue/PR/release links,
+verification and review evidence, but excludes candidate source copies and internal
+checkpoints. PostgreSQL retains those artifacts for reconciliation.
+
+A pause allows the in-flight stage to finish and blocks new claims. Stop cancels
+work but retains running-container capacity until cleanup. Reconcile inspects the
+saved operation without blindly replaying external writes. Deadline/budget expiry
+requires a fresh cycle after stop. Configuration changes require stopping and
+saving again. The continuous template repeats after successful release or idle
+backoff; other templates stop after their single delivery/idle result.
+
+`/api/v1/status` reports `execution_scope=fixture_and_static_targets` and
+`live_execution_enabled=true`: execution still requires an explicitly configured
+project and start action. Legacy loop preferences retain `execution_enabled=false`
+because saving them itself never enables work. See [workflow templates](workflow-templates.md)
+and [deployment](deployment.md#static-application-release-recipe) for the fixed
+recipe, isolation and operational requirements.
