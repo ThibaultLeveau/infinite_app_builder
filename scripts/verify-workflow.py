@@ -32,7 +32,7 @@ def request(path, data=None, identity=""):
         return json.load(response)
 
 
-project = request("/api/v1/projects", {"name": "Disposable smoke project"}, "project")
+project = next(p for p in request("/api/v1/projects") if p["name"] == "Disposable smoke project")
 run = request(f"/api/v1/projects/{project['id']}/runs", {"scenario": "revision"}, "workflow")
 deadline = time.monotonic() + 120
 while time.monotonic() < deadline:

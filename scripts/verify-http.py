@@ -5,7 +5,11 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
+from source_fixture import payload  # noqa: E402
 
 base_url, revision = sys.argv[1:]
 for path, marker in {
@@ -48,7 +52,9 @@ def write(path, body, identity):
         return json.load(response)
 
 
-project = write("/api/v1/projects", {"name": "Disposable smoke project"}, "project")
+project = write(
+    "/api/v1/projects", {"name": "Disposable smoke project", **payload(stable=True)}, "project"
+)
 chat = write(
     f"/api/v1/projects/{project['id']}/chats", {"message": "Persist this synthetic message"}, "chat"
 )

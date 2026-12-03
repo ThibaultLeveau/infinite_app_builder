@@ -56,6 +56,15 @@ reconciliation handle ambiguous responses. Autonomous coding and releases remain
 separate. The required webhook URL is included in the manifest even with delivery
 disabled, and rejected registrations can be restarted.
 
+## Project source selection — delivered
+
+New projects require connected GitHub and SSH profiles. The form browses remote
+folders, filters accessible repositories dynamically and creates an empty repository
+from its name and visibility when requested. Verified source identity is stored
+per project; no checkout or target execution starts. Existing project data and
+credentials remain in place. [ADR 006](decisions/006-project-sources.md) records the
+scope and existing-boundary implementation.
+
 ## Later possibilities
 
 | Area | Intended outcome |

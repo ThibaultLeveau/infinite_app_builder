@@ -60,7 +60,7 @@ def projects(service: Service):
 
 
 @router.post("/projects", response_model=c.Project, status_code=201, tags=["Projects"])
-def create_project(data: c.ProjectInput, key: RequestKey, service: Service):
+def create_project(data: c.ProjectCreate, key: RequestKey, service: Service):
     return service.create_project(data, key)
 
 

@@ -1099,3 +1099,13 @@ p {
 .publication-page h2,
 .publication-page p { overflow-wrap: anywhere; }
 .publication-page pre { max-width: 100%; overflow: auto; }
+
+.source-picker .field { margin-block: 16px; }
+.source-picker details { margin-top: 20px; }
+.source-picker summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
+.source-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.source-picker p, .source-picker option { overflow-wrap: anywhere; }
+.source-picker select { width: 100%; min-width: 0; }
+
+.source-picker [hidden] { display: none !important; }
+.project-source { overflow-wrap: anywhere; }

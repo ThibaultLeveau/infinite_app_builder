@@ -109,7 +109,7 @@ The broker must have Docker access. Never execute `fixture_job.py` on the host.
 
 ## Data lifecycle
 
-Migration `0005_publishing` follows unchanged `0004_connections`,
+Migration `0006_project_sources` follows unchanged `0005_publishing`, `0004_connections`,
 `0003_workflows`, `0002_workspace`
 and `0001_foundation`. Migration 0004 copies non-secret legacy metadata into disconnected
 connection records; it never activates saved profiles.
@@ -118,7 +118,7 @@ and messages remain unchanged.
 
 | Entity | Lifecycle and constraints |
 | --- | --- |
-| Projects | UUID, unique case-folded name, description, optional explicit repository, version |
+| Projects | UUID, unique case-folded name, description, explicit repository, verified source JSONB, version |
 | Folders | UUID, project FK, unique case-folded name per project; one level |
 | Chats | UUID, project FK, optional composite folder/project FK, title and version |
 | Messages | UUID, chat FK, nonempty plain text up to 12,000 characters, timestamp |
@@ -289,3 +289,45 @@ Codex/SSH setup. Reconnect under the publisher instead of copying credentials.
 Back up PostgreSQL and both credential volumes with their services stopped;
 restore only a matching release and the corresponding stores. Downgrading 0005
 removes publication history and is never an automatic rollback.
+
+## Project source lifecycle
+
+Migration `0006_project_sources` adds `projects.source` and `connection_jobs.result`,
+both non-null JSONB with empty defaults. Existing projects are preserved without
+invented source metadata. The existing connection queue now accepts bounded
+`repositories`, `directories` and `create_repository` operations; the same publisher
+and connector own their respective credentials. These jobs retain the connection
+generation but do not change global selection or verification status. Provider I/O
+stays outside HTTP and database transactions. A two-minute deadline, 30-second
+renewable lease and generation fence apply; the heartbeat marks interrupted source
+operations failed without disconnecting a verified profile.
+
+Source results and immutable project target snapshots are retained indefinitely
+alongside existing receipts. Only successful results from the current provider
+generation, no older than 15 minutes, authorize a project save. The same advisory
+lock serializes setup changes and source validation; save and receipt are atomic.
+Each project stores the GitHub repository/installation IDs and SSH host, port,
+username, pinned fingerprint, configured root and selected path. These are context,
+not execution authority. No clone, remote file write or target process is started.
+
+Before creating a repository, the publisher records an attempted checkpoint.
+The account/name is serialized across requests, including different idempotency
+keys. A lost response or lease cannot trigger a second creation; discovery allows
+the operator to select a repository that was created. No external delete/rollback
+is attempted. Creation-only tokens never flow to publishing, discovery or target
+code; existing publication tokens retain their repository restrictions.
+
+SSH listings use a fixed quoted shell probe and NUL-delimited bounded output.
+Physical paths must remain beneath the configured root; symlink entries are
+excluded. At most 200 children are returned, with a truncation flag and direct-path
+navigation. GitHub discovery is bounded to 1,000 repositories, with immediate
+client-side name filtering. Large listings remain an explicit error or truncated
+state rather than silently broadening access.
+
+Back up these columns with the normal PostgreSQL archive and matching credential
+volumes. The existing disposable restore check covers table counts; source tests
+also check persistence, stale generations, receipts and ambiguous writes. Never
+downgrade 0006 in production: it drops target and operation evidence. Prefer a
+forward fix; restore only a matched, reviewed backup/release. Browser source
+journeys run in `scripts/test-browser-connections.sh` with synthetic providers,
+including a no-JavaScript form and 320/768/1440 layouts.

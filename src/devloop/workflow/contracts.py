@@ -39,6 +39,13 @@ class ProjectInput(Input):
         return value
 
 
+class ProjectCreate(ProjectInput):
+    repository: str = Field(pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", max_length=200)
+    directory: str = Field(min_length=1, max_length=500)
+    github_job_id: UUID
+    ssh_job_id: UUID
+
+
 class ProjectUpdate(ProjectInput):
     version: int = Field(ge=1)
 
@@ -148,6 +155,7 @@ class Record(BaseModel):
 
 
 class Project(Record):
+    source: dict = Field(default_factory=dict)
     name: str
     description: str
     repository: str

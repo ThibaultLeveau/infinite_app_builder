@@ -21,6 +21,11 @@ class Progress:
                 raise Cancelled()
             self.last = time.monotonic()
 
+    def checkpoint_creation(self):
+        self.check()
+        if not self.repository.source_checkpoint(self.job["id"], self.owner):
+            raise Cancelled()
+
     def challenge(self, value, seconds):
         if not self.repository.publish_challenge(self.job["id"], self.owner, value, seconds):
             raise Cancelled()

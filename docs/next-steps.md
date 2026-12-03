@@ -22,7 +22,7 @@ and retries, priorities, deadlines, cancellation, ordered events and publication
 reconciliation. The graph exposes actual state and evidence, with responsive and
 keyboard access. Every operation has a versioned API.
 
-Read `AGENTS.md`, README, architecture, technical guide and all five ADRs before
+Read `AGENTS.md`, README, architecture, technical guide and all six ADRs before
 changes. Issue/PR evidence is authoritative for verification and deployment.
 `.deployment/current-revision`, image labels and the status API identify the
 running release; the issue records actual rollout results and unavailable checks.
@@ -94,3 +94,15 @@ the updated command without rotating the dedicated key. Verification separates
 key rejection from directory and Git failures, with authored recovery messages.
 The real OpenSSH regression executes the actual setup command as the selected
 user against an existing unterminated key and verifies both keys still work.
+
+## Project sources
+
+[Issue #14](https://github.com/ThibaultLeveau/infinite_app_builder/issues/14) delivers
+mandatory GitHub/SSH connections for new projects, a bounded remote folder browser,
+dynamic repository filtering and real explicit repository creation by name and
+visibility. Migration 0006 preserves existing projects and adds source snapshots
+and operation results. [ADR 006](decisions/006-project-sources.md) records the scope.
+Existing Apps need the narrow Repository creation permission only for creation;
+selection and existing publishing remain available. No clone or live execution is
+implied. Personal account authorization and real repository creation are not inferred
+from synthetic checks; the issue records actual verification and rollout limits.

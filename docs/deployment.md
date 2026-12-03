@@ -359,3 +359,19 @@ Verify both mailbox heartbeats, unchanged schema/readiness gates, protected
 check proves the application's flow, not authorization of a personal account.
 Real publication verification requires the operator's explicitly selected target
 and a reviewed request; never use the platform repository as a test target.
+
+## Project source upgrade
+
+Issue #14 deploys additive migration `0006_project_sources` through the same
+`make deploy` procedure. Existing projects and connection credentials are preserved.
+Backups include project source snapshots and connection-job results in PostgreSQL;
+retain the usual matching publisher/connector credential archives. Verify the
+running schema is `0006_project_sources`, all process revisions match, and protected
+`/projects/new` plus `/api/v1/project-sources/{id}` routes load as expected.
+
+No new service, volume, port or proxy change is required. Existing GitHub Apps can
+select repositories immediately; adding Repository creation permission and approving
+the installation update is an operator step before creating new repositories.
+The app does not force reconnection or expand tokens used for existing publishing.
+New projects require both verified connections; old projects remain accessible.
+Never downgrade 0006 on a live database because it drops source/creation evidence.

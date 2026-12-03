@@ -179,3 +179,27 @@ whose POST response was lost is never blindly sent again. If GitHub still cannot
 confirm it (or the marker/object was manually removed), the request stays in
 attention for manual inspection. Successful recovery can finish remaining safe
 steps. Disconnection stops further calls but cannot undo a write already in flight.
+
+## Repository creation permission
+
+New project creation requires connected GitHub and SSH profiles. Existing-repository
+selection works with the existing App permissions. To create a repository, the App
+also needs **Repository creation: read and write** (`repository_creation: write`).
+New registrations request it automatically. For an existing App, open its GitHub
+**Settings → Developer settings → GitHub Apps → Permissions & events**, enable
+that permission, save, then approve the update in the account's installation
+settings. Run **Check access** again in DevLoop. No new credential store or personal
+token is needed; existing publishing tokens remain scoped to their chosen repository.
+
+This narrow permission supports personal and organization repositories; the
+connected account owns the new repository. DevLoop creates it empty using the
+chosen public/private visibility, then verifies installation access. It never
+requests repository administration, deletion or transfer privileges. GitHub's
+[permission announcement](https://github.blog/changelog/2026-10-13-github-app-improvements-for-least-privilege-and-management/)
+and [creation API](https://docs.github.com/en/rest/repos/repos#create-a-repository-for-the-authenticated-user)
+describe the supported permission.
+
+If a creation request reports an uncertain result, refresh repository discovery
+and inspect GitHub. Grant the App access if the created repository is missing from
+its installation. An attempted name cannot be blindly resubmitted. Existing SSH
+configuration defines the browsing root; browsing does not run project code.

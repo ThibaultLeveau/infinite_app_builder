@@ -121,6 +121,30 @@ def test_real_ssh_host_pin_authentication_and_workspace(tmp_path):
         assert result["status"] == "connected"
         assert result["details"]["public_key"] == public
         assert "Key authentication" in result["details"]["checks"]
+        docker(
+            "exec",
+            name,
+            "su",
+            "-s",
+            "/bin/sh",
+            "synthetic",
+            "-c",
+            "mkdir -p '/srv/synthetic/project with spaces' && ln -s /tmp /srv/synthetic/outside",
+        )
+        listing = adapter.run(
+            {"action": "directories", "config": config, "inputs": {"path": "/srv/synthetic"}},
+            Progress(),
+        )
+        assert listing["details"]["directories"] == ["/srv/synthetic/project with spaces"]
+        with pytest.raises(ConnectionFailure, match="inside"):
+            adapter.run(
+                {
+                    "action": "directories",
+                    "config": config,
+                    "inputs": {"path": "/srv/synthetic/outside"},
+                },
+                Progress(),
+            )
         with pytest.raises(ConnectionFailure, match="does not match"):
             adapter.run(
                 {**job, "inputs": {"ssh": {**config, "host_fingerprint": "SHA256:" + "A" * 43}}},

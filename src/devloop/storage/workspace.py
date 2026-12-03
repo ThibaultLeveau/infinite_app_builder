@@ -100,11 +100,23 @@ class WorkspaceRepository:
 
     def save_project(self, data: dict, key: str, identity: str | None = None) -> dict:
         def action(session):
-            values = {k: v for k, v in data.items() if k != "version"}
+            values = {
+                k: v
+                for k, v in data.items()
+                if k not in ("version", "github_job_id", "ssh_job_id", "directory")
+            }
+            if not identity:
+                from devloop.storage.sources import project_source
+
+                values["source"] = project_source(session, data)
             values["name_key"] = data["name"].casefold()
             if identity:
                 row = require(session, Project, identity, lock=True)
                 check_version(row, data["version"])
+                if row.source and values["repository"] != row.repository:
+                    raise WorkspaceError(
+                        "invalid_source", "The verified repository cannot be changed here."
+                    )
                 for name, value in values.items():
                     setattr(row, name, value)
                 row.version += 1

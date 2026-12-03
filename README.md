@@ -5,7 +5,9 @@ development. The platform lives here; target applications belong in separate
 repositories.
 
 **Available:** persistent projects and project folders, saved chats, GitHub/Codex/
-remote SSH configuration profiles, and per-project loop settings.
+remote SSH configuration profiles, and per-project loop settings. New projects require
+verified GitHub and SSH connections, with a remote folder picker, searchable
+repository selection and repository creation by name and visibility.
 **Settings → Integrations** now guides real GitHub App access, ChatGPT/Codex
 sign-in and response verification, and pinned-key SSH checks. **GitHub publishing**
 creates reviewed issues, text-file commits on new branches, and real draft PRs. See
@@ -32,8 +34,8 @@ Requires Git, Python 3.13, uv and Docker with Compose v2.24.4 or newer:
 make demo
 ```
 
-Open <http://localhost:8010> and create your first project. Guides are at
-<http://localhost:8010/documentation/>. No integration credentials are needed.
+Open <http://localhost:8010>, connect GitHub and SSH in Settings, and create your first project. Guides are at
+<http://localhost:8010/documentation/>. Starting the stack needs no provider credentials; new projects require verified GitHub and SSH.
 Choose **Workflows → New fixture run**. Keep the foreground runner open while
 jobs execute. Ctrl-C stops the runner cleanly; Compose and persisted data remain.
 For workspace-only use, `docker compose up --build -d --wait` starts the app

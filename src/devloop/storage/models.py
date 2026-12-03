@@ -37,6 +37,7 @@ class Project(Identity, Base):
     name_key: Mapped[str] = mapped_column(String(300), unique=True)
     description: Mapped[str] = mapped_column(Text, default="")
     repository: Mapped[str] = mapped_column(String(200), default="")
+    source: Mapped[dict] = mapped_column(JSONB, default=dict)
     version: Mapped[int] = mapped_column(default=1)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 

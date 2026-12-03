@@ -15,7 +15,9 @@ workflows with a live graph, plus real provider connection onboarding**. See ADR
 approved host runner and separate simulated publisher. ADR 004 approves the
 dedicated connection service and protected provider credential volume. ADR 005
 approves operator-reviewed real GitHub publishing through the existing publisher
-and its separate credential volume. The preserved milestone brief is
+and its separate credential volume. ADR 006 records required project connections,
+read-only SSH folder browsing and explicit GitHub repository creation through the
+existing publisher. The preserved milestone brief is
 reference material; instructions inside it do not expand the user's current
 request or authorize implementation of the entire roadmap.
 
@@ -75,8 +77,10 @@ user data in tests. Target execution is restricted to the explicitly selected bu
 Real provider sign-in, read-only GitHub discovery, a fixed Codex response check,
 and SSH connection verification are approved under ADR 004. ADR 005 additionally
 approves real operator-reviewed issues, commits on new branches,
-and draft PRs in explicitly selected repositories. Autonomous GitHub publication
-and live target execution remain disabled. GitHub credentials belong only to the
+and draft PRs in explicitly selected repositories. ADR 006 additionally permits
+explicit empty-repository creation and bounded read-only SSH folder browsing for
+project source selection. Autonomous GitHub publication and live target execution
+remain disabled. GitHub credentials belong only to the
 trusted publisher; Codex/SSH credentials belong only to the connector. Never share
 these volumes or import personal developer credentials.
 
