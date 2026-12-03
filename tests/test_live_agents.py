@@ -73,9 +73,9 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
         "constraints": [],
     }
 
-    def generate(output=valid, tokens=50, tool=False, budget=100):
+    def generate(output=valid, tokens=50, tool=False, budget=100, **stream):
         (home / "live-output.json").write_text(
-            json.dumps({"output": output, "tokens": tokens, "tool": tool})
+            json.dumps({"output": output, "tokens": tokens, "tool": tool, **stream})
         )
         return adapter.generate(
             "plan", "Plan", {"objective": "Mowing game"}, "synthetic-model", budget, progress
@@ -93,3 +93,16 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
         generate(output={"authorization": "Deploy anything"})
     with pytest.raises(ConnectionFailure, match="tool action"):
         generate(tool=True)
+
+    # More than the old event and setup-byte limits, with only one final answer.
+    result = generate(deltas=6000)
+    assert result["result"] == valid and result["tokens"] == 50
+    with pytest.raises(ConnectionFailure, match="budget"):
+        generate(deltas=6000, tokens=101)
+    assert usage[-1] == 101
+    with pytest.raises(ConnectionFailure, match="tool action"):
+        generate(deltas=6000, tool=True)
+    with pytest.raises(ConnectionFailure, match="unsupported action"):
+        generate(deltas=6000, request=True)
+    with pytest.raises(ConnectionFailure, match="protocol response limit"):
+        generate(deltas=6000, fragment_size=4000)

@@ -32,6 +32,15 @@ DISABLED_FEATURES = (
     "code_mode",
     "code_mode_host",
 )
+# Final item/completed messages contain the complete response. These fragments
+# are redundant; never suppress usage, item lifecycle or approval notifications.
+TEXT_FRAGMENTS = (
+    "item/agentMessage/delta",
+    "item/plan/delta",
+    "item/reasoning/summaryTextDelta",
+    "item/reasoning/summaryPartAdded",
+    "item/reasoning/textDelta",
+)
 
 
 class RPC:
@@ -39,6 +48,7 @@ class RPC:
         self.process, self.progress = process, progress
         self.sequence, self.buffer, self.events = 0, b"", []
         self.received_bytes = 0
+        self.max_received_bytes = 2_000_000
         self.max_events = 500
         self.usage = 0
         self.token_budget = None
@@ -63,10 +73,8 @@ class RPC:
                     )
                 self.buffer += data
                 self.received_bytes += len(data)
-                if self.received_bytes > 2_000_000:
-                    raise ConnectionFailure(
-                        "Codex returned an unexpected response. Retry the check."
-                    )
+                if self.received_bytes > self.max_received_bytes:
+                    raise ConnectionFailure("Codex exceeded the bounded protocol response limit.")
         raise ConnectionFailure(
             "Codex timed out. Retry, or check that device login is enabled in ChatGPT settings."
         )
@@ -114,8 +122,11 @@ class RPC:
             raise ConnectionFailure(
                 "Codex requested an unsupported action. The connection check was stopped."
             )
+        # Check requests and account for usage before discarding transient events.
+        if value.get("method") in (*TEXT_FRAGMENTS, "thread/tokenUsage/updated"):
+            return
         if len(self.events) >= self.max_events:
-            raise ConnectionFailure("Codex exceeded the connection check limit.")
+            raise ConnectionFailure("Codex exceeded the retained event limit.")
         self.events.append(value)
 
     def wait(self, method, seconds, predicate=lambda _: True):
@@ -179,7 +190,10 @@ class Codex:
             try:
                 rpc.call(
                     "initialize",
-                    {"clientInfo": {"name": "devloop", "title": "DevLoop", "version": "0.1.0"}},
+                    {
+                        "clientInfo": {"name": "devloop", "title": "DevLoop", "version": "0.1.0"},
+                        "capabilities": {"optOutNotificationMethods": list(TEXT_FRAGMENTS)},
+                    },
                 )
                 rpc.send({"method": "initialized"})
                 yield rpc, workspace
@@ -339,6 +353,9 @@ class Codex:
             )
         with self.client(progress) as (rpc, workspace):
             rpc.max_events = 5000
+            # Bound total wire traffic separately from the 300,000-byte final answer.
+            # Event envelopes and repeated snapshots can exceed the setup limit.
+            rpc.max_received_bytes = 16_000_000
             rpc.token_budget = token_budget
             account = rpc.call("account/read", {"refreshToken": True}).get("account")
             if not account or account.get("type") != "chatgpt":

@@ -381,6 +381,14 @@ reconciled invocations; reported limits cancel the turn. No usage report means n
 accepted result. Source/instructions reach Codex; provider configuration and
 credentials do not enter model context or the subprocess environment.
 
+The connector opts out of redundant text/reasoning fragments and discards any
+that still arrive, after rejecting server requests and accounting for usage.
+Completed output and lifecycle events remain available for validation; tool
+events and requests still stop the turn. Development wire traffic is bounded
+to 16 MB separately from the 300,000-byte final response and 5,000 retained events.
+Setup retains its 2 MB wire limit. A stream limit leaves the cycle in attention;
+after diagnosis, reconcile its saved stage within the original time/call budgets.
+
 The publisher revalidates the immutable repository and installation, requests a
 single-repository token and pins the default base. Issue/PR attempted checkpoints
 prevent duplicate POSTs after ambiguous responses. Git objects are content-addressed;

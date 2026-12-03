@@ -21,14 +21,16 @@ separate empty repository `ThibaultLeveau/beauf_land`: a browser game where a ma
 mows his garden. The selected server directory is `/home/deploy/projects/beauf_land`
 and its public origin is `https://beauf.thibault-leveau.com`.
 
-The initial implementation was merged in PR #17 and deployed at
-`c8a7a7384deae6eb8c80adf0f77db663cea38dfc`. Beauf Land's template, objective and
-static release configuration are saved; its DNS and TLS are verified. No real
-cycle or target release has run yet. At the last verification, GitHub still
-omitted Checks/Commit statuses access on both the App and its installation.
-The follow-up accepts either read or write grants for these read requirements,
-while keeping the issued tokens restricted to read. Save the App's changes and
-approve the installation update, then recheck actual access before starting.
+The initial implementation was merged in PR #17; PR #18 accepts read or write
+grants for check/status reads while keeping issued tokens restricted to read.
+Beauf Land's configuration, DNS/TLS and installed GitHub permissions are verified.
+Its first real cycle initialized the empty repository, completed Codex planning
+and analysis, and created issue #1 with a dedicated branch. Development then hit
+the retained-event limit before completing. The streaming follow-up discards
+redundant fragments and separates bounded protocol traffic from final output.
+Reconcile that cycle after deployment, retaining its issue, branch and budgets.
+The game has not yet been published or deployed; release and repeat-cycle
+verification remain outstanding.
 Consult issue #16 for current permissions, checks, review, PR/CI, deployment and
 application-cycle evidence. Do not claim a running autonomous workflow until it
 has executed and deployed the selected target.
