@@ -38,6 +38,19 @@ Python 3.13 and dependencies are locked by `uv.lock`; the validated uv version i
 optional reference UI retains its CDN assets. Plain HTML forms work without
 JavaScript. HTMX is not loaded because this release does not need partial updates.
 
+## Navigation presentation
+
+`web/templates/project_navigation.html` owns the six project destinations;
+`project_settings_navigation.html` groups General, Loop settings and Fixture runs.
+`web/pages.py:render` derives the active section from the rendered page, including
+validation responses and nested chat/run pages. `/projects/{id}/conversations`
+uses the existing chat/folder read operations; `/projects/{id}?folder=...` remains
+a compatible filtered conversation view. These HTML destinations add no business
+operation or API schema. The matching read contracts remain
+`GET /api/v1/projects/{id}/chats` and `GET /api/v1/projects/{id}/folders`.
+The sidebar's mobile focus containment and Escape behavior remain a progressive
+enhancement; links/forms work without JavaScript.
+
 ## Configuration
 
 `Settings` reads `DEVLOOP_` variables and optionally `.env`; environment wins.

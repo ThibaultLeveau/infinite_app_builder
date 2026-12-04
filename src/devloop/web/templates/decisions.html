@@ -4,7 +4,7 @@
 {% block main_class %}narrow{% endblock %}
 {% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span class="current-location">Decisions</span>{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h1>Your project's direction.</h1><p class="muted">Your decisions take priority over agent suggestions. When requests conflict, the latest request wins.</p></div></div>
+<div class="page-heading"><div><h1>Decisions</h1><p class="muted">Your decisions take priority over agent suggestions. When requests conflict, the latest request wins.</p></div></div>
 <p><a href="/projects/{{ project.id }}/chats/new">Add a decision in a conversation</a> · <a href="/api/v1/projects/{{ project.id }}/decisions.md">Download DECISIONS.md</a></p>
 {% if request.query_params.get('saved') %}<div class="notice">Saved. Your updated direction applies to new work.</div>{% endif %}
 <form method="post">{{ hidden(csrf, request_key) }}<input type="hidden" name="version" value="{{ values.version }}">

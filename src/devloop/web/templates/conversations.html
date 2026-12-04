@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}Conversations · {{ project.name }}{% endblock %}
+{% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span>Conversations</span>{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Conversations</h1><p class="muted">Ideas, notes and the direction you give your project.</p></div><a class="button primary" href="/projects/{{ project.id }}/chats/new{% if selected_folder %}?folder={{ selected_folder }}{% endif %}">{{ icon('plus', 18) }}New chat</a></div>
+<div class="section-heading"><h2>Folders</h2><a class="button subtle" href="/projects/{{ project.id }}/folders/new">{{ icon('plus', 16) }}New folder</a></div>
+<nav class="folder-strip" aria-label="Conversation folders"><a class="folder-chip {{ 'active' if not selected_folder }}" href="/projects/{{ project.id }}/conversations" {% if not selected_folder %}aria-current="page"{% endif %}>All conversations</a>{% for folder in folders %}<a class="folder-chip {{ 'active' if selected_folder == folder.id }}" href="/projects/{{ project.id }}/conversations?folder={{ folder.id }}" {% if selected_folder == folder.id %}aria-current="page"{% endif %}>{{ icon('folder', 17) }}{{ folder.name }}</a>{% endfor %}</nav>
+<div class="section-heading"><h2>Saved conversations</h2><span class="badge">{{ chats|length }} saved</span></div>
+{% for chat in chats %}<a class="list-row" href="/chats/{{ chat.id }}">{{ icon('chat', 19) }}<span class="truncate">{{ chat.title }}</span><span class="row-meta">{{ chat.updated_at.strftime('%d %b') }}</span></a>{% else %}<div class="empty-list"><p>No conversations here yet.</p><p>Start a chat to save an idea, a plan, or your next question.</p></div>{% endfor %}
+<p class="inline-note">{{ icon('info', 17) }}Your project decisions take priority over agent suggestions. Saving a conversation does not start development.</p>
+{% endblock %}

@@ -8,7 +8,7 @@ repositories.
 remote SSH configuration profiles, and per-project loop settings. New projects require
 verified GitHub and SSH connections, with a remote folder picker, searchable
 repository selection and repository creation by name and visibility.
-**Settings → Integrations** now guides real GitHub App access, ChatGPT/Codex
+**Workspace settings → Integrations** now guides real GitHub App access, ChatGPT/Codex
 sign-in and response verification, and pinned-key SSH checks. **GitHub publishing**
 creates reviewed issues, text-file commits on new branches, and real draft PRs. See
 [Connect your tools](docs/integrations.md). The interface
@@ -47,7 +47,7 @@ make demo
 
 Open <http://localhost:8010>, connect GitHub and SSH in Settings, and create your first project. Guides are at
 <http://localhost:8010/documentation/>. Starting the stack needs no provider credentials; new projects require verified GitHub and SSH.
-Choose **Workflows → New fixture run**. Keep the foreground runner open while
+Choose a project’s **Settings → Fixture runs → New fixture run**. Keep the foreground runner open while
 jobs execute. Ctrl-C stops the runner cleanly; Compose and persisted data remain.
 For workspace-only use, `docker compose up --build -d --wait` starts the app
 without the host runner; workflow pages report **Runner unavailable**.

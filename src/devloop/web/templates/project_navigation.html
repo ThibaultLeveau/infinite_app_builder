@@ -1,0 +1,10 @@
+{# Shared destinations: navigation never uses action-button styling. #}
+<div class="project-navigation-shell">
+  <div class="project-context"><span class="project-context-icon">{{ icon('folder', 22) }}</span><div><span class="context-label">Project</span><a href="/projects/{{ project.id }}" class="project-context-name" title="{{ project.name }}">{{ project.name }}</a></div></div>
+  <nav class="project-navigation" aria-label="Project navigation">
+    {% for key, label, path, symbol in [('overview', 'Overview', '', 'project'), ('conversations', 'Conversations', '/conversations', 'chat'), ('development', 'Development', '/development', 'codex'), ('changelog', 'Changelog', '/changelog', 'book'), ('decisions', 'Decisions', '/decisions', 'check'), ('settings', 'Settings', '/settings', 'settings')] %}
+    <a href="/projects/{{ project.id }}{{ path }}" {% if project_section == key %}class="active" aria-current="{{ 'page' if request.url.path == '/projects/' ~ project.id ~ path else 'location' }}"{% endif %}>{{ icon(symbol, 17) }}<span>{{ label }}</span></a>
+    {% endfor %}
+  </nav>
+  {% if project_settings_section|default(none) %}<div class="project-subnavigation">{% include 'project_settings_navigation.html' %}</div>{% endif %}
+</div>

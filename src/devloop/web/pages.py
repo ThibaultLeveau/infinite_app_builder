@@ -59,6 +59,24 @@ def render(request, name, *, status_code=200, **context):
 
         base.update(source_context(request, context.get("values", {})))
     base.update(context)
+    if context.get("project"):
+        base["project_section"] = {
+            "project.html": "overview",
+            "conversations.html": "conversations",
+            "chat.html": "conversations",
+            "chat_form.html": "conversations",
+            "folder_form.html": "conversations",
+            "development.html": "development",
+            "changelog.html": "changelog",
+            "decisions.html": "decisions",
+        }.get(name, "settings")
+        base["project_settings_section"] = {
+            "project_form.html": "general",
+            "loop.html": "loop",
+            "workflows.html": "fixtures",
+            "run_form.html": "fixtures",
+            "run.html": "fixtures",
+        }.get(name)
     return templates.TemplateResponse(
         request=request, name=name, context=base, status_code=status_code
     )
@@ -167,10 +185,13 @@ def create_project(request: Request, form: Submission, service: Service):
 
 
 @router.get("/projects/{project_id}")
+@router.get("/projects/{project_id}/conversations")
 def project_page(project_id: UUID, request: Request, service: Service, folder: UUID | None = None):
     return render(
         request,
-        "project.html",
+        "conversations.html"
+        if folder or request.url.path.endswith("/conversations")
+        else "project.html",
         chats=service.chats(project_id, folder),
         selected_folder=folder,
         changelog=ProjectChangelog(
@@ -216,7 +237,7 @@ def create_folder(project_id: UUID, request: Request, form: Submission, service:
         form,
         c.FolderInput,
         lambda data, key: service.create_folder(project_id, data, key),
-        lambda f: f"/projects/{project_id}?folder={f.id}",
+        lambda f: f"/projects/{project_id}/conversations?folder={f.id}",
         "folder_form.html",
         **project_context(service, project_id),
     )
