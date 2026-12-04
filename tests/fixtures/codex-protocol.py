@@ -141,6 +141,8 @@ for line in sys.stdin:
                     },
                 }
             )
+        for notification in (live or {}).get("notifications", []):
+            emit(notification)
         if live and live.get("disconnect"):
             raise SystemExit(7)
         if live and live.get("stall"):
@@ -148,10 +150,10 @@ for line in sys.stdin:
         if live and live.get("delay_seconds"):
             time.sleep(live["delay_seconds"])
         items = live.get("answer_items") if live else None
-        for item in (
+        for index, item in enumerate(
             items
             if items is not None
-            else [{"text": json.dumps(live["output"]) if live else "Synthetic response"}]
+            else [{"text": json.dumps(live["output"]) if live else "DevLoop connection verified."}]
         ):
             emit(
                 {
@@ -159,21 +161,27 @@ for line in sys.stdin:
                     "params": {
                         "threadId": "synthetic-thread",
                         "turnId": "synthetic-turn",
-                        "item": {"type": "agentMessage", **item},
+                        "item": {"type": "agentMessage", "id": f"answer-{index}", **item},
                     },
                 }
             )
+        if live and live.get("disconnect_after_answer"):
+            raise SystemExit(7)
+        if live and live.get("completion_delay"):
+            time.sleep(live["completion_delay"])
         emit(
             {
                 "method": "turn/completed",
                 "params": {
+                    "threadId": "synthetic-thread",
                     "turn": {
                         "id": "synthetic-turn",
+                        "items": (live or {}).get("terminal_items", []),
                         "status": "failed"
                         if (home / "fail-response").exists() or (live and live.get("failed"))
                         else "completed",
                         "error": live.get("turn_error") if live else None,
-                    }
+                    },
                 },
             }
         )

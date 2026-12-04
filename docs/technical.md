@@ -426,11 +426,18 @@ is retained in job output metadata. The connected model is not changed by saving
 development settings. Connection checks also retain advertised effort options
 as non-secret catalog metadata.
 Only one complete schema-valid role answer is accepted after the turn completes.
-An explicit final answer is authoritative. Stable `partial_answer` fragments may
-form a complete answer, including a final fragment, but commentary, reasoning and
-other turns are excluded. Ambiguous finals and incomplete/oversized answers fail
-with bounded counts/sizes, never raw provider text. See the
-[App Server model and turn contracts](https://learn.chatgpt.com/docs/app-server).
+Completion must match both the thread and turn; an answer item alone never completes
+work. Completed item IDs are deduplicated, including repeated terminal snapshots.
+A complete terminal final answer is preferred over preceding fragments or preamble;
+multiple equivalent schema-valid answers are accepted. Stable answer fragments
+(including multiple final items) may form one complete JSON object. Different
+schema-valid proposals are never chosen between, and an invalid terminal answer
+cannot fall back to an earlier proposal. Commentary, reasoning and foreign or
+unscoped events cannot supply the answer. Terminal snapshots receive the same
+tool-policy checks as streamed items. Usage is scoped to the requested thread.
+The connection test additionally requires its exact requested acknowledgement.
+See the [App Server model and turn contracts](https://learn.chatgpt.com/docs/app-server),
+checked against the generated protocol schema of the pinned 0.155.0 binary.
 Development turns have no per-response timeout by default. A project can pin
 `codex_timeout_minutes` (1–1440); missing or null disables it, including legacy
 configurations. The adapter passes an optional deadline to its receive loop,
@@ -445,9 +452,18 @@ credentials do not enter model context or the subprocess environment.
 Temporary Codex inference failures have two durable automatic retries, after 30
 and 120 seconds. The adapter classifies timeouts, unexpected stream closure, and
 failed-turn `codexErrorInfo.httpConnectionFailed.httpStatusCode` values 408, 500,
-502, 503 and 504. Only authored diagnostics cross the boundary; provider error
-text is never persisted. Unknown errors, authorization/quota failures, invalid
-answers, tool actions, protocol bounds and budget cancellation are not retryable.
+502, 503 and 504, broken transport writes, and completed tool-free turns with
+missing, invalid or conflicting role answers. The pinned protocol's explicit
+`serverOverloaded`, `internalServerError` and `rateLimitExceeded` also retry.
+Response-stream connection/disconnection errors retry without an HTTP status or
+with those temporary statuses; exhausted upstream attempts retry only with a
+recognized temporary status. Generic 401/429 and account usage exhaustion do not
+become retryable through text matching. Only authored diagnostics cross the boundary; provider error
+text is never persisted. Unknown errors, authorization/quota failures, tool actions,
+malformed protocol messages, contradictory content for the same completed item ID,
+non-text answers, protocol/answer size bounds and budget cancellation are not retryable.
+A rejected answer never advances the stage; a retry requests a fresh bounded role
+turn from the same saved context. There are no extra hidden model repair calls.
 The app-server may already retry internally; its `error` notifications do not
 schedule another invocation while a turn is active.
 

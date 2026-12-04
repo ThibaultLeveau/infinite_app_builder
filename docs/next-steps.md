@@ -1,5 +1,24 @@
 # Next steps
 
+## Robust Codex turn completion
+
+[Issue #44](https://github.com/ThibaultLeveau/infinite_app_builder/issues/44)
+replaces the assumption that one final notification equals one answer. DevLoop
+waits for successful completion of the requested thread and turn, resolves repeated
+items and equivalent answers, and accepts split JSON only when the complete role
+contract validates. Conflicting proposals never advance a stage. Missing or invalid
+completed answers use the existing two automatic retries (30 seconds, then two
+minutes), with all reported usage charged and the original cycle limits intact.
+Tool attempts, account problems, protocol violations and size limits still stop.
+
+This hardens the existing goal-driven workflow and tools-disabled role calls; it
+does not introduce a separate native Codex goal scheduler or persistent chat runtime.
+The connection test verifies its exact requested response. No migration, new service,
+credential or execution boundary is added. Existing interrupted cycles retain their
+candidate, successful peer outputs and history; reconciliation uses the existing
+explicit action and eligibility checks. See the issue for actual rollout/recovery
+results and the technical guide for the full completion contract.
+
 ## Animated application development graph
 
 [Issue #41](https://github.com/ThibaultLeveau/infinite_app_builder/issues/41)

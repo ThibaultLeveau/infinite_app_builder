@@ -1218,11 +1218,13 @@ def make_retry_ready(engine, identity):
         session.get(Job, identity).ready_at = db_time(session) - timedelta(seconds=1)
 
 
-def test_codex_retry_is_durable_delayed_fenced_and_bounded(context):
+@pytest.mark.parametrize("failure", ["transport", "missing", "invalid", "conflicting"])
+def test_codex_retry_is_durable_delayed_fenced_and_bounded(context, failure):
     from threading import Event
     from types import SimpleNamespace
 
-    from devloop.integrations.codex import CodexTransientFailure
+    from devloop.agents.development import Plan
+    from devloop.integrations.codex import CodexTransientFailure, structured_output
     from devloop.integrations.development_jobs import perform
 
     engine, repo, project = context
@@ -1233,7 +1235,28 @@ def test_codex_retry_is_durable_delayed_fenced_and_bounded(context):
 
     def generate(*args, **kwargs):
         args[5].model_usage(17)
-        raise CodexTransientFailure("Codex timed out while preparing its response.")
+        if failure == "transport":
+            raise CodexTransientFailure("Codex timed out while preparing its response.")
+        texts = {
+            "missing": [],
+            "invalid": ["private invalid output"],
+            "conflicting": [
+                '{"summary":"First","success_criteria":["Play"],"constraints":[]}',
+                '{"summary":"Second","success_criteria":["Play"],"constraints":[]}',
+            ],
+        }[failure]
+        events = [
+            {
+                "method": "item/completed",
+                "params": {
+                    "threadId": "thread",
+                    "turnId": "turn",
+                    "item": {"type": "agentMessage", "phase": "final_answer", "text": text},
+                },
+            }
+            for text in texts
+        ]
+        structured_output(events, Plan, "thread", "turn")
 
     for attempt, delay in enumerate((30, 120, None), 1):
         perform(SimpleNamespace(generate=generate), repo, claim, claim["job"]["owner"], Event())
