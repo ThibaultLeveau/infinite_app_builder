@@ -452,6 +452,7 @@ configuration = write(
         "max_model_calls": 20,
         "max_tokens": 3000000,
         "reasoning_effort": "xhigh",
+        "codex_timeout_minutes": None,
         "parallel_developers": 5,
         "cycle_delay_seconds": 0,
         "idle_minutes": 30,
@@ -480,6 +481,13 @@ Model calls are 4–100, reported tokens 1,000–10,000,000 (default 3,000,000),
 parallel developers 1–5, cycle delay 0–3,600 seconds,
 and idle delay 5–10,080 minutes. Connection generations, repository identity and
 configured model are captured by the server, not accepted from clients.
+`codex_timeout_minutes` is optional: omitted or `null` disables the per-response
+timeout (the default, including legacy configurations). An integer from 1 to 1440
+enables it in minutes. This applies to every Codex role and is pinned for the
+cycle. Save while stopped; existing explicit cycle deadlines, token/call limits,
+lease checks and cancellation remain enforced. The cycle view exposes its
+`codex_timeout_minutes` independently of the current saved settings.
+
 `reasoning_effort` accepts `low`, `medium`, `high`, `xhigh` (default), or `max`.
 The connector checks support in the connected model catalog before starting each
 turn; an unavailable model or unsupported explicit effort stops the stage without

@@ -145,6 +145,8 @@ for line in sys.stdin:
             raise SystemExit(7)
         if live and live.get("stall"):
             time.sleep(10)
+        if live and live.get("delay_seconds"):
+            time.sleep(live["delay_seconds"])
         items = live.get("answer_items") if live else None
         for item in (
             items

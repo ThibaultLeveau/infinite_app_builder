@@ -62,6 +62,10 @@ def test_development_contracts_and_read_access_are_protected(tmp_path):
         {"max_tokens": 0},
         {"max_tokens": 10000001},
         {"reasoning_effort": "ultra"},
+        {"codex_timeout_minutes": 0},
+        {"codex_timeout_minutes": -1},
+        {"codex_timeout_minutes": 1441},
+        {"codex_timeout_minutes": 1.5},
         {"public_url": "https://dev.thibault-leveau.com"},
         {"public_url": "https://user:password@example.invalid"},
     ],
@@ -96,3 +100,15 @@ def test_decision_routes_and_exports_keep_operator_gate(tmp_path):
         assert config["max_tokens"]["maximum"] == 10000000
         assert config["max_tokens"]["default"] == 3000000
         assert config["reasoning_effort"]["default"] == "xhigh"
+        assert (
+            "codex_timeout_minutes"
+            not in schema["components"]["schemas"]["DevelopmentConfig"]["required"]
+        )
+        assert {"type": "null"} in config["codex_timeout_minutes"]["anyOf"]
+
+
+def test_codex_timeout_defaults_to_disabled_and_accepts_explicit_duration():
+    target = {"directory": "/srv/synthetic/game", "port": 18080}
+    assert DevelopmentConfig(**target).codex_timeout_minutes is None
+    assert DevelopmentConfig(**target, codex_timeout_minutes=None).codex_timeout_minutes is None
+    assert DevelopmentConfig(**target, codex_timeout_minutes=45).codex_timeout_minutes == 45

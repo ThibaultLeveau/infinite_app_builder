@@ -69,10 +69,10 @@
 </section>
 {% if cycle %}<details id="development-cycle-details" class="development-context"><summary>Cycle details &amp; usage</summary><div>
 <p class="field-hint">{{ cycle.model_calls }} / {{ cycle.model_call_limit }} model calls · {{ '{:,}'.format(cycle.tokens) }} / {{ '{:,}'.format(cycle.token_limit) }} reported tokens · revision {{ cycle.iteration }} · deadline {{ cycle.deadline.strftime('%d %b %H:%M') }} UTC</p>
-<p class="field-hint break-anywhere">{{ cycle.model }} · Reasoning: {{ reasoning_efforts.get(cycle.reasoning_effort, 'Model default') }}</p>
+<p class="field-hint break-anywhere">{{ cycle.model }} · Reasoning: {{ reasoning_efforts.get(cycle.reasoning_effort, 'Model default') }} · Codex timeout: {{ (cycle.codex_timeout_minutes|string + ' min') if cycle.codex_timeout_minutes else 'Disabled' }}</p>
 {% if cycle.context.get('continuation') %}<p>Continues the saved candidate from cycle {{ cycle.context.continuation.cycle }} with a new budget.</p>{% endif %}
 {% if cycle.context.get('continued_in_cycle') %}<p>Candidate continued in cycle {{ cycle.context.continued_in_cycle }}. This cycle's usage and findings are retained.</p>{% endif %}
-{% if loop %}<p class="field-hint break-anywhere">Saved model: {{ loop.config.model }} · Reasoning: {{ reasoning_efforts.get(loop.config.get('reasoning_effort'), 'Model default') }} · {{ '{:,}'.format(loop.config.max_tokens) }} tokens per cycle</p>{% endif %}
+{% if loop %}<p class="field-hint break-anywhere">Saved model: {{ loop.config.model }} · Reasoning: {{ reasoning_efforts.get(loop.config.get('reasoning_effort'), 'Model default') }} · {{ '{:,}'.format(loop.config.max_tokens) }} tokens per cycle · Codex timeout: {{ (loop.config.codex_timeout_minutes|string + ' min') if loop.config.get('codex_timeout_minutes') else 'Disabled' }}</p>{% endif %}
 <details id="development-all-jobs"><summary>All jobs &amp; previous revisions</summary><ol class="development-job-history">{% for job in cycle.jobs %}<li id="development-all-job-{{ job.id }}"><div><strong>{{ job.stage|capitalize }}{% if job.task %} · {{ job.task.title }}{% endif %}</strong><span class="state-badge state-{{ job.state }}">{{ job.state|capitalize }}</span></div><p class="field-hint">Revision {{ job.batch }} · {{ '{:,}'.format(job.tokens) }} reported tokens</p>{% if job.reason %}<p>{{ job.reason }}</p>{% endif %}</li>{% endfor %}</ol></details>
 </div></details>{% endif %}
 </div>

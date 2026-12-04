@@ -347,10 +347,8 @@ def test_ambiguous_incomplete_and_oversized_answers_fail_without_exposing_provid
 
 
 @pytest.mark.parametrize("mode", ["stall", "disconnect"])
-def test_codex_transient_stream_failure_keeps_usage_without_requesting_sign_in(
-    tmp_path, monkeypatch, mode
-):
-    from devloop.integrations.codex import RPC, CodexTransientFailure
+def test_codex_transient_stream_failure_keeps_usage_without_requesting_sign_in(tmp_path, mode):
+    from devloop.integrations.codex import CodexTransientFailure
 
     executable = tmp_path / "synthetic-codex"
     shutil.copyfile(Path(__file__).parent / "fixtures/codex-protocol.py", executable)
@@ -361,10 +359,6 @@ def test_codex_transient_stream_failure_keeps_usage_without_requesting_sign_in(
     (home / "signed-in").touch()
     (home / "live-output.json").write_text(json.dumps({mode: True, "tokens": 21}))
     usage = []
-    wait = RPC.wait
-    monkeypatch.setattr(
-        RPC, "wait", lambda self, method, seconds, predicate: wait(self, method, 0.1, predicate)
-    )
     with pytest.raises(CodexTransientFailure) as caught:
         Codex(store, str(executable)).generate(
             "plan",
@@ -373,6 +367,7 @@ def test_codex_transient_stream_failure_keeps_usage_without_requesting_sign_in(
             "synthetic-model",
             100,
             SimpleNamespace(check=lambda: None, model_usage=usage.append),
+            timeout_seconds=0.1,
         )
     assert usage == [21]
     assert "account" not in str(caught.value) and "sign-in" not in str(caught.value)
@@ -423,3 +418,59 @@ def test_codex_failed_turn_classifies_codes_without_leaking_provider_text(
         )
     assert isinstance(caught.value, CodexTransientFailure) is retryable
     assert "private provider output" not in str(caught.value)
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_disabled_codex_timeout_accepts_delayed_response_but_still_checks_progress(
+    tmp_path, monkeypatch, cancel
+):
+    import time
+
+    from devloop.integrations.codex import RPC
+    from devloop.integrations.common import Cancelled
+
+    executable = tmp_path / "synthetic-codex"
+    shutil.copyfile(Path(__file__).parent / "fixtures/codex-protocol.py", executable)
+    executable.chmod(0o700)
+    store = PrivateStore(tmp_path / "credentials")
+    home = store.path("codex-home")
+    home.mkdir()
+    (home / "signed-in").touch()
+    output = {"summary": "Delayed plan", "success_criteria": ["Play"], "constraints": []}
+    (home / "live-output.json").write_text(
+        json.dumps({"tokens": 21, "delay_seconds": 0.7, "output": output})
+    )
+    usage, deadlines = [], []
+    receive = RPC.receive
+
+    def record_deadline(self, deadline):
+        deadlines.append(deadline)
+        return receive(self, deadline)
+
+    monkeypatch.setattr(RPC, "receive", record_deadline)
+    started = time.monotonic()
+
+    def check():
+        if cancel and usage and time.monotonic() - started > 0.1:
+            # Progress uses this same cancellation path for stop, lost ownership,
+            # connection changes, cycle deadline and token allocation exhaustion.
+            raise Cancelled()
+
+    def generate():
+        return Codex(store, str(executable)).generate(
+            "plan",
+            "Plan",
+            {},
+            "synthetic-model",
+            100,
+            SimpleNamespace(check=check, model_usage=usage.append),
+        )
+
+    if cancel:
+        with pytest.raises(Cancelled):
+            generate()
+    else:
+        assert generate()["result"] == output
+    assert usage == [21]
+    assert None in deadlines  # Development has no per-turn deadline by default.
+    assert any(value is not None for value in deadlines)  # Setup RPCs stay bounded.

@@ -388,8 +388,8 @@ Input (including repeated context) and output usage reported by Codex remain
 charged in full, including the notification that crosses a limit. This counter
 is neither a context-window limit nor a monetary invoice.
 
-Reasoning and cycle budgets are non-secret values in the existing loop/cycle
-JSONB configuration. A save is allowed only while stopped, pins verified
+The optional `codex_timeout_minutes`, reasoning and cycle budgets are non-secret
+values in the existing loop/cycle JSONB configuration. A save is allowed only while stopped, pins verified
 connections and applies to future cycles; it never rewrites historical config,
 usage or artifacts. No schema migration is required. Existing PostgreSQL backups
 and restoration include these values; retain a matching release and schema.
@@ -431,8 +431,13 @@ form a complete answer, including a final fragment, but commentary, reasoning an
 other turns are excluded. Ambiguous finals and incomplete/oversized answers fail
 with bounded counts/sizes, never raw provider text. See the
 [App Server model and turn contracts](https://learn.chatgpt.com/docs/app-server).
-Development turns have a twenty-minute deadline and bounded
-protocol input/output/events. Usage notifications accumulate durably, including
+Development turns have no per-response timeout by default. A project can pin
+`codex_timeout_minutes` (1–1440); missing or null disables it, including legacy
+configurations. The adapter passes an optional deadline to its receive loop,
+which continues checking progress and renewing ownership even without traffic.
+Cycle deadlines, token/call limits and cancellation remain enforced; setup,
+account and control RPCs keep their separate finite timeouts. Protocol
+input/output/events remain bounded. Usage notifications accumulate durably, including
 reconciled invocations; reported limits cancel the turn. No usage report means no
 accepted result. Source/instructions reach Codex; provider configuration and
 credentials do not enter model context or the subprocess environment.

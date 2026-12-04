@@ -219,6 +219,7 @@ class DevelopmentRepository:
         result["model_call_limit"] = cycle.config["max_model_calls"]
         result["model"] = cycle.config["model"]
         result["reasoning_effort"] = cycle.config.get("reasoning_effort")
+        result["codex_timeout_minutes"] = cycle.config.get("codex_timeout_minutes")
         # Return bounded operator evidence, not repeated copies of full source artifacts.
         result["context"] = {
             key: value

@@ -39,6 +39,7 @@ def perform(provider, repository, claim, owner, stop):
     try:
         progress.renew()
         if job["consumer"] == "codex":
+            timeout_minutes = cycle["config"].get("codex_timeout_minutes")
             result = provider.generate(
                 job["stage"],
                 role_instruction(job["stage"], cycle["template_id"]),
@@ -47,6 +48,7 @@ def perform(provider, repository, claim, owner, stop):
                 job["token_limit"],
                 progress,
                 reasoning_effort=cycle["config"].get("reasoning_effort"),
+                timeout_seconds=timeout_minutes * 60 if timeout_minutes is not None else None,
             )
         else:
             result = provider.run(claim, progress)
