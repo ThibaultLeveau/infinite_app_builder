@@ -139,6 +139,34 @@ optional public HTTPS origin, then select **Start workflow** explicitly. See
 [workflow templates](workflow-templates.md) for publication, release gates,
 model budgets and pause/stop/recovery behavior.
 
+## Follow application development
+
+The **Development** graph follows the latest cycle through **Plan & scope →
+Prepare → Develop → Verify & review → Release**. Parallel developers appear as
+separate nodes with their actual assignments and states. Moving signals identify
+running work; queued jobs and future stages never animate. A failed verification
+can return to development, and the next revision resets downstream checks.
+
+Select a node for its stages, assigned files, job history, verification output,
+model review and relevant GitHub/application links. **Cycle details & usage** keeps
+model settings, budgets and previous revision jobs close by. **Application
+objective & workflow** holds the objective and links to priorities and limits.
+**Cycle history** opens any of the latest 30 cycles; **Latest cycle · follow live**
+returns to the current work. Choosing a historical cycle never starts it.
+
+Updates arrive every three seconds while the page is visible, including while
+an inspector is open. Your selection, expanded evidence and keyboard focus stay
+in place. **Follow activity** returns the inspector to the active stage. Use Tab
+or the arrow keys to navigate nodes, and Enter or Space to inspect one. On narrow
+screens the graph flows vertically. With JavaScript disabled, stage details and
+the cycle history form remain available; use **Refresh progress** for fresh state.
+
+Turn off **Animate activity** for a still graph. Your system's reduced-motion
+preference is respected automatically. Pausing the workflow, hiding the page or
+losing its connection stops motion. A connection warning means you are viewing
+the last received snapshot; updates resume when the connection returns. The graph
+shows saved evidence, not an estimate of remaining time or percentage of effort.
+
 ## Watch a workflow run
 
 Open the project’s **Settings → Fixture runs**, choose **New fixture run**, and start it. The

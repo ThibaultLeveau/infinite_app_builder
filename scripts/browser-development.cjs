@@ -77,7 +77,7 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     assert.equal(response.loop.config.reasoning_effort, 'xhigh');
     assert.equal(response.loop.config.max_tokens, 3000000);
     assert.equal(response.loop.config.codex_timeout_minutes, null);
-    assert((await page.locator('#development-progress').innerText()).includes('Codex timeout: Disabled'));
+    assert((await page.locator('body').innerText()).includes('Codex timeout: Disabled'));
     assert.equal(response.loop.config.cycle_delay_seconds, 0);
     assert.equal(response.cycles.length, 0, 'HTTP must not schedule provider work');
     const fixture = spawnSync('uv', ['run', '--locked', 'python', 'tests/fixtures/development-browser.py', project.id],
@@ -89,6 +89,7 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
       await page.goto(url);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       assert(await page.locator('.topbar').evaluate(el => el.getBoundingClientRect().height < 100));
+      await page.locator('#workflow-node-verify').click();
       const evidence = page.getByText('Verification evidence', {exact:true});
       await evidence.focus();
       await page.keyboard.press('Enter');
@@ -159,6 +160,7 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
       const progress = await page.locator('#loop-status-heading').locator('..').locator('..').innerText();
       assert(progress.includes('Stop and start a fresh cycle.'));
       assert(!progress.includes('Operator decisions changed.'));
+      await page.getByText('Cycle details & usage', {exact:true}).click();
       assert((await page.locator('body').innerText()).includes('3,000,015 / 3,000,000 reported tokens'));
       const stop = page.getByRole('button', {name:'Stop workflow', exact:true});
       await stop.focus();

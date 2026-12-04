@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from devloop.storage.workspace import WorkspaceError
 from devloop.web.api import RequestKey, describe_security
+from devloop.web.development_graph import development_graph
 from devloop.web.pages import Submission, project_context, render
 from devloop.workflow.changelog import ProjectChangelog
 from devloop.workflow.development_contracts import (
@@ -91,10 +92,14 @@ def action(project_id: UUID, data: DevelopmentAction, key: RequestKey, request: 
     return request.app.state.development.action(str(project_id), data.model_dump(), str(key))
 
 
-def context(request, project_id):
+def context(request, project_id, cycle_number=None):
+    saved = DevelopmentSnapshot(**request.app.state.development.snapshot(str(project_id)))
+    if cycle_number and not any(c.number == cycle_number for c in saved.cycles):
+        raise WorkspaceError("not_found", "This cycle is outside the available history.")
     return {
         **project_context(request.app.state.workspace, project_id),
-        "snapshot": DevelopmentSnapshot(**request.app.state.development.snapshot(str(project_id))),
+        "snapshot": saved,
+        "graph": development_graph(saved, cycle_number or None),
         "preferences": request.app.state.workspace.loop(project_id),
         "max_cycle_tokens": MAX_CYCLE_TOKENS,
         "reasoning_efforts": REASONING_EFFORTS,
@@ -102,8 +107,8 @@ def context(request, project_id):
 
 
 @router.get("/projects/{project_id}/development", include_in_schema=False)
-def page(project_id: UUID, request: Request):
-    values = context(request, project_id)
+def page(project_id: UUID, request: Request, cycle: int | None = Query(default=None, ge=0)):
+    values = context(request, project_id, cycle)
     loop = values["snapshot"].loop
     config = (
         {
@@ -128,8 +133,8 @@ def page(project_id: UUID, request: Request):
 
 
 @router.get("/projects/{project_id}/development/progress", include_in_schema=False)
-def progress(project_id: UUID, request: Request):
-    return render(request, "development_progress.html", **context(request, project_id))
+def progress(project_id: UUID, request: Request, cycle: int | None = Query(default=None, ge=0)):
+    return render(request, "development_progress.html", **context(request, project_id, cycle))
 
 
 @router.post("/projects/{project_id}/development", include_in_schema=False)

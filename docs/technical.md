@@ -650,3 +650,32 @@ configurations). The worker's normal poll and real stage durations still apply.
 Idle and failure behavior remains unchanged. Static Chromium enables SwiftShader
 software WebGL with `--use-angle=swiftshader --enable-unsafe-swiftshader`; no host
 GPU/device, network, mount, credential or Docker socket is exposed to targets.
+
+## Development graph presentation
+
+`web/development_graph.py` projects the existing `DevelopmentSnapshot` into five
+visual phases and actual parallel developer nodes. It reads no providers and
+adds no workflow state or release authority. Current revision jobs determine
+checks and release progress; earlier scope/branch jobs remain valid and all
+attempts remain accessible. A completed verifier/reviewer job with failing
+evidence is shown as changes needed, not as a passing gate. Unreached stages in
+idle, cancelled and interrupted cycles remain explicit.
+
+The development page and authenticated progress fragment accept an optional
+`cycle` number from the latest 30 snapshots (`0`/omitted follows the latest).
+This is presentation selection; the documented read contract remains
+`GET /api/v1/projects/{id}/development`. There is no new business API or schema.
+Server-rendered links/details/history work without JavaScript. Local CSS and SVG
+provide the responsive graph; `development.js` measures connections and polls
+the existing fragment every three seconds with a ten-second request timeout.
+Keyed DOM updates retain focused controls, node identity and open disclosures.
+No browser storage is used. Missing/failed fragments retain the previous snapshot
+with a visible stale indicator and stop animation; hidden pages suspend polling.
+Motion is limited to actual running jobs, with pause and reduced-motion controls.
+
+`tests/test_development_graph.py` covers parallel, revision, failure, idle and
+inactive states. `scripts/browser-development-graph.cjs` runs in the existing
+disposable connection harness and uses future-dated synthetic jobs that cannot
+be claimed by providers. It exercises live updates with an open inspector,
+keyboard focus, pause/resume, history, offline/reconnection, reduced motion,
+no-JavaScript history and 320/768/1440px screenshots.

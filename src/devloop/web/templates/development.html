@@ -1,13 +1,15 @@
 {% extends 'base.html' %}{% from 'forms.html' import hidden, field %}
 {% block title %}Application development · {{ project.name }}{% endblock %}
-{% block actions %}{% endblock %}{% block main_class %}narrow{% endblock %}
+{% block actions %}{% endblock %}{% block main_class %}development-page{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/development.css">{% endblock %}
 {% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span class="current-location">Development</span>{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h1>Development</h1><p class="muted">Follow each change from your objective to the running application.</p></div></div>
+<div class="page-heading"><div><h1>Development</h1><p class="muted">From an idea to a running application. Follow the work as it happens.</p></div><span id="development-connection" class="development-connection" role="status">Saved progress</span></div>
 
-<section class="form-section"><h2>Application objective</h2><p>{{ preferences.objective or 'Choose a template and save an application objective first.' }}</p>{% if preferences.template_id == 'continuous_improvement' %}<p class="field-hint">While running, agents seek useful new features, build on recent deliveries and verify the complete experience. Your decisions guide their priorities.</p>{% endif %}<p><a href="/projects/{{ project.id }}/loop">Edit objective and workflow limits</a> · <a href="/projects/{{ project.id }}/decisions">Priority decisions</a> · <a href="/projects/{{ project.id }}/changelog">Delivered updates</a></p></section>
+
 {% if request.query_params.get('saved') %}<div class="notice"><span>Deployment settings saved. Start the loop when ready.</span></div>{% endif %}
-<div id="development-progress" data-progress-url="/projects/{{ project.id }}/development/progress">{% include 'development_progress.html' %}</div>
+<div id="development-progress" data-progress-url="/projects/{{ project.id }}/development/progress" data-connection="saved">{% include 'development_progress.html' %}</div>
+<details class="development-context"><summary>Application objective &amp; workflow</summary><div><h2>Application objective</h2><p>{{ preferences.objective or 'Choose a template and save an application objective first.' }}</p>{% if preferences.template_id == 'continuous_improvement' %}<p class="field-hint">While running, agents seek useful new features, build on recent deliveries and verify the complete experience. Your decisions guide their priorities.</p>{% endif %}<p><a href="/projects/{{ project.id }}/loop">Edit objective and workflow limits</a> · <a href="/projects/{{ project.id }}/decisions">Priority decisions</a> · <a href="/projects/{{ project.id }}/changelog">Delivered updates</a></p></div></details>
 {% if not snapshot.loop or snapshot.loop.state == 'stopped' %}
 <section class="form-section"><h2>Deployment settings</h2><p>Static HTML, CSS and JavaScript. GitHub, Codex and SSH must be verified in <a href="/settings">Workspace settings</a>. Each cycle uses the selected repository and the connected Codex model.</p>
 <form method="post" action="/projects/{{ project.id }}/development">{{ hidden(csrf, request_key) }}<input type="hidden" name="version" value="{{ values.get('version', 0) }}">
@@ -23,6 +25,6 @@
 {{ field('cycle_delay_seconds', 'Seconds between completed cycles (0 = immediately)', values, type='number', required=true, min=0, max=3600) }}
 {{ field('idle_minutes', 'Minutes before checking an idle application', values, type='number', required=true, min=5, max=10080) }}</div>
 <div class="form-actions"><button class="button primary" type="submit">Save deployment settings</button></div></form></section>
-{% else %}<section class="form-section"><h2>Selected target</h2><p class="break-anywhere">{{ project.repository }}<br>{{ snapshot.loop.config.directory }}<br>{{ snapshot.loop.config.public_url or 'Local server only' }}</p><p class="field-hint">Stop the loop to change its deployment settings.</p></section>{% endif %}
+{% else %}<section class="form-section"><h2>Selected target</h2><p class="break-anywhere">{{ project.repository }}<br>{{ snapshot.loop.config.directory }}<br>{{ snapshot.loop.config.public_url or 'Local server only' }}</p><p class="field-hint">Codex timeout: {{ (snapshot.loop.config.codex_timeout_minutes|string + ' min') if snapshot.loop.config.get('codex_timeout_minutes') else 'Disabled' }}. Stop the loop to change its deployment settings.</p></section>{% endif %}
 <script src="/static/development.js" defer></script>
 {% endblock %}

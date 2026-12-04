@@ -55,3 +55,4 @@ node scripts/browser-changelog.cjs
 
 node scripts/browser-decisions.cjs
 node scripts/browser-navigation.cjs
+node scripts/browser-development-graph.cjs
