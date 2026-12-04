@@ -367,6 +367,20 @@ the connector consumes Codex and fixed SSH stages; the host runner consumes test
 stages. Connection versions and project identity fence stale claims/results.
 No provider call or model invocation runs in HTTP or inside a database transaction.
 
+Development configuration defaults to 3,000,000 cumulative reported tokens per
+cycle and permits 1,000–10,000,000. Each model invocation still receives at most
+1,000,000 tokens, bounded further by remaining cycle budget and parallel
+reservations. The existing job constraint and connector cap remain unchanged.
+Input (including repeated context) and output usage reported by Codex remain
+charged in full, including the notification that crosses a limit. This counter
+is neither a context-window limit nor a monetary invoice.
+
+Reasoning and cycle budgets are non-secret values in the existing loop/cycle
+JSONB configuration. A save is allowed only while stopped, pins verified
+connections and applies to future cycles; it never rewrites historical config,
+usage or artifacts. No schema migration is required. Existing PostgreSQL backups
+and restoration include these values; retain a matching release and schema.
+
 An explicit `retry_candidate` action can preserve an unpublished candidate after
 cycle limits are exhausted. The pending intent and continuation metadata use the
 existing cycle JSONB, covered by the same indefinite retention and PostgreSQL
@@ -389,9 +403,15 @@ cannot select host commands, Docker options or publication policy.
 
 Codex app-server 0.155.0 uses ephemeral read-only threads, tools disabled, the
 verified configured model and `turn/start.outputSchema`. Each development turn
-explicitly uses the model catalog's default reasoning effort when that effort is
-also advertised as supported; older/incomplete catalogs leave it unspecified.
-The selected effort is retained in job output metadata. The model is not changed.
+uses the effort pinned in the saved development configuration (`xhigh` by default
+for new saves). The adapter validates the exact model and effort against its live
+model catalog and sends `turn/start.effort`; unsupported selections stop before
+starting a thread, without silently downgrading. Legacy cycles without this field
+retain the catalog default when supported, otherwise leave it unspecified.
+The requested model/effort are exposed in cycle snapshots; the effective effort
+is retained in job output metadata. The connected model is not changed by saving
+development settings. Connection checks also retain advertised effort options
+as non-secret catalog metadata.
 Only one complete schema-valid role answer is accepted after the turn completes.
 An explicit final answer is authoritative. Stable `partial_answer` fragments may
 form a complete answer, including a final fragment, but commentary, reasoning and

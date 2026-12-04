@@ -10,6 +10,8 @@ from devloop.storage.workspace import WorkspaceError
 from devloop.web.api import RequestKey, describe_security
 from devloop.web.pages import Submission, project_context, render
 from devloop.workflow.development_contracts import (
+    DEFAULT_CYCLE_TOKENS,
+    MAX_CYCLE_TOKENS,
     DevelopmentAction,
     DevelopmentConfig,
     DevelopmentLoopView,
@@ -17,6 +19,13 @@ from devloop.workflow.development_contracts import (
 )
 
 router = APIRouter(dependencies=[Depends(describe_security)])
+REASONING_EFFORTS = {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "xhigh": "Extra high",
+    "max": "Maximum",
+}
 
 
 @router.get(
@@ -55,6 +64,8 @@ def context(request, project_id):
         **project_context(request.app.state.workspace, project_id),
         "snapshot": DevelopmentSnapshot(**request.app.state.development.snapshot(str(project_id))),
         "preferences": request.app.state.workspace.loop(project_id),
+        "max_cycle_tokens": MAX_CYCLE_TOKENS,
+        "reasoning_efforts": REASONING_EFFORTS,
     }
 
 
@@ -63,12 +74,18 @@ def page(project_id: UUID, request: Request):
     values = context(request, project_id)
     loop = values["snapshot"].loop
     config = (
-        {"parallel_developers": 1, **loop.config, "version": loop.version}
+        {
+            "parallel_developers": 1,
+            "reasoning_effort": "xhigh",
+            **loop.config,
+            "version": loop.version,
+        }
         if loop
         else {
             "port": 18930,
             "version": 0,
-            "max_tokens": 200000,
+            "max_tokens": DEFAULT_CYCLE_TOKENS,
+            "reasoning_effort": "xhigh",
             "max_model_calls": 20,
             "cycle_delay_seconds": 0,
             "parallel_developers": 1,

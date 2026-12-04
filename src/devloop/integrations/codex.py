@@ -319,7 +319,16 @@ class Codex:
                 )
             catalog = rpc.call("model/list", {"limit": 100}).get("data", [])
             models = [
-                {"id": m["model"], "name": m["displayName"], "default": m["isDefault"]}
+                {
+                    "id": m["model"],
+                    "name": m["displayName"],
+                    "default": m["isDefault"],
+                    "reasoning_efforts": [
+                        e["reasoningEffort"]
+                        for e in m.get("supportedReasoningEfforts", [])
+                        if isinstance(e.get("reasoningEffort"), str)
+                    ][:10],
+                }
                 for m in catalog
                 if not m.get("hidden")
             ][:100]
@@ -390,7 +399,9 @@ class Codex:
                 # Preserve only evidence, never arbitrary provider text or hidden reasoning.
             return connected(details, config={"model": selected})
 
-    def generate(self, role, instructions, context, model, token_budget, progress):
+    def generate(
+        self, role, instructions, context, model, token_budget, progress, reasoning_effort=None
+    ):
         """One tool-free structured turn using this connector's dedicated account.
 
         No target files are written in the credential-owning service. Source is
@@ -398,6 +409,7 @@ class Codex:
         """
         from devloop.agents.development import OUTPUTS
         from devloop.execution.evidence import image_metadata, validate_images
+        from devloop.workflow.development_contracts import MAX_MODEL_TOKENS
 
         output_type = OUTPUTS[role]
         context = dict(context)
@@ -408,7 +420,7 @@ class Codex:
         except ValueError:
             raise ConnectionFailure("Invalid or oversized inline review evidence.") from None
         prompt = json.dumps(context, ensure_ascii=False)
-        if len(prompt.encode()) > 1_500_000 or not 1 <= token_budget <= 1_000_000:
+        if len(prompt.encode()) > 1_500_000 or not 1 <= token_budget <= MAX_MODEL_TOKENS:
             raise ConnectionFailure(
                 "The bounded model request exceeds its context or token budget."
             )
@@ -427,6 +439,10 @@ class Codex:
                 )
             catalog = rpc.call("model/list", {"limit": 100}).get("data", [])
             selected = next((entry for entry in catalog if entry.get("model") == model), {})
+            if not selected:
+                raise ConnectionFailure(
+                    "The configured Codex model is no longer available. Check the connection."
+                )
             effort = selected.get("defaultReasoningEffort")
             supported = {
                 entry.get("reasoningEffort")
@@ -434,6 +450,13 @@ class Codex:
             }
             if not isinstance(effort, str) or not effort or effort not in supported:
                 effort = None
+            if reasoning_effort is not None:
+                if reasoning_effort not in supported:
+                    raise ConnectionFailure(
+                        "The configured reasoning effort is not supported by this Codex model. "
+                        "Stop the workflow and choose a supported effort in Development."
+                    )
+                effort = reasoning_effort
             thread = rpc.call(
                 "thread/start",
                 {

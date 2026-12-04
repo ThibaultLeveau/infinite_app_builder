@@ -449,7 +449,8 @@ configuration = write(
         "public_url": "https://game.example.com",
         "proxy_socket": "",
         "max_model_calls": 20,
-        "max_tokens": 200000,
+        "max_tokens": 3000000,
+        "reasoning_effort": "xhigh",
         "parallel_developers": 5,
         "cycle_delay_seconds": 0,
         "idle_minutes": 30,
@@ -474,9 +475,14 @@ return 422/409 with an authored error. The directory must be a separate canonica
 child of the connected SSH workspace; DevLoop and hidden paths are forbidden.
 Ports are 1024–65535; public origins are separate HTTPS origins without credentials,
 paths or queries. Optional proxy sockets end in `.sock` and require preprovisioning.
-Model calls are 4–100, reported tokens 1,000–1,000,000, parallel developers 1–5, cycle delay 0–3,600 seconds,
+Model calls are 4–100, reported tokens 1,000–10,000,000 (default 3,000,000),
+parallel developers 1–5, cycle delay 0–3,600 seconds,
 and idle delay 5–10,080 minutes. Connection generations, repository identity and
 configured model are captured by the server, not accepted from clients.
+`reasoning_effort` accepts `low`, `medium`, `high`, `xhigh` (default), or `max`.
+The connector checks support in the connected model catalog before starting each
+turn; an unavailable model or unsupported explicit effort stops the stage without
+a silent fallback. Saving configuration never starts a cycle.
 
 Loop states are `stopped`, `running`, `paused`, `attention`. Cycle states are
 `running`, `succeeded`, `idle`, `attention`, `cancelled`; stage job states additionally
@@ -484,9 +490,12 @@ include `queued` and `reaping`. Returned context contains issue/PR/release links
 verification and review evidence, but excludes candidate source copies and internal
 checkpoints. PostgreSQL retains those artifacts for reconciliation.
 
-Cycle views expose `token_limit` and `model_call_limit` alongside reported `tokens`
+Cycle views expose the pinned `model` and `reasoning_effort` (`null` for legacy
+cycles using the model default), plus `token_limit` and `model_call_limit` alongside reported `tokens`
 and `model_calls`; job views include their individual `token_limit` (zero for
-non-model jobs). Budget stops identify the exceeded limit and usage in `reason`.
+non-model jobs, at most 1,000,000 per invocation). The cycle limit covers all
+roles, repeated context and retries; it is not the model context window.
+Budget stops identify the exceeded limit and usage in `reason`.
 Snapshots expose `reconcile_available`, `retry_candidate_available` and
 `recovery_reason`. Only offer an action when its availability flag is true; flags
 are advisory snapshots, and each mutation revalidates current state. When neither

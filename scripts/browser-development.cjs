@@ -25,11 +25,24 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     const ssh = connections.connections.find(c => c.kind === 'ssh');
     const url = `${base}/projects/${project.id}/development`;
     await page.goto(url);
+    assert.equal(await page.getByLabel('Reasoning effort', {exact:true}).inputValue(), 'xhigh');
+    assert.equal(await page.getByLabel('Maximum reported tokens per cycle').inputValue(), '3000000');
     await page.getByLabel('Application folder on the SSH server').fill(ssh.config.base_path + '/browser-game');
     await page.getByLabel('Local application port').fill('18997');
     await page.getByLabel('Simultaneous developers').fill('5');
     await page.getByLabel('Seconds between completed cycles').fill('0');
     await page.getByLabel('Public HTTPS address').fill('https://synthetic.example.invalid');
+    for (const width of [320, 768, 1440]) {
+      await page.setViewportSize({width,height:1000});
+      const effort = page.getByLabel('Reasoning effort', {exact:true});
+      await effort.focus();
+      assert(await effort.evaluate(el => el === document.activeElement));
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('ArrowDown');
+      assert.equal(await effort.inputValue(), 'xhigh');
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({path:`${process.env.DEVLOOP_SCREENSHOTS}/development-settings-${width}.png`,fullPage:true,animations:'disabled'});
+    }
     const saved = page.waitForResponse(r => r.url() === url && r.request().method() === 'POST');
     await page.getByRole('button', {name:'Save deployment settings'}).click();
     assert.equal((await saved).status(), 303, await page.locator('body').innerText());
@@ -39,6 +52,8 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     let response = await (await page.request.get(`${base}/api/v1/projects/${project.id}/development`)).json();
     assert.equal(response.loop.state, 'running');
     assert.equal(response.loop.config.parallel_developers, 5);
+    assert.equal(response.loop.config.reasoning_effort, 'xhigh');
+    assert.equal(response.loop.config.max_tokens, 3000000);
     assert.equal(response.loop.config.cycle_delay_seconds, 0);
     assert.equal(response.cycles.length, 0, 'HTTP must not schedule provider work');
     const fixture = spawnSync('uv', ['run', '--locked', 'python', 'tests/fixtures/development-browser.py', project.id],
@@ -73,9 +88,11 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     const plain = await noJS.newPage();
     await plain.goto(url);
     await plain.getByLabel('Maximum model calls per cycle').fill('21');
+    await plain.getByLabel('Reasoning effort', {exact:true}).selectOption('high');
     await plain.getByRole('button', {name:'Save deployment settings'}).click();
     await plain.waitForURL(/saved=1/);
     assert.equal(await plain.getByLabel('Maximum model calls per cycle').inputValue(), '21');
+    assert.equal(await plain.getByLabel('Reasoning effort', {exact:true}).inputValue(), 'high');
     await noJS.close();
     await page.goto(url);
     await page.getByRole('button', {name:'Start workflow', exact:true}).click();
@@ -111,7 +128,7 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
       const progress = await page.locator('#loop-status-heading').locator('..').locator('..').innerText();
       assert(progress.includes('Stop and start a fresh cycle.'));
       assert(!progress.includes('Operator decisions changed.'));
-      assert((await page.locator('body').innerText()).includes('200,015 / 200,000 reported tokens'));
+      assert((await page.locator('body').innerText()).includes('3,000,015 / 3,000,000 reported tokens'));
       const stop = page.getByRole('button', {name:'Stop workflow', exact:true});
       await stop.focus();
       assert(await stop.evaluate(el => el === document.activeElement));

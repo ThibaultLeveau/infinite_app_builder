@@ -75,6 +75,7 @@ def context(monkeypatch):
         DevelopmentConfig(
             directory="/srv/synthetic/game",
             port=18999,
+            max_tokens=200000,
         ).model_dump(),
         str(uuid4()),
     )
@@ -102,6 +103,68 @@ def action(repo, project, name):
         {"version": repo.snapshot(project)["loop"]["version"], "action": name},
         str(uuid4()),
     )
+
+
+def test_large_cycle_budget_keeps_call_bound_and_pinned_reasoning(context):
+    from threading import Event
+    from types import SimpleNamespace
+
+    from devloop.integrations.development_jobs import perform
+
+    engine, repo, project = context
+    with TestClient(
+        create_app(
+            Settings(
+                _env_file=None,
+                database_url=engine.url.render_as_string(hide_password=False),
+                operator_api_token="synthetic-test-api-" + "x" * 32,
+            )
+        )
+    ) as client:
+        payload = DevelopmentConfig(
+            version=repo.snapshot(project)["loop"]["version"],
+            directory="/srv/synthetic/game",
+            port=18999,
+            reasoning_effort="high",
+        ).model_dump()
+        saved = client.put(
+            f"/api/v1/projects/{project}/development",
+            json=payload,
+            headers={
+                "Idempotency-Key": str(uuid4()),
+                "X-DevLoop-Api-Key": "synthetic-test-api-" + "x" * 32,
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["config"]["max_tokens"] == 3_000_000
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    assert claim["job"]["token_limit"] == 1_000_000
+
+    def generate(role, instructions, context, model, budget, progress, reasoning_effort):
+        assert model == "synthetic-model" and reasoning_effort == "high"
+        assert budget == 1_000_000
+        progress.model_usage(budget)
+        return output(claim)
+
+    perform(SimpleNamespace(generate=generate), repo, claim, claim["job"]["owner"], Event())
+    next_call = to_stage(repo, "analyse")
+    assert next_call["job"]["token_limit"] == 1_000_000
+    assert finish(repo, next_call, output(next_call))
+    action(repo, project, "stop")
+    payload.update(
+        version=repo.snapshot(project)["loop"]["version"],
+        max_tokens=10_000_000,
+        reasoning_effort="xhigh",
+    )
+    repo.save_config(project, payload, str(uuid4()))
+    snapshot = repo.snapshot(project)
+    cycle = snapshot["cycles"][0]
+    assert cycle["model"] == "synthetic-model" and cycle["reasoning_effort"] == "high"
+    assert cycle["token_limit"] == 3_000_000 and cycle["tokens"] == 1_000_000
+    assert snapshot["loop"]["config"]["reasoning_effort"] == "xhigh"
+    assert snapshot["loop"]["config"]["max_tokens"] == 10_000_000
 
 
 def finish(repo, claim, result, **kwargs):
@@ -279,7 +342,8 @@ def test_provider_budget_cancellation_reports_usage_and_offers_valid_recovery(co
         cycle = session.get(Cycle, claim["cycle"]["id"])
         cycle.tokens = cycle.config["max_tokens"] - 5
 
-    def generate(*args):
+    def generate(*args, reasoning_effort):
+        assert reasoning_effort == "xhigh"
         args[-1].model_usage(20)
         raise AssertionError("Over-budget usage must cancel the provider")
 
@@ -326,7 +390,8 @@ def test_parallel_allocation_overrun_keeps_total_budget_and_can_reconcile(contex
     claim = repo.claim("codex", "owner")
     reported = claim["job"]["token_limit"] + 1
 
-    def generate(*args):
+    def generate(*args, reasoning_effort):
+        assert reasoning_effort == "xhigh"
         args[-1].model_usage(reported)
 
     perform(SimpleNamespace(generate=generate), repo, claim, "owner", Event())
@@ -354,7 +419,8 @@ def test_provider_cancellation_keeps_specific_non_budget_cause(context, cause):
     claim = to_stage(repo, "plan")
     stop = Event()
 
-    def generate(*args):
+    def generate(*args, reasoning_effort):
+        assert reasoning_effort == "xhigh"
         if cause == "shutdown":
             stop.set()
         else:
@@ -519,6 +585,7 @@ def parallel_setup(engine, repo, project):
             version=loop["version"],
             directory="/srv/synthetic/game",
             port=18999,
+            max_tokens=200000,
             parallel_developers=5,
         ).model_dump(),
         str(uuid4()),
@@ -554,7 +621,8 @@ def test_five_real_connector_tasks_overlap_and_aggregate_once(context):
     ready, release = Event(), Event()
     started = []
 
-    def generate(role, instructions, context, model, budget, progress):
+    def generate(role, instructions, context, model, budget, progress, reasoning_effort):
+        assert reasoning_effort == "xhigh"
         started.append(context["developer_task"]["paths"][0])
         if len(started) == 5:
             ready.set()

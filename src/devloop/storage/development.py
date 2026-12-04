@@ -25,6 +25,7 @@ from devloop.storage.workspace import (
     require,
 )
 from devloop.workflow.development import CONSUMERS, MODEL_STEPS, advance, digest, sha
+from devloop.workflow.development_contracts import MAX_MODEL_TOKENS
 
 LEASE_SECONDS = 30
 LEGACY_INTERRUPTION_REASON = (
@@ -203,6 +204,8 @@ class DevelopmentRepository:
         result = record(cycle)
         result["token_limit"] = cycle.config["max_tokens"]
         result["model_call_limit"] = cycle.config["max_model_calls"]
+        result["model"] = cycle.config["model"]
+        result["reasoning_effort"] = cycle.config.get("reasoning_effort")
         # Return bounded operator evidence, not repeated copies of full source artifacts.
         result["context"] = {
             key: value
@@ -665,7 +668,7 @@ class DevelopmentRepository:
                     )
                     if available <= 0:
                         continue
-                    job.token_limit = max(1, available // max(1, queued))
+                    job.token_limit = min(MAX_MODEL_TOKENS, max(1, available // max(1, queued)))
                     cycle.model_calls += 1
                     # Usage is cumulative per invocation. Earlier attempts remain charged
                     # to the cycle; a reconciled invocation starts its own counter at zero.

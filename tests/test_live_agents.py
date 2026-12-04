@@ -150,7 +150,15 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
     }
 
     def generate(
-        output=valid, tokens=50, tool=False, budget=100, role="plan", context=None, **stream
+        output=valid,
+        tokens=50,
+        tool=False,
+        budget=100,
+        role="plan",
+        context=None,
+        effort=None,
+        model="synthetic-model",
+        **stream,
     ):
         (home / "live-output.json").write_text(
             json.dumps({"output": output, "tokens": tokens, "tool": tool, **stream})
@@ -159,9 +167,10 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
             role,
             "Plan",
             context or {"objective": "Mowing game"},
-            "synthetic-model",
+            model,
             budget,
             progress,
+            reasoning_effort=effort,
         )
 
     result = generate()
@@ -173,6 +182,20 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
     )
     assert generate(efforts=["medium"], expected_effort=None)["reasoning_effort"] is None
     assert generate(omit_efforts=True, expected_effort=None)["reasoning_effort"] is None
+    assert (
+        generate(
+            effort="xhigh", efforts=["low", "xhigh"], expected_effort="xhigh", budget=1_000_000
+        )["reasoning_effort"]
+        == "xhigh"
+    )
+    with pytest.raises(ConnectionFailure, match="reasoning effort is not supported"):
+        generate(effort="xhigh", expected_effort="must-not-start")
+    with pytest.raises(ConnectionFailure, match="reasoning effort is not supported"):
+        generate(effort="xhigh", omit_efforts=True, expected_effort="must-not-start")
+    with pytest.raises(ConnectionFailure, match="model is no longer available"):
+        generate(model="unavailable-model", expected_effort="must-not-start")
+    with pytest.raises(ConnectionFailure, match="budget"):
+        generate(budget=1_000_001)
     assert (
         generate(answer_items=[{"phase": "partial_answer", "text": json.dumps(valid)}])["result"]
         == valid

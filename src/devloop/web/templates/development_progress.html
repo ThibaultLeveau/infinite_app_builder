@@ -3,6 +3,7 @@
 <section class="form-section" aria-labelledby="loop-status-heading">
 <div class="section-heading"><h2 id="loop-status-heading">Loop progress</h2><a href="/projects/{{ project.id }}/development">Refresh progress</a></div>
 {% if loop %}<p><span class="state-badge state-{{ loop.state }}">{{ loop.state|capitalize }}</span> {{ loop.reason }}</p>
+<p class="field-hint break-anywhere">Saved model: {{ loop.config.model }} · Reasoning: {{ reasoning_efforts.get(loop.config.get('reasoning_effort'), 'Model default') }} · {{ '{:,}'.format(loop.config.max_tokens) }} tokens per cycle</p>
 {% if loop.state == 'stopped' %}<p>Starting allows the workflow to create issues and pull requests in <strong>{{ project.repository }}</strong>, merge after checks, and deploy to the saved server folder. Continuous improvement repeats bounded cycles until paused.</p>{% endif %}
 <form method="post" action="/projects/{{ project.id }}/development/actions" class="development-controls">{{ hidden(csrf, request_key) }}<input type="hidden" name="version" value="{{ loop.version }}">
 {% if loop.state == 'stopped' %}<button class="button primary" name="action" value="start">Start workflow</button>
@@ -21,6 +22,7 @@
 {% if cycle.context.get('continuation') %}<p class="field-hint">Continues the saved candidate from cycle {{ cycle.context.continuation.cycle }} with a new budget.</p>{% endif %}
 {% if cycle.context.get('continued_in_cycle') %}<p class="field-hint">Candidate continued in cycle {{ cycle.context.continued_in_cycle }}. This cycle's usage and findings are retained.</p>{% endif %}
 <p class="field-hint">{{ cycle.model_calls }} / {{ cycle.model_call_limit }} model calls · {{ '{:,}'.format(cycle.tokens) }} / {{ '{:,}'.format(cycle.token_limit) }} reported tokens · revision {{ cycle.iteration }} · deadline {{ cycle.deadline.strftime('%H:%M') }} UTC</p>
+<p class="field-hint break-anywhere">{{ cycle.model }} · Reasoning: {{ reasoning_efforts.get(cycle.reasoning_effort, 'Model default') }}</p>
 {% if cycle.reason %}<p>{{ cycle.reason }}</p>{% endif %}
 <ol class="development-stages" aria-label="Cycle {{ cycle.number }} stages">{% for job in cycle.jobs %}<li><span>{{ job.stage|capitalize }}{% if job.task %} · {{ job.task.title }}{% endif %}</span><span class="state-badge state-{{ job.state }}">{{ job.state|capitalize }}</span>{% if job.reason %}<p>{{ job.reason }}</p>{% endif %}</li>{% endfor %}</ol>
 <div class="development-links">{% for key, label in [('issue', 'GitHub issue'), ('publish', 'Pull request'), ('deploy', 'Open application')] %}{% set url = cycle.context.get(key, {}).get('url') %}{% if url %}<a href="{{ url }}" rel="noopener noreferrer" target="_blank">{{ label }}</a>{% endif %}{% endfor %}</div>
