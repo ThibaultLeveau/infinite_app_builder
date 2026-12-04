@@ -5,7 +5,7 @@
 [Issue #23](https://github.com/ThibaultLeveau/infinite_app_builder/issues/23) tracks
 Thibault's request for immediate cycles, up to five concurrent developers, a polished
 third-person 3D Beauf Land and priority decisions from project conversations.
-PRs #24 and #25 delivered and deployed the platform implementation, including
+PRs #24–#26 delivered and deployed the platform implementation, including
 migration `0009_parallel_decisions`. See [ADR 008](decisions/008-parallel-decisions.md).
 
 A cycle can assign up to five disjoint file sets to concurrent developers. Their
@@ -14,7 +14,10 @@ continuous-improvement cycles can restart with zero delay; an analysis finding
 no useful change still uses the configured idle recheck. Global and project
 capacity limits, token reservations and release gates remain enforced. Five real
 Codex developer turns were observed concurrently and completed after validating
-the connector's 512-task limit under live generation.
+the connector's 512-task limit under live generation. Static WebGL checks use a
+separate 256-task limit; the unchanged 3D candidate exceeded the former 128-task
+cap. Development turns have a ten-minute bound, and long verification reports
+retain early failures and final totals. Cycle budgets and release gates still apply.
 
 New conversations and messages can save operator decisions; their append-only
 revisions are stored in PostgreSQL and rendered as `DECISIONS.md` in target

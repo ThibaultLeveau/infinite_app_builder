@@ -44,6 +44,49 @@ TEXT_FRAGMENTS = (
 )
 
 
+def structured_output(events, output_type, thread_id, turn_id):
+    """Accept one complete schema-valid answer, never commentary or reasoning."""
+    items = [
+        event["params"]["item"]
+        for event in events
+        if event.get("method") == "item/completed"
+        and event.get("params", {}).get("threadId") in (None, thread_id)
+        and event.get("params", {}).get("turnId") in (None, turn_id)
+        and event.get("params", {}).get("item", {}).get("type") == "agentMessage"
+        and event["params"]["item"].get("phase") in (None, "partial_answer", "final_answer")
+    ]
+    finals = [item for item in items if item.get("phase") == "final_answer"]
+    partials = [item for item in items if item.get("phase") == "partial_answer"]
+    legacy = [item for item in items if item.get("phase") is None]
+    counts = f"final={len(finals)}, partial={len(partials)}, unphased={len(legacy)}"
+    if any(not isinstance(item.get("text"), str) for item in items):
+        raise ConnectionFailure("Codex returned non-text answer content; no change was authorized.")
+    if len(finals) == 1:
+        candidates = [finals[0]["text"]]
+        if partials:
+            candidates.append("".join(item["text"] for item in items if item.get("phase")))
+    elif not finals and len(legacy) == 1:
+        candidates = [legacy[0]["text"]]
+        if partials:
+            candidates.append("".join(item["text"] for item in items))
+    elif not finals and partials and not legacy:
+        candidates = ["".join(item["text"] for item in partials)]
+    else:
+        raise ConnectionFailure(f"Codex returned an ambiguous or missing answer ({counts}).")
+    sizes = [len(text.encode()) for text in candidates]
+    for text, size in zip(candidates, sizes, strict=True):
+        if size > 300_000:
+            continue
+        try:
+            return output_type.model_validate_json(text).model_dump(mode="json")
+        except ValueError:
+            pass
+    raise ConnectionFailure(
+        f"Codex returned invalid role output or an oversized answer ({counts}; bytes={sizes}); "
+        "no change was authorized."
+    )
+
+
 class RPC:
     def __init__(self, process, progress):
         self.process, self.progress = process, progress
@@ -380,6 +423,15 @@ class Codex:
                 raise ConnectionFailure(
                     "Reconnect the dedicated Codex account before starting a cycle."
                 )
+            catalog = rpc.call("model/list", {"limit": 100}).get("data", [])
+            selected = next((entry for entry in catalog if entry.get("model") == model), {})
+            effort = selected.get("defaultReasoningEffort")
+            supported = {
+                entry.get("reasoningEffort")
+                for entry in selected.get("supportedReasoningEfforts", [])
+            }
+            if not isinstance(effort, str) or not effort or effort not in supported:
+                effort = None
             thread = rpc.call(
                 "thread/start",
                 {
@@ -418,6 +470,7 @@ class Codex:
                     "threadId": thread,
                     "input": inputs,
                     "outputSchema": output_type.model_json_schema(),
+                    **({"effort": effort} if effort else {}),
                 },
             )["turn"]["id"]
             result = rpc.wait("turn/completed", 600, lambda p: p.get("turn", {}).get("id") == turn)
@@ -425,25 +478,14 @@ class Codex:
                 raise ConnectionFailure(
                     "The development role did not complete. Check model access and usage."
                 )
-            messages = [
-                event["params"]["item"].get("text", "")
-                for event in rpc.events
-                if event.get("method") == "item/completed"
-                and event.get("params", {}).get("item", {}).get("type") == "agentMessage"
-                and event["params"]["item"].get("phase") in (None, "final_answer")
-            ]
-            if len(messages) != 1 or len(messages[0].encode()) > 300_000:
-                raise ConnectionFailure(
-                    "Codex returned an invalid or oversized structured response."
-                )
-            try:
-                output = output_type.model_validate_json(messages[0]).model_dump(mode="json")
-            except ValueError:
-                raise ConnectionFailure(
-                    "Codex returned invalid role output; no change was authorized."
-                ) from None
+            output = structured_output(rpc.events, output_type, thread, turn)
             if rpc.usage <= 0:
                 raise ConnectionFailure(
                     "Codex did not report token usage; the cycle cannot continue safely."
                 )
-            return {"result": output, "tokens": rpc.usage, "model": model}
+            return {
+                "result": output,
+                "tokens": rpc.usage,
+                "model": model,
+                "reasoning_effort": effort,
+            }
