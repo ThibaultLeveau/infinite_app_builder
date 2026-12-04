@@ -1,18 +1,14 @@
 {% extends 'base.html' %}{% from 'changelog_entries.html' import release_list %}
 {% block title %}{{ project.name }}{% endblock %}
-{% block breadcrumb %}<a href="/">Workspace</a><span class="separator">/</span><span class="truncate">{{ project.name }}</span>{% endblock %}
-{% block actions %}<a class="icon-button" href="/projects/{{ project.id }}/settings" aria-label="Project settings">{{ icon('settings') }}</a>{% endblock %}
+{% block breadcrumb %}<span class="truncate">{{ project.name }}</span><span class="separator">/</span><span>Overview</span>{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">PROJECT</p><h1>{{ project.name }}</h1><p class="muted">{{ project.description or 'A space for ideas, context, and what comes next.' }}</p></div><a class="button primary" href="/projects/{{ project.id }}/chats/new{% if selected_folder %}?folder={{ selected_folder }}{% endif %}">{{ icon('plus', 18) }}New chat</a></div>
-<div class="project-toolbar"><span class="project-meta">{{ icon('github', 16) }} {{ project.repository or 'No repository selected' }}</span><div class="project-flow-links"><a class="button subtle small" href="/projects/{{ project.id }}/decisions">Decisions</a><a class="button primary small" href="/projects/{{ project.id }}/development">Development</a><a class="button primary small" href="/projects/{{ project.id }}/workflows">{{ icon('workflow',17) }}Workflows</a><a class="button subtle small" href="/projects/{{ project.id }}/loop">{{ icon('loop', 17) }}Loop settings</a></div></div>
-{% if project.source %}<p class="field-hint project-source">Remote folder: {{ project.source.ssh.username }}@{{ project.source.ssh.host }}:{{ project.source.ssh.directory }}</p>{% endif %}
+<div class="page-heading"><div><h1>Overview</h1><p class="muted">{{ project.description or 'Your conversations, project direction and latest deliveries.' }}</p><p class="project-meta overview-repository">{{ icon('github', 16) }} {{ project.repository or 'No repository selected' }}</p></div><a class="button primary" href="/projects/{{ project.id }}/chats/new">{{ icon('plus', 18) }}New chat</a></div>
+<section class="overview-conversations" aria-labelledby="conversations-heading">
+<div class="section-heading"><h2 id="conversations-heading">Recent conversations</h2><a class="text-link" href="/projects/{{ project.id }}/conversations">View all conversations</a></div>
+{% for chat in chats[:3] %}<a class="list-row" href="/chats/{{ chat.id }}">{{ icon('chat', 19) }}<span class="truncate">{{ chat.title }}</span><span class="row-meta">{{ chat.updated_at.strftime('%d %b') }}</span></a>{% else %}<div class="empty-list"><p>No conversations yet.</p><p>Start a chat to save an idea or give your project direction.</p></div>{% endfor %}
+</section>
 <section class="project-updates" aria-labelledby="updates-heading">
-<div class="section-heading"><h2 id="updates-heading">Latest updates</h2><a class="button subtle small" href="/projects/{{ project.id }}/changelog">View changelog</a></div>
+<div class="section-heading"><h2 id="updates-heading">Latest updates</h2><a class="text-link" href="/projects/{{ project.id }}/changelog">View changelog</a></div>
 {% if changelog.entries %}{{ release_list(changelog.entries) }}{% else %}<div class="empty-list"><p>No delivered updates yet.</p><p>Your first verified delivery will appear here. <a href="/projects/{{ project.id }}/development">Follow development</a>.</p></div>{% endif %}
 </section>
-<div class="section-heading"><h2>Folders</h2><a class="button subtle small" href="/projects/{{ project.id }}/folders/new">{{ icon('plus', 16) }}New folder</a></div>
-<div class="folder-strip"><a class="folder-chip {{ 'active' if not selected_folder }}" href="/projects/{{ project.id }}">All conversations</a>{% for folder in folders %}<a class="folder-chip {{ 'active' if selected_folder == folder.id }}" href="/projects/{{ project.id }}?folder={{ folder.id }}">{{ icon('folder', 17) }}{{ folder.name }}</a>{% endfor %}</div>
-<div class="section-heading"><h2>Conversations</h2><span class="badge">{{ chats|length }} saved</span></div>
-{% for chat in chats %}<a class="list-row" href="/chats/{{ chat.id }}">{{ icon('chat', 19) }}<span class="truncate">{{ chat.title }}</span><span class="row-meta">{{ chat.updated_at.strftime('%d %b') }}</span></a>{% else %}<div class="empty-list"><p>No conversations here yet.</p><p>Start a chat to save an idea, a plan, or your next question.</p></div>{% endfor %}
-<p class="inline-note">{{ icon('info', 17) }}Use conversations to set project decisions that take priority over agent suggestions. Start application development from Development.</p>
 {% endblock %}

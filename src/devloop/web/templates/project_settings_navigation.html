@@ -1,0 +1,5 @@
+<nav class="settings-tabs" aria-label="Project settings">
+  {% for key, label, path in [('general', 'General', 'settings'), ('loop', 'Loop settings', 'loop'), ('fixtures', 'Fixture runs', 'workflows')] %}
+  <a href="/projects/{{ project.id }}/{{ path }}" {% if project_settings_section == key %}class="active" aria-current="{{ 'page' if request.url.path == '/projects/' ~ project.id ~ '/' ~ path else 'location' }}"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>

@@ -3,8 +3,8 @@
 {% block actions %}{% endblock %}{% block main_class %}narrow{% endblock %}
 {% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span class="current-location">Changelog</span>{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">PROJECT CHANGELOG</p><h1>What’s new</h1><p class="muted">The latest delivered changes to {{ project.name }}, with a quick way to try them.</p></div></div>
-<nav class="settings-tabs" aria-label="Project"><a href="/projects/{{ project.id }}">Overview</a><a href="/projects/{{ project.id }}/development">Development</a><a class="active" aria-current="page" href="/projects/{{ project.id }}/changelog">Changelog</a></nav>
+<div class="page-heading"><div><h1>Changelog</h1><p class="muted">The latest delivered changes to {{ project.name }}, with a quick way to try them.</p></div></div>
+
 <p class="field-hint">Updates appear after deployment is verified. Application links open the current version.</p>
 {% if changelog.entries %}
 {{ release_list(changelog.entries, heading='h2') }}

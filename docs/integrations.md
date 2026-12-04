@@ -1,6 +1,6 @@
 # Connect your tools
 
-Open **Settings → Integrations**. The four-step guide connects GitHub, Codex and
+Open **Workspace settings → Integrations**. The four-step guide connects GitHub, Codex and
 Remote SSH and ends with a review of what has been verified. You can leave and
 return; setup is saved on the server. Each provider can be configured independently.
 

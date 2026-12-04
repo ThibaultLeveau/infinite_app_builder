@@ -57,9 +57,10 @@ const dir = process.env.DEVLOOP_SCREENSHOTS || '/tmp/devloop-14-screenshots';
     }
     await page.getByRole('button',{name:'Create project',exact:true}).click();
     await page.waitForURL(/\/projects\/[0-9a-f-]{36}$/);
+    await page.getByRole('navigation', {name:'Project navigation'}).getByRole('link', {name:'Settings',exact:true}).click();
     assert.ok((await page.locator('body').innerText()).includes('/srv/synthetic/project with spaces'));
     await page.reload();
-    assert.ok((await page.locator('body').innerText()).includes('synthetic/target'));
+    assert.equal(await page.getByLabel('GitHub repository', {exact:true}).inputValue(), 'synthetic/target');
     await page.goto(`${base}/projects/new`); await loaded();
     await page.getByLabel('Project name',{exact:true}).fill(`New repository journey ${Date.now()}`);
     await page.getByLabel('Select a folder',{exact:true}).selectOption('/srv/synthetic');

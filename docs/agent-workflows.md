@@ -6,7 +6,7 @@ adds running workflows, bounded revision loops and a live graph to the workspace
 
 ## Run the fixture
 
-Open a project’s **Workflows**, choose **New fixture run**, and start a run.
+Open a project’s **Settings → Fixture runs**, choose **New fixture run**, and start a run.
 No provider credential is needed. The bundled synthetic task application has two
 bugs: completing a task is not persisted, and its completed-task count is wrong.
 The run name labels this fixed scope; it is not an arbitrary executable objective.

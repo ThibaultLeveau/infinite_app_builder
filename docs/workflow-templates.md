@@ -20,7 +20,7 @@ saving. **Development** configures the target and explicitly starts execution.
    those additional read permissions. Repository creation is needed only to create
    a repository, not to develop in an existing one.
 2. Select a separate target repository. DevLoop itself is never an application target.
-3. Choose a template in **Loop settings**, enter the **Application objective** and
+3. Choose a template in **Settings → Loop settings**, enter the **Application objective** and
    optional instructions, then save. Previewing another template preserves these
    fields. Template versions are pinned; version 1 is currently supported.
 4. Set maximum revisions and minutes per cycle. Uncheck **Stop on a failed check**
