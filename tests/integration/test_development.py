@@ -209,7 +209,19 @@ def output(claim):
             "browser_passed": True,
             "checks": [{"exit_code": 0}],
         },
-        "review": {"result": {"passed": True, "summary": "Reviewed fixture", "findings": []}},
+        "review": {
+            "result": {
+                "passed": True,
+                "summary": "Reviewed fixture",
+                "findings": [],
+                "release_note": {
+                    "category": "feature",
+                    "title": "Mow your first garden",
+                    "summary": "A playable garden to explore and mow.",
+                    "how_to_try": "Choose Play, then use the arrow keys to mow.",
+                },
+            }
+        },
         "publish": {"head_sha": HEAD, "number": 2, "source_digest": digest(FILES)},
         "merge": {"head_sha": HEAD, "merge_sha": MERGED, "checks_passed": True, "merged": True},
         "deploy": {"revision": MERGED, "source_digest": ctx.get("candidate_digest"), "ready": True},
@@ -225,6 +237,153 @@ def to_stage(repo, stage):
                     return claim
                 assert finish(repo, claim, output(claim), cleaned=consumer == "runner")
     raise AssertionError("Requested stage never became available")
+
+
+def test_changelog_waits_for_verified_deployment_and_survives_restart(context):
+    engine, repo, project = context
+    assert repo.changelog(project) == {"entries": [], "next_before": None}
+    action(repo, project, "start")
+    repo.tick()
+    for stage in ("review", "publish", "merge", "deploy"):
+        claim = to_stage(repo, stage)
+        assert repo.changelog(project)["entries"] == []
+        assert finish(repo, claim, output(claim))
+    entries = DevelopmentRepository(engine).changelog(project)["entries"]
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry["title"] == "Mow your first garden"
+    assert entry["notes_source"] == "reviewed"
+    assert entry["revision"] == MERGED and entry["released_at"]
+    assert entry["how_to_try"] == "Choose Play, then use the arrow keys to mow."
+    assert entry["pull_request_url"].endswith("/pull/2")
+    assert not {"source", "candidate", "config", "verify"} & entry.keys()
+    repo.tick()
+    next_cycle = to_stage(repo, "plan")["cycle"]
+    assert next_cycle["context"]["recent_releases"] == entries
+
+
+def test_changelog_filters_history_paginates_and_escapes_notes(context):
+    import copy
+
+    from devloop.storage.development_models import DevelopmentLoop as Loop
+    from devloop.storage.models import Project
+
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "deploy")
+    assert finish(repo, claim, output(claim))
+    with Session(engine) as session, session.begin():
+        original = session.get(Cycle, claim["cycle"]["id"])
+        evidence = copy.deepcopy(original.context)
+        config = {**original.config, "public_url": "https://synthetic.example.invalid"}
+        other = Project(
+            name="Other " + str(uuid4()), name_key=str(uuid4()), repository="synthetic/other"
+        )
+        session.add(other)
+        session.flush()
+        other_id = other.id
+        session.add(Loop(project_id=other.id, repository_key="synthetic/other", config=config))
+        session.flush()
+
+        def historical(number, *, state="succeeded", ctx=None, project_id=project, cfg=None):
+            session.add(
+                Cycle(
+                    project_id=project_id,
+                    number=number,
+                    state=state,
+                    stage="deploy",
+                    objective="Synthetic history",
+                    instruction="",
+                    template_id="continuous_improvement",
+                    config=cfg or config,
+                    context=ctx if ctx is not None else copy.deepcopy(evidence),
+                    deadline=original.deadline,
+                    finished_at=original.finished_at,
+                )
+            )
+
+        # Older deliveries must remain visible beyond the 30-cycle development snapshot.
+        for number in range(2, 36):
+            historical(number)
+        historical(99, project_id=other_id)
+        for number, state in enumerate(("idle", "attention", "cancelled", "running"), 36):
+            historical(number, state=state)
+        for number, (stage, key, bad) in enumerate(
+            (
+                ("deploy", "ready", False),
+                ("deploy", "revision", "d" * 40),
+                ("deploy", "source_digest", "0" * 64),
+                ("merge", "merged", False),
+                ("merge", "checks_passed", False),
+                ("review", "passed", False),
+                ("verify", "source_digest", "0" * 64),
+            ),
+            40,
+        ):
+            invalid = copy.deepcopy(evidence)
+            invalid[stage][key] = bad
+            historical(number, ctx=invalid)
+        legacy = copy.deepcopy(evidence)
+        legacy["review"].pop("release_note")
+        legacy["analyse"]["title"] = "Earlier verified update"
+        historical(47, ctx=legacy)
+        malicious = copy.deepcopy(evidence)
+        malicious["review"]["release_note"]["title"] = '<script>alert("synthetic")</script>'
+        historical(
+            48,
+            ctx=malicious,
+            cfg={**config, "public_url": "javascript:alert(1)", "repository": "//evil.invalid"},
+        )
+
+    first = repo.changelog(project)
+    assert [entry["number"] for entry in first["entries"]] == [48, 47, *range(35, 17, -1)]
+    assert first["next_before"] == 18
+    assert first["entries"][0]["application_url"] is None
+    assert first["entries"][0]["pull_request_url"] is None
+    assert first["entries"][1]["notes_source"] == "legacy"
+    assert "before detailed release notes" in first["entries"][1]["summary"]
+    second = repo.changelog(project, before=first["next_before"])
+    assert [entry["number"] for entry in second["entries"]] == list(range(17, 0, -1))
+    assert second["next_before"] is None
+    assert repo.changelog(other_id)["entries"][0]["number"] == 99
+    assert repo.changelog(project, before=1)["entries"] == []
+    with pytest.raises(WorkspaceError):
+        repo.changelog(str(uuid4()))
+    with TestClient(
+        create_app(
+            Settings(_env_file=None, database_url=engine.url.render_as_string(hide_password=False))
+        )
+    ) as client:
+        url = f"/api/v1/projects/{project}/changelog"
+        assert client.get(url).json() == first
+        assert client.get(url + "?limit=1").json()["next_before"] == 48
+        for query in ("limit=0", "limit=51", "before=0", "before=bad"):
+            assert client.get(url + "?" + query).status_code == 422
+        assert client.get(f"/api/v1/projects/{uuid4()}/changelog").status_code == 404
+        html = client.get(f"/projects/{project}/changelog").text
+        assert "&lt;script&gt;" in html and "<script>alert(" not in html
+        assert "javascript:" not in html and "Older updates" in html
+        assert "Earlier verified update" in client.get(f"/projects/{project}").text
+        assert "No older updates" in client.get(f"/projects/{project}/changelog?before=1").text
+
+    # Pin shipped history independently of failed/idle cycles and without provider I/O.
+    with Session(engine) as session, session.begin():
+        for cycle in session.scalars(
+            select(Cycle).where(Cycle.project_id == project, Cycle.state == "running")
+        ):
+            cycle.state = "cancelled"
+        session.get(Loop, project).cycle_count = 48
+    repo.tick()
+    with Session(engine) as session:
+        latest = session.scalar(
+            select(Cycle).where(Cycle.project_id == project, Cycle.number == 49)
+        )
+        assert [r["number"] for r in latest.context["recent_releases"]] == [
+            48,
+            47,
+            *range(35, 27, -1),
+        ]
 
 
 def test_two_cycles_restart_pause_and_idempotent_start(context):

@@ -23,6 +23,7 @@
         <a class="nav-link project-link {{ 'active' if project is defined and project and project.id == item.id }}" href="/projects/{{ item.id }}">{{ icon('folder', 18) }}<span class="truncate">{{ item.name }}</span></a>
         {% if project is defined and project and project.id == item.id %}
           <div class="project-children">
+          <a class="nav-link {{ 'active' if project_section|default('') == 'changelog' }}" href="/projects/{{ project.id }}/changelog" {% if project_section|default('') == 'changelog' %}aria-current="page"{% endif %}>{{ icon('book',16) }}<span>Changelog</span></a>
           <a class="nav-link" href="/projects/{{ project.id }}/workflows">{{ icon('workflow',16) }}<span>Workflows</span></a>
           {% for folder in folders|default([]) %}<a class="nav-link {{ 'active' if selected_folder|default(none) == folder.id }}" href="/projects/{{ project.id }}?folder={{ folder.id }}">{{ icon('folder', 16) }}<span class="truncate">{{ folder.name }}</span></a>{% endfor %}
           {% for item_chat in sidebar_chats|default([]) %}<a class="nav-link {{ 'active' if chat is defined and chat and chat.id == item_chat.id }}" href="/chats/{{ item_chat.id }}">{{ icon('chat', 16) }}<span class="truncate">{{ item_chat.title }}</span></a>{% endfor %}

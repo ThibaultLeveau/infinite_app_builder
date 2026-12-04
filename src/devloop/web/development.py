@@ -2,13 +2,14 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
 
 from devloop.storage.workspace import WorkspaceError
 from devloop.web.api import RequestKey, describe_security
 from devloop.web.pages import Submission, project_context, render
+from devloop.workflow.changelog import ProjectChangelog
 from devloop.workflow.development_contracts import (
     DEFAULT_CYCLE_TOKENS,
     MAX_CYCLE_TOKENS,
@@ -26,6 +27,37 @@ REASONING_EFFORTS = {
     "xhigh": "Extra high",
     "max": "Maximum",
 }
+
+
+@router.get(
+    "/api/v1/projects/{project_id}/changelog",
+    response_model=ProjectChangelog,
+    tags=["Application development"],
+)
+def changelog(
+    project_id: UUID,
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=50),
+    before: int | None = Query(default=None, ge=1),
+):
+    """Verified deployments, newest first; pass next_before as before for older entries."""
+    return request.app.state.development.changelog(str(project_id), limit=limit, before=before)
+
+
+@router.get("/projects/{project_id}/changelog", include_in_schema=False)
+def changelog_page(
+    project_id: UUID,
+    request: Request,
+    before: int | None = Query(default=None, ge=1),
+):
+    return render(
+        request,
+        "changelog.html",
+        **project_context(request.app.state.workspace, project_id),
+        changelog=ProjectChangelog(**changelog(project_id, request, limit=20, before=before)),
+        before=before,
+        project_section="changelog",
+    )
 
 
 @router.get(

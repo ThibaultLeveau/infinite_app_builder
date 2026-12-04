@@ -169,3 +169,11 @@ aggregation before the serialized release. Operator decision revisions live in
 PostgreSQL and fence obsolete work; the target's `DECISIONS.md` is a generated
 artifact. This changes neither the credential owners nor the execution/deployment
 boundaries. Codex and runner work share the existing capacity lock and limits.
+
+Project changelogs are read-only projections of verified development-cycle releases.
+Structured review notes and bounded recent-release context use existing cycle JSONB;
+no duplicate release store or provider work is introduced in HTTP. New cycles require
+user-facing notes at passing review, while release visibility still depends on
+deterministic merge/deployment evidence. Continuous role briefs prioritize complete,
+discoverable features and consume recent shipped history without changing the
+recipe's stages, permissions, bounds or explicit start/pause contract.

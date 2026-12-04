@@ -41,16 +41,37 @@ with Session(engine) as session, session.begin():
         finished_at=clock,
         context={
             "analyse": {"title": "Synthetic completed improvement"},
+            "candidate_digest": "d" * 64,
             "verify": {
+                "passed": True,
+                "source_digest": "d" * 64,
                 "checks": [
                     {
                         "name": "Synthetic verification",
                         "exit_code": 0,
                         "output": "Synthetic browser-only evidence.",
                     }
-                ]
+                ],
             },
-            "review": {"passed": True, "summary": "Synthetic review", "findings": []},
+            "review": {
+                "passed": True,
+                "summary": "Synthetic review",
+                "findings": [],
+                "release_note": {
+                    "category": "feature",
+                    "title": "Explore another garden",
+                    "summary": "A new garden offers fresh challenges and a reason to return.",
+                    "how_to_try": "Complete your first garden, then choose Next garden.",
+                },
+            },
+            "publish": {"head_sha": "b" * 40, "number": 2, "source_digest": "d" * 64},
+            "merge": {
+                "merged": True,
+                "checks_passed": True,
+                "head_sha": "b" * 40,
+                "merge_sha": "c" * 40,
+            },
+            "deploy": {"ready": True, "revision": "c" * 40, "source_digest": "d" * 64},
         },
     )
     exhausted = len(sys.argv) > 2 and sys.argv[2] == "exhausted"

@@ -14,6 +14,12 @@ creates reviewed issues, text-file commits on new branches, and real draft PRs. 
 [Connect your tools](docs/integrations.md). The interface
 and searchable documentation share a restrained, Codex-inspired design.
 
+**Every project has a changelog.** Recent verified deliveries appear on its overview;
+the full history explains what changed and how to try it. Continuous-improvement
+agents proactively seek substantial, discoverable features, guided by your objective,
+decisions and recent releases. Start a configured workflow explicitly; it continues
+within its saved limits until paused or a blocker needs attention.
+
 **Concurrent fixture workflows are available.** Watch parallel agents, actual
 isolated checks and bounded revisions in a live, inspectable graph. Pause, resume,
 cancel and configure global/project concurrency. Agents are deterministic;
