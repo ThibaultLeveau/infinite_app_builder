@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
+from devloop.workflow.changelog import ChangelogEntry
 from devloop.workflow.contracts import Input
 
 DEFAULT_CYCLE_TOKENS = 3_000_000
@@ -122,6 +123,7 @@ class DevelopmentCycleView(BaseModel):
     template_version: int
     context: dict
     iteration: int
+    attempt_limit: int = 1
     tokens: int
     token_limit: int
     model_call_limit: int
@@ -138,6 +140,7 @@ class DevelopmentCycleView(BaseModel):
 class DevelopmentSnapshot(BaseModel):
     loop: DevelopmentLoopView | None
     cycles: list[DevelopmentCycleView]
+    latest_release: ChangelogEntry | None = None
     retry_candidate_available: bool = False
     reconcile_available: bool = False
     recovery_reason: str = ""

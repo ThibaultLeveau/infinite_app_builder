@@ -177,3 +177,10 @@ user-facing notes at passing review, while release visibility still depends on
 deterministic merge/deployment evidence. Continuous role briefs prioritize complete,
 discoverable features and consume recent shipped history without changing the
 recipe's stages, permissions, bounds or explicit start/pause contract.
+
+Release convergence uses the same accepted cycle scope and deterministic gates.
+Review proposals separate actual blockers from optional later improvements; the
+worker carries suggestions only from verified deliveries. Correction evidence
+remains in cycle JSONB during repairs, while the development snapshot projects
+the latest release through the existing changelog query. This adds no scheduler,
+store or model authority over publication.

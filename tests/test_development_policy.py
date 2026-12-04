@@ -325,3 +325,76 @@ def test_continued_unpublished_changes_cannot_be_discarded_by_idle_analysis():
         max_iterations=2,
     )
     assert result.next_step == "issue" and context["analyse"]["needs_change"]
+
+
+def test_corrections_keep_scope_and_blockers_until_review_then_publish_with_follow_ups():
+    from devloop.agents.development import Review
+
+    scope = {"title": "Playable garden", "acceptance_criteria": ["Player can mow"]}
+    context = {
+        "analyse": scope,
+        "source": {"index.html": "old", "game.test.mjs": "test"},
+        "candidate_digest": "old",
+        "parallel_developers": 1,
+    }
+    failed = {
+        "source_digest": "old",
+        "passed": False,
+        "checks": [{"name": "Node", "exit_code": 124, "output": "Timeout at movement"}],
+    }
+    assert advance("verify", failed, context, iteration=1, max_iterations=3).next_step == "develop"
+    assert context["correction"]["findings"] == ["Node: Timeout at movement"]
+    advance(
+        "develop",
+        {"summary": "Repair movement", "files": [{"path": "index.html", "content": "working"}]},
+        context,
+        iteration=2,
+        max_iterations=3,
+    )
+    assert context["analyse"] == scope and context["correction"]["attempt"] == 1
+    assert "verify" not in context  # Historical blockers remain, never stale passing evidence.
+    checked = {
+        "source_digest": context["candidate_digest"],
+        "passed": True,
+        "checks": [{"exit_code": 0}],
+        "tests_passed": 1,
+        "browser_passed": True,
+    }
+    advance("verify", checked, context, iteration=2, max_iterations=3)
+    review = {
+        "passed": True,
+        "summary": "Movement verified",
+        "findings": [],
+        "follow_ups": ["Add a second garden in a later cycle"],
+    }
+    assert advance("review", review, context, iteration=2, max_iterations=3).next_step == "publish"
+    assert "correction" not in context and context["analyse"] == scope
+    assert context["review"]["follow_ups"] == review["follow_ups"]
+    assert "deploy" not in context
+    assert "follow_ups" in Review.model_json_schema()["required"]
+    with pytest.raises(ValueError, match="unresolved"):
+        Review.model_validate({**review, "findings": ["Movement still broken"]})
+    blocked = {**review, "passed": False, "findings": ["Keyboard movement fails"]}
+    decision = advance("review", blocked, context, iteration=3, max_iterations=3)
+    assert decision.outcome == "attention" and decision.next_step is None
+    assert context["correction"]["findings"] == blocked["findings"]
+
+
+def test_model_context_keeps_correction_and_future_scope_separate():
+    cycle = {
+        "objective": "Game",
+        "instruction": "",
+        "template_id": "continuous_improvement",
+        "stage": "develop",
+        "iteration": 2,
+        "config": {"max_iterations": 3},
+        "context": {
+            "correction": {"findings": ["Fix keyboard"]},
+            "deferred_improvements": ["Future garden"],
+        },
+    }
+    result = model_context(cycle)
+    assert result["correction"] == cycle["context"]["correction"]
+    assert result["deferred_improvements"] == ["Future garden"]
+    assert result["cycle_budget"]["attempt"] == 2
+    assert result["cycle_budget"]["max_attempts"] == 3

@@ -198,6 +198,9 @@ class DevelopmentRepository:
             return {
                 "loop": record(loop) if loop else None,
                 "cycles": [self.cycle_view(session, cycle) for cycle in cycles],
+                "latest_release": next(
+                    iter(project_changelog(session, project_id, limit=1)["entries"]), None
+                ),
                 "retry_candidate_available": retry_available,
                 "reconcile_available": recovery_error is None,
                 "recovery_reason": (
@@ -215,6 +218,7 @@ class DevelopmentRepository:
     @staticmethod
     def cycle_view(session, cycle):
         result = record(cycle)
+        result["attempt_limit"] = cycle.config.get("max_iterations", 1)
         result["token_limit"] = cycle.config["max_tokens"]
         result["model_call_limit"] = cycle.config["max_model_calls"]
         result["model"] = cycle.config["model"]
@@ -577,6 +581,16 @@ class DevelopmentRepository:
                         select(Job).where(Job.cycle_id == continued.id, Job.state == "queued")
                     ):
                         job.state = "cancelled"
+                releases = project_changelog(session, loop.project_id, limit=10)["entries"]
+                follow_ups = (
+                    session.scalar(
+                        select(Cycle.context["review"]["follow_ups"]).where(
+                            Cycle.id == releases[0]["cycle_id"]
+                        )
+                    )
+                    if releases
+                    else []
+                )
                 cycle = Cycle(
                     project_id=loop.project_id,
                     number=loop.cycle_count,
@@ -593,9 +607,8 @@ class DevelopmentRepository:
                     context={
                         **carry,
                         "release_notes_version": 1,
-                        "recent_releases": project_changelog(session, loop.project_id, limit=10)[
-                            "entries"
-                        ],
+                        "recent_releases": releases,
+                        "deferred_improvements": follow_ups or [],
                         "operator_decisions": decision_context(session, loop.project_id),
                         "parallel_developers": loop.config.get("parallel_developers", 1),
                         "previous_cycles": [
