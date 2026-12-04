@@ -75,11 +75,26 @@ class Partition(Structured):
         return self
 
 
+class Replacement(Structured):
+    before: str = Field(min_length=1, max_length=64000)
+    after: str = Field(max_length=64000)
+
+
 class Change(Structured):
+    # The provider must emit edits; historical persisted outputs may omit it.
+    model_config = ConfigDict(json_schema_extra={"required": ["path", "content", "edits"]})
+
     path: str
     content: str | None = Field(max_length=64000)
+    edits: list[Replacement] = Field(default_factory=list, max_length=40)
 
     _path = field_validator("path")(source_path)
+
+    @model_validator(mode="after")
+    def one_change_mode(self):
+        if self.edits and self.content is not None:
+            raise ValueError("Use either complete content or exact edits")
+        return self
 
 
 class Development(Structured):
@@ -93,7 +108,14 @@ class Development(Structured):
             a.startswith(b + "/") for a in paths for b in paths if a != b
         ):
             raise ValueError("Changes must have distinct, non-overlapping file paths")
-        if sum(len((f.content or "").encode()) for f in self.files) > 240_000:
+        if (
+            sum(
+                len((f.content or "").encode())
+                + sum(len(e.before.encode()) + len(e.after.encode()) for e in f.edits)
+                for f in self.files
+            )
+            > 240_000
+        ):
             raise ValueError("Candidate changes exceed 240 KB")
         return self
 
@@ -124,7 +146,20 @@ OUTPUTS = {
 def apply_changes(source: dict[str, str], changes: Development) -> dict[str, str]:
     candidate = dict(source)
     for change in changes.files:
-        if change.content is None:
+        if change.edits:
+            if change.path not in candidate:
+                raise ValueError("Cannot edit a file absent from the pinned source")
+            content = candidate[change.path]
+            for edit in change.edits:
+                if content.find(edit.before) < 0 or content.find(edit.before) != content.rfind(
+                    edit.before
+                ):
+                    raise ValueError("Each edit must match exactly once in the current file")
+                content = content.replace(edit.before, edit.after, 1)
+                if len(content.encode()) > 65536:
+                    raise ValueError("Each static source file must fit within 64 KiB")
+            candidate[change.path] = content
+        elif change.content is None:
             if change.path not in candidate:
                 raise ValueError("Cannot delete a file absent from the pinned source")
             del candidate[change.path]

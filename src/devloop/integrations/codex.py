@@ -120,7 +120,9 @@ class RPC:
                 if self.received_bytes > self.max_received_bytes:
                     raise ConnectionFailure("Codex exceeded the bounded protocol response limit.")
         raise ConnectionFailure(
-            "Codex timed out. Retry the interrupted operation; check account access if it repeats."
+            "Codex timed out "
+            f"(bytes={self.received_bytes}, events={len(self.events)}, tokens={self.usage}). "
+            "Retry the interrupted operation; check account access if it repeats."
         )
 
     def call(self, method, params=None, timeout=30):

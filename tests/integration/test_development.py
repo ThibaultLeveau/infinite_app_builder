@@ -377,6 +377,8 @@ def parallel_setup(engine, repo, project):
     )
     action(repo, project, "start")
     repo.tick()
+    snapshot = to_stage(repo, "snapshot")
+    assert finish(repo, snapshot, {**output(snapshot), "source": {"index.html": "old page"}})
     partition = to_stage(repo, "partition")
     files = {
         **FILES,
@@ -411,7 +413,14 @@ def test_five_real_connector_tasks_overlap_and_aggregate_once(context):
         assert release.wait(10)
         progress.model_usage(20)
         path = context["developer_task"]["paths"][0]
-        return {"result": {"summary": path, "files": [{"path": path, "content": files[path]}]}}
+        change = {"path": path, "content": files[path]}
+        if path == "index.html":
+            change = {
+                "path": path,
+                "content": None,
+                "edits": [{"before": "old page", "after": files[path]}],
+            }
+        return {"result": {"summary": path, "files": [change]}}
 
     providers = {"codex": SimpleNamespace(generate=generate)}
     futures = []
@@ -542,14 +551,21 @@ def test_parallel_capacity_and_stop_hold_slots_until_codex_cleanup(context):
     assert not finish(repo, first, {"result": {"summary": "Late result", "files": []}})
 
 
-def test_parallel_out_of_scope_result_and_token_overrun_cannot_publish(context):
+@pytest.mark.parametrize("edits", [False, True])
+def test_parallel_out_of_scope_result_and_token_overrun_cannot_publish(context, edits):
     engine, repo, project = context
     parallel_setup(engine, repo, project)
     claim = repo.claim("codex", "owner")
     bad = {
         "result": {
             "summary": "Outside assignment",
-            "files": [{"path": "unowned.mjs", "content": ""}],
+            "files": [
+                {
+                    "path": "unowned.mjs",
+                    "content": None if edits else "",
+                    "edits": [{"before": "old", "after": "new"}] if edits else [],
+                }
+            ],
         }
     }
     assert not finish(repo, claim, bad)

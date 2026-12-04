@@ -393,6 +393,21 @@ reconciled invocations; reported limits cancel the turn. No usage report means n
 accepted result. Source/instructions reach Codex; provider configuration and
 credentials do not enter model context or the subprocess environment.
 
+Localized changes can return `content: null` with `edits: [{before, after}]`
+instead of retransmitting a complete file. Each nonempty `before` must occur
+exactly once (including overlapping matches) in the current file; edits apply in
+order to a copy. Missing files, stale/ambiguous anchors and mixed content/edit
+modes fail without changing the source. There are at most 40 edits per file;
+before/after text shares the existing 240 KB change bound. Intermediate and final
+files retain the 64 KiB limit. Full contents and null-content deletion without
+edits remain compatible. Ownership, operator decisions, candidate digests and
+all verification/review/release gates apply to the reconstructed complete files.
+No shell patch command or fuzzy matching is used. Timeout errors expose only
+protocol byte/event/usage counts, never provider text.
+The provider schema requires `edits` (an empty list for full contents/deletions),
+while validation still accepts historical results without that field, following
+the [required-field rule for structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
+
 Model context contains the current candidate plus the pinned base revision and
 original contents of every changed path (`null` for additions; a path absent
 from current source is deleted). This reconstructs the complete change set across

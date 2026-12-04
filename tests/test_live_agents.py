@@ -56,6 +56,82 @@ def test_candidate_requires_tests_preserves_contents_and_rejects_bad_deletions()
         Review(passed=True, summary="Approve", findings=["Unfixed regression"])
 
 
+def test_exact_edits_apply_in_order_and_preserve_unrelated_source():
+    source = {"index.html": "<main>Old</main>", "game.test.mjs": "test", "keep.txt": "kept"}
+    changes = Development.model_validate(
+        {
+            "summary": "Small repair",
+            "files": [
+                {
+                    "path": "index.html",
+                    "content": None,
+                    "edits": [
+                        {"before": "Old", "after": "New"},
+                        {"before": "New", "after": "Play"},
+                    ],
+                }
+            ],
+        }
+    )
+    candidate = apply_changes(source, changes)
+    assert candidate == {**source, "index.html": "<main>Play</main>"}
+    assert source["index.html"] == "<main>Old</main>"
+
+
+@pytest.mark.parametrize("before,after", [("missing", "new"), ("aa", "new"), ("aaa", "é" * 32769)])
+def test_exact_edits_reject_stale_ambiguous_overlapping_or_oversized_results_atomically(
+    before, after
+):
+    source = {"index.html": "aaa", "game.test.mjs": "test"}
+    changes = Development.model_validate(
+        {
+            "summary": "Rejected repair",
+            "files": [
+                {"path": "game.test.mjs", "content": "changed"},
+                {
+                    "path": "index.html",
+                    "content": None,
+                    "edits": [{"before": before, "after": after}],
+                },
+            ],
+        }
+    )
+    with pytest.raises(ValueError):
+        apply_changes(source, changes)
+    assert source == {"index.html": "aaa", "game.test.mjs": "test"}
+
+
+def test_exact_edit_contract_rejects_mixed_modes_empty_anchors_and_missing_files():
+    schema = Development.model_json_schema()
+    for definition in [schema, *schema["$defs"].values()]:
+        assert set(definition["required"]) == set(definition["properties"])
+        assert definition["additionalProperties"] is False
+
+    def change(**overrides):
+        return Development.model_validate(
+            {
+                "summary": "Repair",
+                "files": [
+                    {
+                        "path": "missing.mjs",
+                        "content": None,
+                        "edits": [{"before": "old", "after": "new"}],
+                        **overrides,
+                    }
+                ],
+            }
+        )
+
+    with pytest.raises(ValueError, match="absent"):
+        apply_changes({}, change())
+    with pytest.raises(ValueError, match="either"):
+        change(content="full replacement")
+    with pytest.raises(ValueError):
+        change(edits=[{"before": "", "after": "new"}])
+    with pytest.raises(ValueError, match="240 KB"):
+        change(edits=[{"before": "x" * 64000, "after": "y" * 64000}] * 2)
+
+
 def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
     executable = tmp_path / "synthetic-codex"
     shutil.copyfile(Path(__file__).parent / "fixtures/codex-protocol.py", executable)

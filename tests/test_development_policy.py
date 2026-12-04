@@ -182,7 +182,8 @@ def test_no_justified_change_finishes_idle_without_an_issue():
     assert decision.outcome == "idle" and decision.next_step is None
 
 
-def test_operator_document_is_prioritized_and_cannot_be_changed_by_a_model():
+@pytest.mark.parametrize("edits", [False, True])
+def test_operator_document_is_prioritized_and_cannot_be_changed_by_a_model(edits):
     context = {
         "source": {"index.html": "game", "game.test.mjs": "test"},
         "operator_decisions": {"version": 2, "markdown": "# Decisions\nThird-person 3D"},
@@ -207,7 +208,13 @@ def test_operator_document_is_prioritized_and_cannot_be_changed_by_a_model():
             {
                 "summary": "Override user",
                 "files": [
-                    {"path": "DECISIONS.md", "content": "Keep 2D"},
+                    {
+                        "path": "DECISIONS.md",
+                        "content": None if edits else "Keep 2D",
+                        "edits": [{"before": "Third-person 3D", "after": "Keep 2D"}]
+                        if edits
+                        else [],
+                    },
                 ],
             },
             context,
