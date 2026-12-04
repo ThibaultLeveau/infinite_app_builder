@@ -91,6 +91,18 @@ New decisions take priority over analysis and fence obsolete unpublished work.
 [Issue #23](https://github.com/ThibaultLeveau/infinite_app_builder/issues/23) and
 [next steps](next-steps.md) record real execution and target verification.
 
+Beauf Land's third-person 3D release completed through this workflow in cycle 10:
+[target PR #12](https://github.com/ThibaultLeveau/beauf_land/pull/12), merged revision
+`e35def3b2cd80a028b9eaffdbd051c608129ab9f`, and verified public HTTPS content.
+Fifty behavioral tests, browser journeys at 320/768/1440 and six inspected
+captures covered the shaded garden, following camera, visible gardener/mower,
+cut grass and real controls. All 15 public files matched the tested candidate,
+including the generated operator decisions. Five real developer turns ran
+concurrently during implementation, and four during the framing correction.
+An explicit **Continue saved candidate** operation preserves unpublished work
+after exhausted bounds, while retaining historical usage and requiring a fresh
+matching source snapshot, checks and review before release.
+
 ## Later possibilities
 
 | Area | Intended outcome |
