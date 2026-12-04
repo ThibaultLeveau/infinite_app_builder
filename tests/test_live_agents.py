@@ -711,3 +711,21 @@ def test_broken_protocol_write_is_retryable():
     with pytest.raises(CodexTransientFailure, match="stream stopped") as caught:
         rpc.send({"id": 1, "method": "turn/start"})
     assert "private error" not in str(caught.value)
+
+
+@pytest.mark.parametrize("phase", [None, "partial_answer", "final_answer"])
+def test_connection_acknowledgement_accepts_split_and_repeated_items(protocol_provider, phase):
+    _, _, _, adapter, home = protocol_provider
+    first = {"id": "first", "phase": phase, "text": "DevLoop connection "}
+    (home / "live-output.json").write_text(
+        json.dumps(
+            {
+                "answer_items": [first, first, {"id": "last", "phase": phase, "text": "verified."}],
+            }
+        )
+    )
+    result = adapter.run(
+        {"action": "test", "inputs": {}, "config": {"model": "synthetic-model"}},
+        SimpleNamespace(check=lambda: None),
+    )
+    assert result["details"]["response_verified"]

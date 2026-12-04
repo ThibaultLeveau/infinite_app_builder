@@ -85,8 +85,8 @@ def turn_failure(turn):
     )
 
 
-def structured_output(events, output_type, thread_id, turn_id):
-    """Resolve completed answer items, not the number of delivery notifications."""
+def completed_answers(events, thread_id, turn_id):
+    """Collect scoped stable answer items once, without commentary or reasoning."""
     delivered = [
         event["params"]["item"]
         for event in events
@@ -109,12 +109,18 @@ def structured_output(events, output_type, thread_id, turn_id):
                 continue
             identities[identity] = content
         items.append(item)
+    if any(not isinstance(item.get("text"), str) for item in items):
+        raise ConnectionFailure("Codex returned non-text answer content; no change was authorized.")
+    return items
+
+
+def structured_output(events, output_type, thread_id, turn_id):
+    """Resolve completed answer items, not the number of delivery notifications."""
+    items = completed_answers(events, thread_id, turn_id)
     finals = [item for item in items if item.get("phase") == "final_answer"]
     partials = [item for item in items if item.get("phase") == "partial_answer"]
     legacy = [item for item in items if item.get("phase") is None]
     counts = f"final={len(finals)}, partial={len(partials)}, unphased={len(legacy)}"
-    if any(not isinstance(item.get("text"), str) for item in items):
-        raise ConnectionFailure("Codex returned non-text answer content; no change was authorized.")
     answers = finals or legacy or partials
     if not answers:
         raise CodexResponseFailure(f"Codex completed without a role answer ({counts}).")
@@ -483,16 +489,15 @@ class Codex:
                     },
                 )["turn"]["id"]
                 rpc.completed_turn(thread, turn, 60)
+                items = completed_answers(rpc.events, thread, turn)
+                phased = any(item.get("phase") == "final_answer" for item in items)
                 messages = [
-                    event["params"]["item"].get("text", "")
-                    for event in rpc.events
-                    if event.get("method") == "item/completed"
-                    and event.get("params", {}).get("threadId") == thread
-                    and event.get("params", {}).get("turnId") == turn
-                    and event.get("params", {}).get("item", {}).get("type") == "agentMessage"
-                    and event["params"]["item"].get("phase") in (None, "final_answer")
+                    item["text"] for item in items if not phased or item.get("phase") is not None
                 ]
-                if not messages or messages[-1].strip() != "DevLoop connection verified.":
+                expected = "DevLoop connection verified."
+                if not messages or (
+                    messages[-1].strip() != expected and "".join(messages).strip() != expected
+                ):
                     raise ConnectionFailure(
                         "Codex did not return the expected response. Retry the connection check."
                     )
