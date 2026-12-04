@@ -1,5 +1,19 @@
 # Next steps
 
+## Animated application development graph
+
+[Issue #41](https://github.com/ThibaultLeveau/infinite_app_builder/issues/41)
+turns Development into a live graphical path through planning, preparation,
+parallel development, verification/review and release. Moving signals represent
+actual running jobs; pause, disconnection and reduced motion stop animation.
+Inspectors retain stage evidence, assigned files, job history and release links;
+cycle history and collapsed usage/objective sections keep the main view focused.
+Polling preserves selection, open disclosures and keyboard focus. New revisions
+invalidate prior downstream passes while preserving historical jobs. The view
+uses existing snapshots, Jinja and local CSS/JavaScript/SVG with no migration,
+framework, service or execution-policy change. See the issue for checks,
+self-review and deployment evidence.
+
 ## Automatic recovery from temporary Codex failures
 
 [Issue #38](https://github.com/ThibaultLeveau/infinite_app_builder/issues/38) keeps

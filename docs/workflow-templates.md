@@ -102,8 +102,11 @@ external CI still require the isolated checks and model review.
 
 ## Progress and recovery
 
-The **Development** page polls durable stage state, usage and evidence. It links to
-real issues, PRs and the deployed application. The authenticated API exposes the
+The **Development** page presents durable stage state as an animated graph,
+including each parallel developer. Select nodes for evidence and release links;
+use Cycle history for prior cycles and Cycle details & usage for budgets. See
+[the graph guide](usage.md#follow-application-development) for live updates,
+keyboard navigation and motion controls. The authenticated API exposes the
 same controls and latest 30 cycles; full candidate artifacts stay in PostgreSQL
 and published Git history, not browser storage.
 
