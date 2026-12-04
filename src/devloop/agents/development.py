@@ -16,7 +16,28 @@ class Plan(Structured):
     constraints: list[str] = Field(max_length=10)
 
 
+class DeliveryIntent(Structured):
+    kind: Literal["feature", "operator_request", "critical_fix", "maintenance"]
+    user_capability: str = Field(min_length=1, max_length=1000)
+    discoverable_entry_point: str = Field(min_length=1, max_length=1000)
+    priority_evidence: str = Field(max_length=1000)
+
+
 class Analysis(Structured):
+    # New calls explicitly classify their outcome; historical results stay readable.
+    model_config = ConfigDict(
+        json_schema_extra={
+            "required": [
+                "needs_change",
+                "title",
+                "evidence",
+                "objective_progress",
+                "acceptance_criteria",
+                "delivery",
+            ]
+        }
+    )
+    delivery: DeliveryIntent | None = None
     needs_change: bool
     title: str = Field(min_length=1, max_length=160)
     evidence: str = Field(min_length=1, max_length=3000)

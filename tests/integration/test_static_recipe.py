@@ -97,3 +97,32 @@ def test_software_webgl_renders_inside_the_isolated_static_browser():
         assert result["passed"] and result["browser_passed"], result
     finally:
         runner.remove(identity)
+
+
+def test_static_feature_journey_can_complete_beyond_old_thirty_second_limit():
+    image = os.environ.get("DEVLOOP_RUNNER_IMAGE")
+    if not image:
+        pytest.skip("Run make integration with its isolated image")
+    runner = DockerRunner(image, "long-feature-" + str(uuid4()))
+    files = {
+        "index.html": '<!doctype html><meta name="viewport" content="width=device-width">'
+        "<title>Long synthetic journey</title><main><button>Play</button></main>",
+        "game.test.mjs": "import test from 'node:test';import assert from 'node:assert/strict';"
+        "import {setTimeout} from 'node:timers/promises';"
+        "test('complete a long synthetic interaction',async()=>{"
+        "const start=Date.now();await setTimeout(31000);assert(Date.now()-start>=30000);});",
+    }
+    identity = str(uuid4())
+    try:
+        result = json.loads(
+            runner.execute(
+                identity,
+                {"role": "static", "files": files, "source_digest": digest(files)},
+                lambda: True,
+                Event(),
+            )
+        )
+        assert result["passed"] and result["tests_passed"] == 1, result
+        assert result["source_digest"] == digest(files)
+    finally:
+        runner.remove(identity)

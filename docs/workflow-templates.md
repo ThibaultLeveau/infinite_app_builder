@@ -207,7 +207,24 @@ review blockers remain visible while repairs and new checks run.
 The review returns concrete blocking findings separately from optional ideas for a
 later release. Optional polish cannot expand the accepted scope repeatedly. Real
 regressions, unmet acceptance, security and accessibility defects remain blocking;
-there is no forced release after a fixed number of attempts. The original attempt,
-time and token limits still stop exhausted work for attention. Idle checks and
+there is no forced release after a fixed number of attempts. For bounded projects, attempt,
+time and model-call limits still stop exhausted work for attention. Idle checks and
 cancelled work produce no release. After a successful deployment, future planning
 considers the saved optional ideas under the operator's priorities.
+
+
+## Focus on features and finish the release
+
+Continuous improvement must identify a complete user capability and where users
+will discover it. Optional polish, refactoring or test-only proposals return to
+analysis before creating an issue. Explicit operator decisions and evidenced
+critical defects remain priorities. The selected feature includes its own tests,
+documentation and corrections through verified deployment.
+
+For a project that should keep working without budgets, select **No time or usage
+limits for this project** in Development, or **Remove cycle limits** on an existing
+workflow. There is then no cycle time, model-call, token or correction cap and no
+Codex response timeout. Usage stays visible. Pause/Stop, real provider failures,
+explicit stop-on-failure, isolated check watchdogs and release gates still apply.
+Other projects retain their saved budgets. Removing limits preserves an interrupted
+candidate; reconcile it explicitly once cleanup has finished.

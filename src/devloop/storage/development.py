@@ -46,7 +46,7 @@ def progress_error(session, cycle, job, loop, clock):
         return "A peer stage stopped; reconcile after all tasks finish."
     if loop.state not in ("running", "paused"):
         return "The workflow stopped; this stage can no longer continue."
-    if cycle.deadline <= clock:
+    if not cycle.config.get("unlimited") and cycle.deadline <= clock:
         return "The cycle runtime budget was exhausted."
     if not connections_match(session, cycle.config, cycle.project_id):
         return "A provider connection or project target changed; verify execution settings."
@@ -65,9 +65,9 @@ def reconcile_error(session, loop, cycle, clock):
     jobs = list(session.scalars(select(Job).where(Job.cycle_id == cycle.id)))
     if any(job.state in ("running", "reaping") for job in jobs):
         return "Wait for execution cleanup before reconciling."
-    if cycle.deadline <= clock:
+    if not cycle.config.get("unlimited") and cycle.deadline <= clock:
         return "The cycle runtime budget was exhausted. Stop and start a fresh cycle."
-    if cycle.model_calls >= cycle.config["max_model_calls"]:
+    if not cycle.config.get("unlimited") and cycle.model_calls >= cycle.config["max_model_calls"]:
         return "The cycle model-call budget is exhausted. Stop and start a fresh cycle."
     if not any(job.state == "attention" for job in jobs):
         return "No interrupted stage can be reconciled. Stop and start a fresh cycle."
@@ -112,7 +112,7 @@ def candidate_retry_error(session, loop, cycle, clock):
         return "Publication outcomes require reconciliation, not a new candidate cycle."
     last = max(jobs, key=lambda job: job.sequence, default=None)
     exhausted = (
-        cycle.deadline <= clock
+        (cycle.deadline is not None and cycle.deadline <= clock)
         or cycle.model_calls >= cycle.config["max_model_calls"]
         or (
             cycle.iteration >= cycle.config["max_iterations"]
@@ -171,12 +171,13 @@ class DevelopmentRepository:
             )
             current = cycles[0] if cycles else None
             clock = db_time(session)
+            recovery_error = reconcile_error(session, loop, current, clock)
             retry_available = bool(
                 loop
                 and loop.state == "attention"
                 and candidate_retry_error(session, loop, current, clock) is None
+                and not (loop.config.get("unlimited") and recovery_error is None)
             )
-            recovery_error = reconcile_error(session, loop, current, clock)
             return {
                 "loop": record(loop) if loop else None,
                 "cycles": [self.cycle_view(session, cycle) for cycle in cycles],
@@ -200,12 +201,17 @@ class DevelopmentRepository:
     @staticmethod
     def cycle_view(session, cycle):
         result = record(cycle)
-        result["attempt_limit"] = cycle.config.get("max_iterations", 1)
+        unlimited = cycle.config.get("unlimited", False)
+        result["attempt_limit"] = 0 if unlimited else cycle.config.get("max_iterations", 1)
+        if unlimited:
+            result["deadline"] = None
         result["token_limit"] = 0  # Compatibility: zero means no enforced token limit.
-        result["model_call_limit"] = cycle.config["max_model_calls"]
+        result["model_call_limit"] = 0 if unlimited else cycle.config["max_model_calls"]
         result["model"] = cycle.config["model"]
         result["reasoning_effort"] = cycle.config.get("reasoning_effort")
-        result["codex_timeout_minutes"] = cycle.config.get("codex_timeout_minutes")
+        result["codex_timeout_minutes"] = (
+            None if unlimited else cycle.config.get("codex_timeout_minutes")
+        )
         # Return bounded operator evidence, not repeated copies of full source artifacts.
         result["context"] = {
             key: value
@@ -230,6 +236,8 @@ class DevelopmentRepository:
 
     def save_config(self, project_id, data, key):
         data = {**data, "max_tokens": None}
+        if data.get("unlimited"):
+            data["codex_timeout_minutes"] = None
 
         def action(session):
             lock_capacity(session)
@@ -314,6 +322,18 @@ class DevelopmentRepository:
             )
             current = cycles[0] if cycles else None
             requested = data["action"]
+            if requested == "remove_limits":
+                # Explicit per-project operator policy; never restart work or change targets.
+                loop.config = {**loop.config, "unlimited": True, "codex_timeout_minutes": None}
+                if current:
+                    current.config = {
+                        **current.config,
+                        "unlimited": True,
+                        "codex_timeout_minutes": None,
+                    }
+                loop.version += 1
+                session.flush()
+                return record(loop)
             if requested == "stop":
                 loop.state, loop.reason = "stopped", "Stopped by the operator."
                 for cycle in cycles:
@@ -360,6 +380,7 @@ class DevelopmentRepository:
                         raise WorkspaceError("conflict", "Only a paused loop can be resumed.")
                     if (
                         current
+                        and not current.config.get("unlimited")
                         and current.deadline <= clock
                         and not current.context.get("continuation_requested")
                     ):
@@ -439,6 +460,8 @@ class DevelopmentRepository:
             for cycle in session.scalars(
                 select(Cycle).where(Cycle.state == "running", Cycle.deadline <= clock)
             ):
+                if cycle.config.get("unlimited"):
+                    continue
                 self.attention(session, cycle, "The cycle runtime budget was exhausted.")
                 for job in session.scalars(
                     select(Job).where(
@@ -565,9 +588,14 @@ class DevelopmentRepository:
                         "max_iterations": preferences.max_iterations,
                         "stop_on_failure": preferences.stop_on_failure,
                     },
-                    deadline=clock + timedelta(minutes=preferences.max_runtime_minutes),
+                    deadline=None
+                    if loop.config.get("unlimited")
+                    else clock + timedelta(minutes=preferences.max_runtime_minutes),
                     context={
                         **carry,
+                        "feature_focus_version": 1
+                        if preferences.template_id == "continuous_improvement"
+                        else 0,
                         "release_notes_version": 1,
                         "project_guidance_version": 1,
                         "recent_releases": releases,
@@ -601,7 +629,7 @@ class DevelopmentRepository:
                     Job.state == "queued",
                     Job.ready_at <= clock,
                     Cycle.state == "running",
-                    Cycle.deadline > clock,
+                    (Cycle.config["unlimited"].as_boolean().is_(True) | (Cycle.deadline > clock)),
                     Loop.state == "running",
                 )
                 .order_by(Job.ready_at, Job.created_at)
@@ -641,7 +669,10 @@ class DevelopmentRepository:
                     if local >= limits.max_concurrency:
                         continue
                 if job.stage in MODEL_STEPS:
-                    if cycle.model_calls >= cycle.config["max_model_calls"]:
+                    if (
+                        not cycle.config.get("unlimited")
+                        and cycle.model_calls >= cycle.config["max_model_calls"]
+                    ):
                         job.state = "attention"
                         job.reason = (
                             "The cycle model-call budget is exhausted "
@@ -726,7 +757,10 @@ class DevelopmentRepository:
                 if not cleaned:
                     raise ValueError("Confirm Codex process cleanup before scheduling a retry")
                 history = job.checkpoint.get("codex_retry_history", [])
-                if cycle.model_calls >= cycle.config["max_model_calls"]:
+                if (
+                    not cycle.config.get("unlimited")
+                    and cycle.model_calls >= cycle.config["max_model_calls"]
+                ):
                     failure = (
                         "The cycle model-call budget is exhausted; no automatic retry remains."
                     )
@@ -736,7 +770,7 @@ class DevelopmentRepository:
                     )
                 else:
                     ready_at = clock + timedelta(seconds=CODEX_RETRY_DELAYS[len(history)])
-                    if ready_at >= cycle.deadline:
+                    if not cycle.config.get("unlimited") and ready_at >= cycle.deadline:
                         failure += " Not enough cycle time remains for an automatic retry."
                     else:
                         job.checkpoint = {
@@ -802,7 +836,9 @@ class DevelopmentRepository:
                     result,
                     context,
                     iteration=cycle.iteration,
-                    max_iterations=cycle.config["max_iterations"],
+                    max_iterations=None
+                    if cycle.config.get("unlimited")
+                    else cycle.config["max_iterations"],
                     stop_on_failure=cycle.config["stop_on_failure"],
                 )
             except (KeyError, TypeError, ValueError):

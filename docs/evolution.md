@@ -131,6 +131,14 @@ roles. Deterministic checks prevent missing guides from reaching publication;
 model review checks technology/file structure and architectural compliance.
 Existing assignments drain under the cap, preserving evidence and release gates.
 
+## Feature delivery and optional cycle budgets — delivered
+
+Issue #52 adds per-project unlimited cycles with retained usage and explicit
+pause/stop/recovery, longer isolated verification watchdogs, and structured
+feature selection before issue creation. No target is implemented manually by
+this platform change. Migration 0010 preserves saved candidates and historical
+limits. Defaults and fixture execution remain bounded.
+
 ## Later possibilities
 
 | Area | Intended outcome |

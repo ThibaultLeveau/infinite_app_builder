@@ -369,7 +369,7 @@ It adds three PostgreSQL tables:
 | Entity | Contract and lifecycle |
 | --- | --- |
 | Development loops | One per project; immutable selected repository ID/config while active, optimistic version, state, cycle count, next wake time. Partial unique index allows only one non-stopped loop per repository. |
-| Development cycles | Unique project/cycle number; pinned objective/template/configuration/base, bounded source/candidate and evidence, iteration/call/token counters, absolute deadline. Partial unique index allows one running cycle per project. |
+| Development cycles | Unique project/cycle number; pinned objective/template/configuration/base, bounded source/candidate and evidence, iteration/call/token counters, optional absolute deadline. Partial unique index allows one running cycle per project. |
 | Development jobs | Ordered stage/consumer; queued/running/reaping/terminal state, owner/generation, 30-second renewable lease, external checkpoints, bounded output and reported token count. |
 
 `workflow/development.py` is deterministic transition/release policy;
@@ -414,7 +414,7 @@ pause defers it. All existing verification and release gates run again.
 
 The static test profile uses the same no-network/no-mount/no-secret Docker boundary,
 with 768 MiB memory, one CPU, 256 processes, 16 MiB `/work`, 128 MiB `/tmp`, and
-120 seconds maximum. Fixture limits remain unchanged. Both profiles are probed at
+300 seconds maximum. Fixture limits remain unchanged. Both profiles are probed at
 runner startup. Input is bounded to 1.5 MB and written non-blockingly while renewing
 ownership; static-job output is bounded to 1 MiB (fixture output remains 128 KiB).
 Node built-in tests and pinned Playwright
@@ -449,7 +449,7 @@ Development turns have no per-response timeout by default. A project can pin
 `codex_timeout_minutes` (1–1440); missing or null disables it, including legacy
 configurations. The adapter passes an optional deadline to its receive loop,
 which continues checking progress and renewing ownership even without traffic.
-Cycle deadlines, model-call limits and cancellation remain enforced; setup,
+Cycle deadlines and call limits apply to bounded projects; cancellation always applies. Setup,
 account and control RPCs keep their separate finite timeouts. Protocol
 input/output/events remain bounded. Usage notifications accumulate durably, including
 reconciled invocations; usage does not cancel the turn. No usage report means no
@@ -480,7 +480,7 @@ cycle state, connections, decisions and limits, then requeues only the affected
 job. The existing `ready_at` enforces backoff without occupying a worker thread or
 capacity slot. The cycle stays running, completed sibling outputs remain saved,
 and all peers must succeed before combined verification. Pause defers claims;
-Stop cancels queued retries. Original deadlines and model-call
+Stop cancels queued retries. For bounded projects, original deadlines and model-call
 limits are never extended. Each new claim counts as another call; all reported
 tokens stay charged to the cycle while the invocation counter resets. A timeout
 with zero reported tokens does not prove that the provider incurred no usage.
@@ -526,7 +526,7 @@ assertions within the existing isolated Node test process: use `createRequire`
 from `node:module` for `/opt/browser/node_modules/playwright-core`, Chromium at
 `/usr/bin/chromium` and the fixed runner launch flags. Only container-local source
 and loopback HTTP are available. Close resources and leave candidate files
-unchanged; the entire Node test command has a 30-second limit. Report assertions
+unchanged; the entire Node test command has a 180-second watchdog. Report assertions
 through TAP, never fabricated execution or visual-inspection claims. For a feature
 capture, emit `t.diagnostic(JSON.stringify({capture: "label", image:
 "data:image/jpeg;base64,..."}))` from a real Playwright screenshot. PNG is also
@@ -762,3 +762,39 @@ characters), omits capture payloads and still returns exit 124. Partial captures
 are never accepted. Source-integrity failures list changed/missing/added paths;
 byte comparisons also detect non-UTF-8 mutation without losing the diagnostic.
 Neither change relaxes the isolated runner limits or verification gates.
+
+
+## Explicit project cycles without budgets
+
+Issue #52 adds `DevelopmentConfig.unlimited` (default false) and the existing
+authenticated action contract gains `remove_limits`. The action locks capacity,
+checks the project version, records an idempotency receipt and sets the flag on
+that project's loop and current running/attention cycle. It disables its optional
+Codex response timeout for subsequent calls; an already running call retains its
+previously initialized response timer. It changes no state, target, candidate, peer outputs,
+usage, external checkpoint or historical evidence. Reconciliation remains a
+separate explicit action. Other projects and fixture budgets remain unchanged.
+
+For opted-in cycles, progress/claim/maintenance/retry/resume do not enforce a
+cycle deadline or call cap; verification/review may correct beyond the former
+iteration limit. Snapshots expose `deadline: null`, `model_call_limit: 0` and
+`attempt_limit: 0`; models receive null effective limits. Persisted legacy limits
+and deadlines remain historical evidence. Cancellation, decision/connection fences,
+cleanup, capacity, bounded transient-error retries, stop-on-failure and all release
+gates still apply. Provider account quotas remain external to DevLoop.
+
+Migration `0010_optional_cycle_limits` follows `0009_parallel_decisions`, permits
+null development deadlines and changes the correction constraint to `iteration >= 1`.
+It rewrites no rows. New unlimited cycles store no deadline. Existing PostgreSQL
+backups include the policy, counters and candidates; retention remains indefinite.
+Downgrade refuses data requiring the new schema instead of inventing deadlines or
+truncating history. Use a forward fix or restore the matching pre-upgrade backup.
+
+New continuous cycles pin `feature_focus_version: 1`. Analysis provides structured
+`delivery` metadata: kind, user capability, discoverable entry point and priority
+evidence. Maintenance-only proposals and missing classifications return to analysis
+with feedback before an issue is created. An explicit operator request or critical
+fix needs priority evidence; review checks those claims against source and decisions.
+Legacy in-flight scopes and focused maintenance recipes remain compatible. Required
+missing project guidance can still be established before feature work. The metadata
+uses existing JSONB and shares its retention and backups.

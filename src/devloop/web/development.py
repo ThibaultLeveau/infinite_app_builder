@@ -86,7 +86,7 @@ def configure(project_id: UUID, data: DevelopmentConfig, key: RequestKey, reques
     tags=["Application development"],
 )
 def action(project_id: UUID, data: DevelopmentAction, key: RequestKey, request: Request):
-    """Explicitly start, pause, resume, stop or reconcile. Work runs in separate services."""
+    """Control a workflow or explicitly remove its cycle limits. Work runs in separate services."""
     return request.app.state.development.action(str(project_id), data.model_dump(), str(key))
 
 

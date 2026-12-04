@@ -398,3 +398,97 @@ def test_model_context_keeps_correction_and_future_scope_separate():
     assert result["deferred_improvements"] == ["Future garden"]
     assert result["cycle_budget"]["attempt"] == 2
     assert result["cycle_budget"]["max_attempts"] == 3
+
+
+def test_feature_selection_replans_maintenance_before_creating_an_issue():
+    proposed = {
+        "needs_change": True,
+        "title": "Tidy labels",
+        "evidence": "Labels could be shorter",
+        "objective_progress": "Less text",
+        "acceptance_criteria": ["Short labels"],
+        "delivery": {
+            "kind": "maintenance",
+            "user_capability": "Existing game",
+            "discoverable_entry_point": "Same screen",
+            "priority_evidence": "",
+        },
+    }
+    context = {"feature_focus_version": 1}
+    result = advance("analyse", proposed, context, iteration=1, max_iterations=None)
+    assert result.next_step == "analyse" and "issue" not in context
+    assert "complete feature" in context["selection_feedback"]["reason"]
+    assert "analyse" not in context  # The rejected proposal is not an accepted scope.
+    feature = {**proposed, "delivery": {**proposed["delivery"], "kind": "feature"}}
+    assert (
+        advance("analyse", feature, context, iteration=1, max_iterations=None).next_step == "issue"
+    )
+    assert "selection_feedback" not in context
+    assert context["analyse"]["delivery"]["kind"] == "feature"
+    # Old cycles and focused maintenance recipes keep their accepted contract.
+    assert advance("analyse", proposed, {}, iteration=1, max_iterations=2).next_step == "issue"
+
+
+@pytest.mark.parametrize("kind", ["operator_request", "critical_fix"])
+def test_feature_priority_exception_requires_evidence(kind):
+    proposal = {
+        "needs_change": True,
+        "title": "Repair control",
+        "evidence": "Observed failure",
+        "objective_progress": "Control works",
+        "acceptance_criteria": ["Activate the control"],
+        "delivery": {
+            "kind": kind,
+            "user_capability": "Use the control",
+            "discoverable_entry_point": "Main screen",
+            "priority_evidence": " ",
+        },
+    }
+    context = {"feature_focus_version": 1}
+    assert (
+        advance("analyse", proposal, context, iteration=1, max_iterations=2).next_step == "analyse"
+    )
+    proposal["delivery"]["priority_evidence"] = "Latest operator decision requests this repair"
+    assert advance("analyse", proposal, context, iteration=1, max_iterations=2).next_step == "issue"
+
+
+def test_unlimited_corrections_keep_scope_and_release_gates():
+    context = {"candidate_digest": "unchanged", "analyse": {"title": "A complete feature"}}
+    failed = {
+        "source_digest": "unchanged",
+        "passed": False,
+        "checks": [{"name": "Actual regression", "exit_code": 1, "output": "Fix control"}],
+    }
+    for attempt in (1, 100, 101, 1000):
+        result = advance("verify", failed, context, iteration=attempt, max_iterations=None)
+        assert result.next_step == "develop" and result.outcome == "running"
+        assert context["analyse"]["title"] == "A complete feature" and "publish" not in context
+    stopped = advance(
+        "verify", failed, context, iteration=1001, max_iterations=None, stop_on_failure=True
+    )
+    assert stopped.outcome == "attention"  # An explicit failure policy still applies.
+
+
+def test_unlimited_model_context_never_exposes_obsolete_limits():
+    cycle = {
+        "objective": "App",
+        "instruction": "",
+        "template_id": "continuous_improvement",
+        "stage": "analyse",
+        "deadline": "expired",
+        "iteration": 101,
+        "tokens": 4000000,
+        "model_calls": 100,
+        "config": {"unlimited": True, "max_iterations": 2, "max_model_calls": 20},
+        "context": {"selection_feedback": {"reason": "Choose a feature"}},
+    }
+    context = model_context(cycle)
+    assert context["cycle_budget"] == {
+        "tokens_used": 4000000,
+        "model_calls_used": 100,
+        "attempt": 101,
+        "max_model_calls": None,
+        "deadline": None,
+        "max_attempts": None,
+    }
+    assert context["selection_feedback"] == cycle["context"]["selection_feedback"]

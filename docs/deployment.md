@@ -529,3 +529,23 @@ Existing cycle/job history, limits and stopped/paused state remain intact. Newly
 claimed roles use the scoped release instructions; historical missing optional
 review fields stay readable. The updated runner preserves bounded failure details
 without accepting timed-out tests or mutated candidates.
+
+
+## Optional cycle limits and feature selection upgrade
+
+Issue #52 adds migration `0010_optional_cycle_limits` after 0009. Use the normal
+validated-main deployment with PostgreSQL and separate credential backups. Verify
+schema 0010, matching service/image revisions, readiness and protected Development,
+Loop settings, progress and OpenAPI routes. No service, credential, port or proxy
+change occurs. The migration preserves every deadline, candidate and usage record;
+new unlimited cycles may have a null deadline and more than 100 correction attempts.
+Do not downgrade data that needs this schema; the downgrade explicitly refuses it.
+Restore only a matching pre-upgrade backup or deploy a forward fix.
+
+Deployment does not enable unlimited work or restart any project. The explicit
+per-project `remove_limits` action enables the requested policy for that loop and
+its current cycle, then the operator can reconcile interrupted work. New continuous
+cycles require feature-selection metadata; in-flight scopes keep their contract.
+Static behavioral checks now have a 180-second watchdog inside the
+300-second disposable-container watchdog; isolation, output and release gates
+remain intact. Fixture watchdogs remain unchanged.

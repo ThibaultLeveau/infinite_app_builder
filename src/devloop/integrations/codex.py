@@ -608,7 +608,7 @@ class Codex:
                 },
             )["turn"]["id"]
             # Long reasoning turns keep their work; Progress still enforces the
-            # original cycle deadline and token allocation throughout this wait.
+            # operator controls, lease ownership and effective cycle policy throughout this wait.
             rpc.completed_turn(thread, turn, timeout_seconds)
             output = structured_output(rpc.events, output_type, thread, turn)
             if rpc.usage <= 0:

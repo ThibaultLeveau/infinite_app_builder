@@ -87,7 +87,10 @@ def verify(job):
     if not tests:
         raise ValueError("Behavioral tests are required")
     test = command(
-        ["node", "--test", "--test-reporter=tap", *tests], "Node behavioral tests", evidence="tap"
+        ["node", "--test", "--test-reporter=tap", *tests],
+        "Node behavioral tests",
+        timeout=180,
+        evidence="tap",
     )
     checks.append(test)
     passed = re.findall(r"^# pass (\d+)$", test["output"], re.MULTILINE)
