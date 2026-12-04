@@ -36,8 +36,12 @@ def command(args, name, timeout=30, *, evidence=None):
             "output": output[-6000:],
             "images": images,
         }
-    except (ValueError, KeyError, TypeError, struct.error):
-        return {"name": name, "exit_code": 1, "output": "Invalid or oversized visual evidence."}
+    except (ValueError, KeyError, TypeError, struct.error) as error:
+        return {
+            "name": name,
+            "exit_code": 1,
+            "output": "Invalid visual evidence: " + str(error)[:160],
+        }
     except subprocess.TimeoutExpired:
         return {"name": name, "exit_code": 124, "output": "Check exceeded its time limit."}
 

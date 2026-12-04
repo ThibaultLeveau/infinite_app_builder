@@ -41,7 +41,11 @@ def validate_images(values):
         if not isinstance(value, dict):
             raise ValueError("Invalid image evidence")
         name, url = value.get("capture"), value.get("image")
-        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_. -]{1,100}", name):
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or not re.fullmatch(r"[^\x00-\x1f\x7f]{1,100}", name)
+        ):
             raise ValueError("Invalid capture name")
         if not isinstance(url, str) or len(url) > MAX_IMAGE_BYTES * 4 // 3 + 30:
             raise ValueError("Image exceeds 128 KiB")

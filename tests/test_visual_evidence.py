@@ -10,7 +10,7 @@ PNG = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
     "AAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=="
 )
-CAPTURE = {"capture": "synthetic", "image": "data:image/png;base64," + PNG}
+CAPTURE = {"capture": "Capture synthétique — test", "image": "data:image/png;base64," + PNG}
 
 
 def test_images_leave_tap_before_truncation_and_keep_failure_evidence():
@@ -23,6 +23,29 @@ def test_images_leave_tap_before_truncation_and_keep_failure_evidence():
     assert images[0]["width"] == images[0]["height"] == 1
     assert "image" not in image_metadata(images)[0]
     assert validate_images(images) == images
+
+
+def test_french_capture_labels_are_preserved_and_invalid_diagnostics_are_actionable(monkeypatch):
+    from types import SimpleNamespace
+
+    from devloop.execution.static_job import command
+
+    name = "Commandes SVG et progression à 100 % — 320px"
+    capture = {**CAPTURE, "capture": name}
+    output, images = tap_evidence("# " + json.dumps(capture, ensure_ascii=False))
+    assert images[0]["capture"] == name and name in output
+    for label in ("", "  ", "x" * 101, "label\nforged", "nul\x00", "delete\x7f"):
+        with pytest.raises(ValueError, match="capture name"):
+            validate_images([{**CAPTURE, "capture": label}])
+    monkeypatch.setattr(
+        "devloop.execution.static_job.subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(
+            stdout="# " + json.dumps({**CAPTURE, "capture": ""}), stderr="", returncode=0
+        ),
+    )
+    result = command(["synthetic"], "Synthetic image diagnostic", evidence="tap")
+    assert result["exit_code"] == 1
+    assert result["output"] == "Invalid visual evidence: Invalid capture name"
 
 
 @pytest.mark.parametrize(
