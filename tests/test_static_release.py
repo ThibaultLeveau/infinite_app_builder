@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 
 from devloop.execution import static_release, static_server
-from devloop.workflow.development import digest
+from devloop.workflow.loop import digest
 
 
 @pytest.fixture

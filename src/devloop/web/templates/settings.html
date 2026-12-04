@@ -17,7 +17,5 @@
 {% if connection.status == 'connected' and not connection.verification_current %}<p class="connection-meta">Verification is older than 15 minutes. Check again for current access.</p>{% endif %}
 </div><div class="connection-summary-actions">{{ state(connection) }}<a class="button secondary" href="/settings/connect/{{ connection.kind }}">{{ 'Manage' if connection.status == 'connected' else 'Set up' }} {{ names[connection.kind] }}</a></div>
 </section>{% endfor %}</div>
-<p class="inline-note">{{ icon('info', 17) }}<span>Connecting verifies access. Publish reviewed issues and draft PRs from GitHub publishing; coding runs remain separate.</span></p>
-<p><a class="button secondary" href="/github">Open GitHub publishing</a></p>
 <p class="inline-note">{{ icon('book', 17) }}<a href="/documentation/integrations/">Step-by-step setup and troubleshooting</a></p>
 {% endblock %}

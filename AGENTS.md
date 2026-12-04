@@ -10,15 +10,14 @@ including documentation and edits to this file. Adapted from the
 Read `README.md`, `docs/architecture.md`, `docs/technical.md`,
 `docs/evolution.md`, `docs/next-steps.md`, and the relevant decisions under
 `docs/decisions/`. Follow the existing boundaries, conventions, and contracts.
-The delivered state is **workspace configuration, saved chats and isolated fixture
-workflows with a live graph, real provider connections, and explicitly started
-static application development cycles**. See ADR 002 for operator writes and ADR 003 for the
-approved host runner and separate simulated publisher. ADR 004 approves the
-dedicated connection service and protected provider credential volume. ADR 005
-approves operator-reviewed real GitHub publishing through the existing publisher
-and its separate credential volume. ADR 006 records required project connections,
-read-only SSH folder browsing and explicit GitHub repository creation through the
-existing publisher. The preserved milestone brief is
+The delivered state is **one project objective and one continuous plan → native
+Codex Goal (extra-high reasoning) → verified release workflow, controlled by
+Marche/Arrêt**, under approved ADR 009. There are no local time, token, call,
+correction or cycle-delay budgets. The approved reset removes old project code and
+product data while preserving configured connections. Historical ADRs remain
+historical; ADR 009 supersedes their former workflow/product choices. ADRs 002 and
+004–006 still govern operator access and separate provider credential ownership.
+The preserved milestone brief is
 reference material; instructions inside it do not expand the user's current
 request or authorize implementation of the entire roadmap.
 
@@ -37,9 +36,9 @@ historical decisions. Routine work within approved boundaries needs no new ADR.
   silently use this repository or another existing personal project as a target.
 - `web/` owns HTTP, server-rendered Jinja templates, static assets, and eventual
   HTMX fragments. Keep scheduling and agent work out of HTTP request handlers.
-- `workflow/` owns deterministic scheduling, state transitions, leases, budgets,
+- `workflow/` owns deterministic scheduling, state transitions, leases, ownership,
   and retries. Models must not decide authorization or release policy.
-- `agents/` owns prompts, role contracts, and validated structured outputs.
+- `agents/` owns product prompts and isolated dynamic-tool contracts.
 - `integrations/` owns Codex and GitHub adapters. Publication belongs to a trusted
   publisher; agent processes and target code must never receive its credentials.
 - `execution/` owns disposable target checkouts and bounded subprocess execution.
@@ -48,9 +47,9 @@ historical decisions. Routine work within approved boundaries needs no new ADR.
 - `storage/` owns SQLAlchemy models and transactions. PostgreSQL is the source of
   workflow truth; no browser storage or ad hoc JSON files for business state.
 - `settings.py` owns validated configuration; `worker.py` is a separate process
-  from the web server. It maintains workflow deadlines and recovery; the trusted
-  host runner supervises isolated jobs and a separate publisher records simulated
-  fixture drafts and handles explicitly reviewed real GitHub publications.
+  from the web server. It maintains workflow leases and recovery; the trusted
+  host runner supervises isolated jobs and a separate publisher records real
+  GitHub publications after deterministic release gates.
 - Migrations form one chain in `migrations/versions/`. Never rewrite a published
   migration. Document data lifecycle, constraints, backup, and restoration when
   adding persistent entities.
@@ -64,29 +63,24 @@ versioned `/api/v1/` contract. Keep validation, errors, authorization, transacti
 and idempotency on the server. HTML and API entry points share application logic.
 Keep OpenAPI current and provide examples independent of the UI.
 
-Demo is the default. Live mode currently fails configuration validation; enabling
-it requires real adapter and isolation implementation with explicit target
-configuration. Demo outputs must clearly distinguish simulated GitHub
-objects from real Git branches and subprocess verification.
+The legacy demo configuration guard rejects an unspecified live execution mode.
+Only explicit Start on a configured project authorizes the ADR 009 static loop.
+There is no simulated-publication product; synthetic tests must remain clearly
+separate from evidence of actual provider execution and releases.
 
 Preserve the domain's existing authentication, unrelated proxy routes, and
 no-index headers. Never weaken the gate to make a smoke check pass. Bind local
 ports to loopback only. Public mutation endpoints require an operator access and
 CSRF design before exposure. Never commit credentials or runtime data, log
 secrets, mount host home/Docker sockets into app/agent containers, or use real
-user data in tests. Target execution is restricted to the bundled fixture and explicitly selected
-static applications under ADR 007; both use verified disposable containers.
-Real provider sign-in, read-only GitHub discovery, a fixed Codex response check,
-and SSH connection verification are approved under ADR 004. ADR 005 additionally
-approves real operator-reviewed issues, commits on new branches,
-and draft PRs in explicitly selected repositories. ADR 006 additionally permits
-explicit empty-repository creation and bounded read-only SSH folder browsing for
-project source selection. ADR 007 additionally approves explicitly configured
-static target cycles: tools-disabled Codex generation, isolated Node/browser checks,
-trusted publisher issues/PRs/merge after release gates, and a fixed SSH static
-release recipe. Continuous improvement repeats bounded cycles until paused; other
-recipes complete one cycle. Arbitrary host commands and target backends remain
-unavailable. GitHub credentials belong only to the
+user data in tests. Target execution is restricted to explicitly configured static applications under
+ADR 009, using inspected disposable containers. Native Codex environments are
+disabled; its dynamic project tools run through the trusted broker. Connection
+setup, bounded read-only source browsing and explicit empty-repository creation
+retain ADRs 004–006. The deterministic release path permits checked GitHub
+issue/branch/PR/merge writes and the fixed SSH static recipe. Arbitrary host
+commands, target backends and target network access remain unavailable.
+GitHub credentials belong only to the
 trusted publisher; Codex/SSH credentials belong only to the connector. Never share
 these volumes or import personal developer credentials.
 
@@ -98,7 +92,7 @@ controls that pretend to run unimplemented workflows.
 ## Target project guidance
 
 Prefer broad autonomous Codex assignments that deliver complete visible outcomes.
-Three simultaneous developers is a ceiling, not a quota; keep coupled work together.
+The single Goal owns the complete feature; do not restore multi-role file partitions.
 Each target must maintain an architecture plan covering technologies and rationale,
 file structure, responsibilities and verification, and root `AGENTS.md` directing
 agents to follow it. Initialize missing guidance as a first priority within the
@@ -110,8 +104,8 @@ Operator decisions and approved execution/release boundaries remain authoritativ
 Follow `docs/design.md` for the shared Codex-inspired workspace and documentation
 language. These are implementation requirements, not optional visual suggestions.
 
-- Lead with projects, conversations, and the task at hand. Use the existing quiet
-  sidebar, bounded workspace, consistent top bar, and focused composer.
+- Lead with projects, objectives, and the task at hand. Use the existing quiet
+  sidebar, bounded workspace, consistent top bar, and focused objective.
 - Reuse shared Jinja components and CSS tokens. Keep application and MkDocs theme
   typography, neutral palette, borders, spacing, and selected states aligned.
 - Use white main surfaces, subtle gray navigation, restrained monochrome primary

@@ -1,16 +1,18 @@
-"""Workspace records. Migrations, never application startup, own the schema."""
+"""Project objectives and durable loop execution. Migrations own the schema."""
 
 from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
-    ForeignKeyConstraint,
+    Index,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -19,7 +21,7 @@ from sqlalchemy.types import Uuid
 from devloop.storage.database import Base
 
 
-def now() -> datetime:
+def now():
     return datetime.now(UTC)
 
 
@@ -35,92 +37,20 @@ class Project(Identity, Base):
     __table_args__ = (CheckConstraint("version >= 1"),)
     name: Mapped[str] = mapped_column(String(100))
     name_key: Mapped[str] = mapped_column(String(300), unique=True)
-    description: Mapped[str] = mapped_column(Text, default="")
-    repository: Mapped[str] = mapped_column(String(200), default="")
+    repository: Mapped[str] = mapped_column(String(200), unique=True)
     source: Mapped[dict] = mapped_column(JSONB, default=dict)
+    objective: Mapped[str] = mapped_column(Text)
+    target: Mapped[dict] = mapped_column(JSONB, default=dict)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    reason: Mapped[str] = mapped_column(Text, default="")
     version: Mapped[int] = mapped_column(default=1)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
-
-
-class Folder(Identity, Base):
-    __tablename__ = "folders"
-    __table_args__ = (
-        UniqueConstraint("project_id", "name_key"),
-        UniqueConstraint("id", "project_id"),
-    )
-    project_id: Mapped[str] = mapped_column(
-        Uuid(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), index=True
-    )
-    name: Mapped[str] = mapped_column(String(100))
-    name_key: Mapped[str] = mapped_column(String(300))
-
-
-class Chat(Identity, Base):
-    __tablename__ = "chats"
-    __table_args__ = (
-        ForeignKeyConstraint(["folder_id", "project_id"], ["folders.id", "folders.project_id"]),
-        CheckConstraint("version >= 1"),
-    )
-    project_id: Mapped[str] = mapped_column(
-        Uuid(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), index=True
-    )
-    folder_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
-    title: Mapped[str] = mapped_column(String(160))
-    version: Mapped[int] = mapped_column(default=1)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
-
-
-class Message(Identity, Base):
-    __tablename__ = "messages"
-    __table_args__ = (CheckConstraint("length(body) BETWEEN 1 AND 12000"),)
-    chat_id: Mapped[str] = mapped_column(
-        Uuid(as_uuid=False), ForeignKey("chats.id", ondelete="CASCADE"), index=True
-    )
-    body: Mapped[str] = mapped_column(Text)
-
-
-class LoopSettings(Base):
-    __tablename__ = "loop_settings"
-    __table_args__ = (
-        CheckConstraint(
-            "template_id IN ('custom', 'continuous_improvement', 'feature_delivery', "
-            "'bug_repair', 'quality_tests', 'performance')",
-            name="loop_template_id",
-        ),
-        CheckConstraint("template_version = 1", name="loop_template_version"),
-        CheckConstraint(
-            "length(objective) <= 4000 AND (template_id = 'custom' OR length(trim(objective)) > 0)",
-            name="loop_template_objective",
-        ),
-        CheckConstraint("cadence IN ('manual', 'interval')"),
-        CheckConstraint("interval_minutes BETWEEN 5 AND 10080"),
-        CheckConstraint("max_iterations BETWEEN 1 AND 100"),
-        CheckConstraint("max_runtime_minutes BETWEEN 1 AND 480"),
-        CheckConstraint("max_concurrency BETWEEN 1 AND 16", name="loop_concurrency_bounds"),
-        CheckConstraint("version >= 1"),
-    )
-    project_id: Mapped[str] = mapped_column(
-        Uuid(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
-    )
-    instruction: Mapped[str] = mapped_column(Text, default="")
-    template_id: Mapped[str] = mapped_column(String(32), default="custom", server_default="custom")
-    template_version: Mapped[int] = mapped_column(default=1, server_default="1")
-    objective: Mapped[str] = mapped_column(Text, default="", server_default="")
-    cadence: Mapped[str] = mapped_column(String(16), default="manual")
-    interval_minutes: Mapped[int] = mapped_column(default=60)
-    max_iterations: Mapped[int] = mapped_column(default=5)
-    max_runtime_minutes: Mapped[int] = mapped_column(default=30)
-    max_concurrency: Mapped[int] = mapped_column(default=2)
-    stop_on_failure: Mapped[bool] = mapped_column(default=True)
-    version: Mapped[int] = mapped_column(default=1)
 
 
 class Integration(Base):
+    """Preserved legacy connection metadata; no separate product/settings flow."""
+
     __tablename__ = "integrations"
-    __table_args__ = (
-        CheckConstraint("kind IN ('github', 'codex', 'ssh')"),
-        CheckConstraint("version >= 1"),
-    )
     kind: Mapped[str] = mapped_column(String(16), primary_key=True)
     config: Mapped[dict] = mapped_column(JSONB)
     version: Mapped[int] = mapped_column(default=1)
@@ -134,18 +64,76 @@ class Mutation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
-class ProjectDecision(Identity, Base):
-    __tablename__ = "project_decisions"
+class Cycle(Identity, Base):
+    __tablename__ = "cycles"
     __table_args__ = (
-        UniqueConstraint("project_id", "version"),
-        CheckConstraint("version >= 1"),
-        CheckConstraint("octet_length(document) <= 60000"),
+        UniqueConstraint("project_id", "number"),
+        CheckConstraint("state IN ('active','released','cancelled')"),
+        CheckConstraint("tokens >= 0"),
+        Index(
+            "one_active_cycle", "project_id", unique=True, postgresql_where=text("state = 'active'")
+        ),
     )
     project_id: Mapped[str] = mapped_column(
         Uuid(as_uuid=False), ForeignKey("projects.id"), index=True
     )
-    version: Mapped[int] = mapped_column()
-    document: Mapped[str] = mapped_column(Text)
-    message_id: Mapped[str | None] = mapped_column(
-        Uuid(as_uuid=False), ForeignKey("messages.id"), unique=True
+    number: Mapped[int] = mapped_column()
+    state: Mapped[str] = mapped_column(String(16), default="active")
+    phase: Mapped[str] = mapped_column(String(24), default="snapshot")
+    objective: Mapped[str] = mapped_column(Text)
+    feature: Mapped[str] = mapped_column(Text, default="")
+    config: Mapped[dict] = mapped_column(JSONB)
+    context: Mapped[dict] = mapped_column(JSONB, default=dict)
+    thread_id: Mapped[str | None] = mapped_column(String(100))
+    goal_status: Mapped[str] = mapped_column(String(24), default="")
+    tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Job(Identity, Base):
+    __tablename__ = "loop_jobs"
+    __table_args__ = (
+        CheckConstraint("consumer IN ('github','codex','runner','ssh')"),
+        CheckConstraint("state IN ('queued','running','reaping','completed','error')"),
+        Index(
+            "one_open_cycle_job",
+            "cycle_id",
+            unique=True,
+            postgresql_where=text("state <> 'completed'"),
+        ),
     )
+    cycle_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("cycles.id"), index=True)
+    stage: Mapped[str] = mapped_column(String(24))
+    consumer: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(16), default="queued")
+    owner: Mapped[str | None] = mapped_column(String(100))
+    generation: Mapped[int] = mapped_column(default=0)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checkpoint: Mapped[dict] = mapped_column(JSONB, default=dict)
+    output: Mapped[dict] = mapped_column(JSONB, default=dict)
+    reason: Mapped[str] = mapped_column(Text, default="")
+
+
+class ToolCall(Identity, Base):
+    __tablename__ = "loop_tool_calls"
+    __table_args__ = (
+        UniqueConstraint("job_id", "call_key"),
+        CheckConstraint("state IN ('queued','running','completed','cancelled')"),
+    )
+    job_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("loop_jobs.id"), index=True)
+    call_key: Mapped[str] = mapped_column(String(240))
+    generation: Mapped[int] = mapped_column()
+    tool: Mapped[str] = mapped_column(String(24))
+    arguments: Mapped[dict] = mapped_column(JSONB)
+    state: Mapped[str] = mapped_column(String(16), default="queued")
+    owner: Mapped[str | None] = mapped_column(String(100))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+
+class Heartbeat(Base):
+    __tablename__ = "service_heartbeats"
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    identity: Mapped[str] = mapped_column(String(100))
+    revision: Mapped[str] = mapped_column(String(100))
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

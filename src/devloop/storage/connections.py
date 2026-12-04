@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from devloop.integrations.secrets import seal
 from devloop.storage.connections_models import Connection, ConnectionJob, ConnectionService
-from devloop.storage.runs import db_time
+from devloop.storage.database import db_time
 from devloop.storage.sources import SourceOperations
 from devloop.storage.workspace import (
     WorkspaceError,

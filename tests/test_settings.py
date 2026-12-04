@@ -16,10 +16,10 @@ def test_postgresql_required_and_credentials_masked():
     assert "private" not in repr(settings)
 
 
-@pytest.mark.parametrize("seconds", [0, -1, 3601])
-def test_heartbeat_interval_is_bounded(seconds):
+@pytest.mark.parametrize("slots", [0, -1, 17])
+def test_container_parallelism_is_bounded(slots):
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, worker_poll_seconds=seconds)
+        Settings(_env_file=None, runner_slots=slots)
 
 
 def test_invalid_access_secrets_are_hidden_in_startup_errors():

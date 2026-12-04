@@ -8,7 +8,7 @@ import pytest
 
 from devloop.integrations import development_github as module
 from devloop.integrations.common import ConnectionFailure
-from devloop.workflow.development import digest
+from devloop.workflow.loop import digest
 
 
 class Progress:
@@ -192,7 +192,7 @@ def candidate(adapter, claim):
     }
     ctx["candidate_digest"] = digest(ctx["candidate"])
     ctx["develop"] = {"summary": "Add synthetic game"}
-    ctx["verify"] = {"passed": True, "source_digest": ctx["candidate_digest"], "tests_passed": 3}
+    ctx["verify"] = {"passed": True, "source_digest": ctx["candidate_digest"], "test_files": 1}
     ctx["review"] = {"passed": True}
     ctx["publish"] = stage(adapter, claim, "publish")
     return ctx
@@ -212,6 +212,24 @@ def test_empty_repository_to_checked_merge_and_lost_merge_response(context):
     assert result["merged"] and result["checks_passed"]
     assert result["head_sha"] == ctx["publish"]["head_sha"]
     assert sum(p.endswith("/merge") for p, _, _ in github.writes) == 1
+
+
+def test_reset_repository_with_an_empty_tree_can_start_without_bootstrap(context):
+    github, adapter, claim = context
+    github.refs["main"] = github.commit("4b825dc642cb6eb9a060e54bf8d69288fbee4904", 1)
+    # No tree object is served, matching GitHub's 404 for the reset empty tree.
+    result = stage(adapter, claim, "snapshot")
+    assert result["source"] == {}
+    assert result["base_sha"] == github.refs["main"]
+    assert not any(path.endswith("/contents/README.md") for path, _, _ in github.writes)
+
+
+def test_changed_installation_is_rejected_before_publication_token(context):
+    github, adapter, claim = context
+    claim["cycle"]["config"]["installation_id"] = 999
+    with pytest.raises(ConnectionFailure, match="installation changed"):
+        stage(adapter, claim, "snapshot")
+    assert github.writes == []
 
 
 def test_lost_issue_response_reconciles_without_duplicate_and_missing_object_is_not_replayed(

@@ -71,39 +71,6 @@ const directory = process.env.DEVLOOP_SCREENSHOTS || '/tmp/devloop-9-screenshots
     await page.reload();
     assert.equal(await page.getByLabel('Repository',{exact:true}).inputValue(),'synthetic/target');
     await page.screenshot({animations:'disabled',path:`${directory}/github-verified.png`,fullPage:true});
-    await page.getByRole('link',{name:'Open GitHub publishing',exact:true}).click();
-    await page.getByRole('link',{name:'New issue',exact:true}).click();
-    await page.getByLabel('Title',{exact:true}).fill('Synthetic browser issue');
-    await page.getByLabel('Description',{exact:true}).fill('Reviewed in a real browser with a synthetic GitHub transport.');
-    await page.getByRole('button',{name:'Review request',exact:true}).click();
-    await page.getByText('Saved for review',{exact:true}).waitFor();
-    for (const width of [320,768,1440]) {
-      await page.setViewportSize({width,height:900});
-      await page.waitForFunction(()=>document.documentElement.scrollWidth <= innerWidth);
-      await page.screenshot({animations:'disabled',path:`${directory}/issue-review-${width}.png`,fullPage:true});
-    }
-    await page.getByRole('button',{name:'Create issue on GitHub',exact:true}).focus();
-    await page.keyboard.press('Enter');
-    await page.getByRole('link',{name:'Open issue on GitHub',exact:true}).waitFor();
-    await page.reload();
-    await page.getByText('Published',{exact:true}).waitFor();
-    await page.goto(`${base}/github/new?kind=pull_request`);
-    await page.getByLabel('Title',{exact:true}).fill('Synthetic browser PR');
-    await page.getByLabel('File path',{exact:true}).fill('../blocked');
-    await page.getByLabel('Complete file contents',{exact:true}).fill('  unchanged whitespace\n');
-    await page.getByRole('button',{name:'Review request',exact:true}).click();
-    await page.getByText('Check the title, file path and content limits.',{exact:false}).waitFor();
-    assert.equal(await page.getByLabel('Complete file contents',{exact:true}).inputValue(),'  unchanged whitespace\n');
-    await page.getByLabel('File path',{exact:true}).fill('docs/example.md');
-    await page.getByRole('button',{name:'Review request',exact:true}).click();
-    for (const width of [320,768,1440]) {
-      await page.setViewportSize({width,height:900});
-      await page.waitForFunction(()=>document.documentElement.scrollWidth <= innerWidth);
-      await page.screenshot({animations:'disabled',path:`${directory}/pr-review-${width}.png`,fullPage:true});
-    }
-    await page.getByRole('button',{name:'Create commit and draft PR',exact:true}).click();
-    await page.getByRole('link',{name:'Open pull request on GitHub',exact:true}).waitFor();
-    await page.goto(`${base}/settings/connect/github`);
     await page.getByRole('link',{name:'Continue to Codex',exact:true}).click();
     await page.getByRole('button',{name:'Sign in with ChatGPT',exact:true}).click();
     await page.locator('#device-code').waitFor();

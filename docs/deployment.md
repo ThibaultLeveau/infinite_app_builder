@@ -19,7 +19,7 @@ The root and fallback routes go to DevLoop. Preserve all existing specific
 `/admin/`, `/sport/`, `/task/`, and `/patrimoine/` routes and every other domain.
 Do not operate another project's services or remove its volumes. The connector holds only Codex/SSH credentials. The trusted publisher holds
 GitHub credentials in a separate `devloop_github_credentials` volume.
-Web, worker and fixture jobs receive neither credential volume. Connector and
+Web, worker and project containers receive neither credential volume. Connector and
 publisher never receive each other's store. Only the host broker has
 Docker access; target execution occurs exclusively in isolated job containers.
 
@@ -93,7 +93,7 @@ The script rejects a dirty tree, another branch, a local `main` not matching
 `origin/main` is current. CI approval is checked by the maintainer before invoking
 the script; the script does not query GitHub CI itself.
 
-It builds the application, connection-service and fixture-runner images with
+It builds the application, connection-service and project-runner images with
 matching OCI revision labels. The runner installs its unchanged toolchain before
 applying the revision label, so later source/revision-only builds reuse that layer.
 It stops only DevLoop web/worker/publisher/connector
@@ -108,7 +108,7 @@ hosted deployment.
 
 After a successful deployment, `.deployment/current-image` and
 `.deployment/current-revision` record the running release; `current-runner-image`
-records the matching fixture image. Compose commands after
+records the matching project image. Compose commands after
 that point use:
 
 ```bash
@@ -125,7 +125,7 @@ tail -50 .deployment/runner.log
 Deployment requires Python 3.13, uv, Docker access for the deploy account, and a
 working systemd user manager. `scripts/runner-service.py` writes mode-600
 `.deployment/runner.env` with only the private database URL, runner image,
-revision, slot count and job timeout. It copies no operator/provider secrets.
+revision and container slot count. It copies no operator/provider secrets.
 The generated unit lives at `~/.config/systemd/user/devloop-runner.service`.
 `loginctl enable-linger deploy` keeps it running after logout; deployment enables
 this through the host's existing policy. A host that denies it must have lingering
@@ -155,9 +155,9 @@ window when needed. It is not part of the application database backup.
 Use `systemctl --user stop devloop-runner.service` to stop the broker. Its signal
 handler terminates its jobs and reconciles slots; forcibly interrupted jobs are
 reconciled by the next broker after lease expiry. `restart` reruns the isolation
-probe and resumes persisted work within the original deadlines. If Docker is
+probe and resumes the saved candidate and native Goal without a session deadline. If Docker is
 unavailable, capacity remains occupied until cleanup can be verified. Do not
-manually release attempts or run fixture code on the host to bypass this state.
+manually release attempts or run target code on the host to bypass this state.
 
 To inspect all services against the expected revision:
 
@@ -165,10 +165,9 @@ To inspect all services against the expected revision:
 docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml exec -T web python - < scripts/verify-processes.py
 ```
 
-Deployment defaults to four runner threads. The UI/API global limit and project
-limits apply across claims; increasing them beyond local threads does not add
-execution capacity. Any future runner expansion must preserve the same database
-pool identity and shared ownership protocol.
+Deployment defaults to four runner threads. This bounds concurrent containers; it is not a time or usage budget. A single
+Codex session handles one development feature at a time. Any future expansion
+must preserve the database pool identity and exclusive ownership protocol.
 
 ## One-time proxy connection
 
@@ -217,7 +216,7 @@ other sites and routes remain unchanged.
    `/documentation/`, `/api/v1/status`, and `/health/ready` paths. Without
    credentials each must return 401 with the existing Basic challenge; HTTP must
    redirect to HTTPS.
-4. With the existing credentials, verify Workspace, project/workflow/settings pages, guides, assets,
+4. With the existing credentials, verify Workspace, project/settings pages, guides, assets,
    OpenAPI, status, and readiness in HTTPS. Use a browser or protected curl credential
    input; never put the password into shell history/process arguments. Check
    mobile width and keyboard navigation when changing the UI.
@@ -228,10 +227,9 @@ other sites and routes remain unchanged.
 
 ## Backup and restore
 
-The database stores projects, folders, saved messages, configuration, receipts,
-workflow graphs, attempts, events, artifacts, capacity, heartbeats and simulated
-publications. All records are retained indefinitely in this release.
-Treat message content and receipt snapshots as private operator data. Keep at
+The database stores project objectives/targets, cycles, leased stage jobs, dynamic
+commands, candidate snapshots, release evidence, connections and mutation receipts. All records are retained indefinitely in this release.
+Treat objectives, source snapshots, command output and receipt snapshots as private operator data. Keep at
 least 30 daily backups and the backup before each release; never delete the last
 known-good copy. Copy backups to operator-managed encrypted off-host storage
 before relying on the workspace for irreplaceable content. This delivery does not
@@ -270,7 +268,7 @@ isolation, readiness, and HTTPS
 before updating `.deployment/current-image` / `current-revision` to match. Do not
 run an older migration container or downgrade automatically. Incompatible schemas
 need a reviewed forward fix or an explicitly approved restore from backup.
-Migrations are additive, but previous images expect their old migration head and
+Migration 0011 is an explicitly approved destructive project reset. Previous images expect their old migration head and
 will fail readiness after an upgrade. Prefer a reviewed forward fix. Never
 downgrade `0002_workspace`, `0003_workflows`, `0004_connections` or `0005_publishing` on a live database: downgrades drop
 workspace/workflow tables and data. A restore requires explicit operator recovery
@@ -291,7 +289,7 @@ UID 10001, with a read-only root, dropped capabilities, no new privileges, bound
 CPU/memory/processes and temporary storage. The image includes OpenSSH and pinned
 Codex 0.155.0. The ordinary web/worker/publisher image does not include that runtime.
 
-`make deploy` builds both application images and the fixture runner. It stops the
+`make deploy` builds both application images and the project runner. It stops the
 connector before taking a mode-600 credential-volume archive alongside the
 PostgreSQL backup. Credential archives contain private keys/tokens: protect them
 as secrets and encrypt any off-host copy. The initial empty volume is owned by
@@ -328,75 +326,11 @@ restore the matching database/volume backup or reconnect providers. No automatic
 schema downgrade or secret restore is performed. Keep the prior image, volume
 backup and database backup together for reviewed recovery.
 
-Production readiness includes a new connector image revision, schema
-`0005_publishing`, current connector and GitHub publisher mailboxes/heartbeats, protected HTTPS setup routes and
-unchanged unauthenticated 401 responses. An unauthenticated provider protocol
-check is not evidence that the operator’s account or SSH host has connected.
-
-## GitHub publishing upgrade and backups
-
-ADR 005 reuses the publisher with outbound access and its exclusive mode-700
-`devloop_github_credentials` volume (`/var/lib/devloop-github`, files mode 600).
-It has no Codex runtime/credentials, host home or Docker socket. Web, worker,
-connector, runner and target jobs never mount this volume. The publisher serializes
-GitHub setup and external writes while keeping heartbeats and fixture simulation
-active. The connector handles only Codex/SSH.
-
-Deploy migration `0005_publishing` through `make deploy`. It adds publication
-intents/checkpoints, permits a second service mailbox, and invalidates the old
-read-only GitHub setup. The connector removes its obsolete GitHub auth files on
-startup after the deployment backup; Codex/SSH credentials remain intact. The
-operator must reconnect GitHub for the new write permissions. Revoke/delete the
-old read-only App in GitHub Settings if one was previously registered.
-
-Deployment stops both services and backs up PostgreSQL and the existing connector
-volume. Subsequent deployments also create a mode-600 `*-github.tar` archive before
-migration. Back up/restore all three together, with services stopped, and retain
-the prior compatible release. Never restore one credential store into the other
-service. A missing/replaced publisher key invalidates GitHub setup only. Schema
-rollback removes publishing history; use a forward fix rather than downgrading.
-
-Verify both mailbox heartbeats, unchanged schema/readiness gates, protected
-`/github`, publication APIs and setup routes. A successful synthetic transport
-check proves the application's flow, not authorization of a personal account.
-Real publication verification requires the operator's explicitly selected target
-and a reviewed request; never use the platform repository as a test target.
-
-## Project source upgrade
-
-Issue #14 deploys additive migration `0006_project_sources` through the same
-`make deploy` procedure. Existing projects and connection credentials are preserved.
-Backups include project source snapshots and connection-job results in PostgreSQL;
-retain the usual matching publisher/connector credential archives. Verify the
-running schema is `0006_project_sources`, all process revisions match, and protected
-`/projects/new` plus `/api/v1/project-sources/{id}` routes load as expected.
-
-No new service, volume, port or proxy change is required. Existing GitHub Apps can
-select repositories immediately; adding Repository creation permission and approving
-the installation update is an operator step before creating new repositories.
-The app does not force reconnection or expand tokens used for existing publishing.
-New projects require both verified connections; old projects remain accessible.
-Never downgrade 0006 on a live database because it drops source/creation evidence.
-
-## Workflow template upgrade
-
-Migration `0007_workflow_templates` adds the selected template ID/version and
-application objective to existing loop settings, defaulting legacy records to
-custom preferences without altering their prior values. Deploy with the usual
-backup, migration and revision checks. No new service, volume, port or proxy change
-is needed. Verify protected `/workflow-templates`, `/api/v1/workflow-templates`,
-the project loop form and schema `0008_development_cycles`. Saving templates must
-still return `execution_enabled=false` and queue no live work. Migration 0008
-adds development loops, cycles and leased jobs; back up all three tables with the
-rest of the database. Explicit Development Start activates the separate workflow. PostgreSQL backups
-include selections/objectives and receipts; retain the matching release. Do not
-downgrade on production because the three new fields would be lost.
-
 ## Static application release recipe
 
 ADR 007 permits a separate, explicitly selected static application. The operator
 configures its GitHub repository, canonical SSH child folder, unused loopback
-port and optional public HTTPS origin in **Development**. The first target is
+port and required public HTTPS origin on the project form. The first target is
 `ThibaultLeveau/beauf_land`, `/home/deploy/projects/beauf_land`, and
 `https://beauf.thibault-leveau.com`. DNS and a route for that exact origin must be
 provisioned separately; cycle models cannot change proxy or DNS configuration.
@@ -451,7 +385,7 @@ revision/digest and served index. A failed local restart/readiness check restore
 the saved previous pointer and attempts to restart it; an initial failed release
 stops the service. An unconfirmed rollback remains an attention condition, never a
 successful cycle. The connector additionally checks public HTTPS revision/index
-when an origin is configured. A public-routing failure leaves the locally verified
+for the configured origin. A public-routing failure leaves the locally verified
 release intact and waits for reconciliation.
 
 After an interrupted deployment, reconcile the same stage. Never delete an
@@ -465,102 +399,22 @@ archives them; back up the target releases/configuration separately from DevLoop
 PostgreSQL and credential volumes. Rebuild source from Git only after verifying
 the recorded merge revision and release digest.
 
-## Project changelog upgrade
+## Single Goal reset upgrade
 
-The project-changelog upgrade (issue #35) requires no migration, service, volume,
-port or proxy change. The normal PostgreSQL backup includes release notes and
-recent-history context in existing cycle JSONB. Schema remains
-`0009_parallel_decisions`. Verify protected project overview/changelog routes and
-`/api/v1/projects/{id}/changelog`, including legacy verified releases. Preserve
-in-flight cycle evidence and the operator's prior loop state during rollout;
-newly scheduled cycles require review notes. Never mark pending releases as shipped.
+Issue #56 and ADR 009 authorize migration `0011_single_goal_loop`. It resets project,
+chat, fixture, template, decision and old development state while preserving all
+configured connection rows and dedicated credential volumes. No service, proxy,
+port or authentication change is needed. The migration cannot be downgraded;
+retain a matching pre-reset database, connection/GitHub archives and old images.
 
-## Parallel development and decisions upgrade
+Before the reset, stop all DevLoop consumers and archive each explicitly selected
+DevLoop-owned target's releases and Git refs. Remove active target code only after
+checking ownership and archive integrity. Shared proxy configuration and other
+projects remain untouched. Compare saved connection rows before/after migration.
+The reset does not automatically start any project.
 
-Issue #23 adds migration `0009_parallel_decisions`, preserving existing messages,
-connection credentials, cycles and job evidence. Use the normal validated-main
-`make deploy` procedure and protected database/credential backups. The database
-backup now includes `project_decisions` and job assignment/token reservations;
-never downgrade this migration on production. No new service, volume, port or
-proxy change is needed. Verify schema 0009, all process revisions and protected
-conversation/decisions/Markdown/development routes. Existing loops retain their
-saved concurrency and delay until explicitly reconfigured while stopped.
-
-The connector supports three concurrent Codex turns plus SSH, with a bounded
-512-task/thread allowance and the existing 768 MiB memory limit; project/global
-capacity limits must also allow three. After restart it must acquire the protected
-volume lock before reconciling prior Codex ownership. The lock is inherited by
-Codex children, preventing overlapping credential consumers after a parent crash.
-Do not release occupied slots manually to bypass cleanup. Target execution stays
-inside disposable containers; the browser adds software WebGL without a host GPU.
-
-## Outcome scope and guidance upgrade
-
-Issue #46 uses the normal validated-main deployment with PostgreSQL and credential
-backups; schema stays `0009_parallel_decisions`. No service, volume, port or proxy
-change. Verify the three-turn connector/database ceiling and protected development
-settings/API. Stored legacy configurations remain intact; responses expose their
-effective limit. Previously queued batches retain all work and drain at three.
-New cycles require architecture/AGENTS guidance; in-flight cycles keep their old
-guidance contract. Preserve loop state and original budgets during rollout.
-Deployment never starts an inactive project or silently reconciles Attention.
-
-
-## Token-limit removal
-
-Issue #48 uses the normal validated-main deployment with PostgreSQL and credential
-backups. Schema stays `0009_parallel_decisions`; no migration or backfill occurs.
-Existing JSONB token settings and stored allocations remain historical evidence
-and are ignored by all new execution paths. Claims store zero allocations and
-usage counters continue accumulating. Verify protected development settings/API
-show no token control, `token_limit: 0` and accurate usage. Preserve existing loop
-states; historical Attention requires explicit reconciliation and still checks
-time, calls, decisions, connection identity and cleanup. Provider quotas and model
-context windows are unaffected.
-
-## Release-progress upgrade
-
-Issue #47 requires no migration, new service, credential or proxy change. Follow
-the normal validated-main deployment and backups; schema remains
-`0009_parallel_decisions`. Verify protected Development and progress-fragment
-routes plus `/api/v1/projects/{id}/development`: `latest_release` must match the
-verified changelog, and correction attempts must not appear as delivered releases.
-Existing cycle/job history, limits and stopped/paused state remain intact. Newly
-claimed roles use the scoped release instructions; historical missing optional
-review fields stay readable. The updated runner preserves bounded failure details
-without accepting timed-out tests or mutated candidates.
-
-
-## Optional cycle limits and feature selection upgrade
-
-Issue #52 adds migration `0010_optional_cycle_limits` after 0009. Use the normal
-validated-main deployment with PostgreSQL and separate credential backups. Verify
-schema 0010, matching service/image revisions, readiness and protected Development,
-Loop settings, progress and OpenAPI routes. No service, credential, port or proxy
-change occurs. The migration preserves every deadline, candidate and usage record;
-new unlimited cycles may have a null deadline and more than 100 correction attempts.
-Do not downgrade data that needs this schema; the downgrade explicitly refuses it.
-Restore only a matching pre-upgrade backup or deploy a forward fix.
-
-Deployment does not enable unlimited work or restart any project. The explicit
-per-project `remove_limits` action enables the requested policy for that loop and
-its current cycle, then the operator can reconcile interrupted work. New continuous
-cycles require feature-selection metadata; in-flight scopes keep their contract.
-Static behavioral checks now have a 180-second watchdog inside the
-300-second disposable-container watchdog; isolation, output and release gates
-remain intact. Fixture watchdogs remain unchanged.
-
-
-## Whole-candidate repair upgrade
-
-Issue #54 uses the normal validated-main deployment and backups; schema remains
-`0010_optional_cycle_limits`. Rebuild both the application and runner images so
-failure extraction and workflow policy agree. No service, volume, credential or
-proxy changes. Queued/in-flight legacy assignments finish under their original
-ownership; their next failed verification/review schedules one complete repair.
-A queued legacy correction partition drains without restricting the next owner;
-if its failed Node report predates failure extraction, it rechecks the saved
-candidate first to recover current diagnostics.
-Paused and Attention projects remain inactive until the appropriate explicit
-resume/reconcile action. Verify matching process revisions, readiness and protected
-development API, and preserve the saved candidate and its history during recovery.
+Verify schema 0011, native Goal/dynamic-tool protocol on the pinned binary,
+container isolation, service revisions, protected project/progress/switch routes,
+connection state and public HTTPS protection. Verify real Codex file edits,
+browser inspection, Stop/Start recovery and repeated actual releases separately
+from synthetic CI tests. Record results in the issue.

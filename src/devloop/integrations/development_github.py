@@ -7,10 +7,9 @@ import base64
 import re
 from urllib.parse import quote, urlencode
 
-from devloop.agents.development import source_path
 from devloop.integrations.common import ConnectionFailure, github_request
 from devloop.integrations.github import PERMISSIONS, app_token
-from devloop.workflow.development import digest, sha
+from devloop.workflow.loop import digest, sha, source_path
 
 LIVE_PERMISSIONS = {**PERMISSIONS, "checks": "read", "statuses": "read"}
 BOOTSTRAP = "# Application\n\nDevelopment managed by DevLoop through reviewed pull requests.\n"
@@ -52,7 +51,10 @@ class GitHubDevelopment:
                 "Verify installation access, including at least read access to Checks and "
                 "Commit statuses. Save the App permissions and approve the installation update."
             )
-        if context.get("installation_id", installation["id"]) != installation["id"]:
+        if (
+            context.get("installation_id", config.get("installation_id", installation["id"]))
+            != installation["id"]
+        ):
             fail("The selected installation changed during this cycle.")
         progress.check()
         # A write grant includes read access; the issued token still requests the minimum.
@@ -80,7 +82,7 @@ class GitHubDevelopment:
             fail("The selected repository identity or write availability changed.")
         base_branch = context.get("base_branch", repo["default_branch"])
         if base_branch != repo["default_branch"]:
-            fail("The default branch changed; stop and start a fresh cycle.")
+            fail("The default branch changed. Stop, save project settings, then start afresh.")
         base_path = "/git/ref/heads/" + quote(base_branch, safe="")
         marker = f"<!-- devloop-cycle:{cycle['id']} -->"
         bot = app["slug"] + "[bot]"
@@ -114,8 +116,12 @@ class GitHubDevelopment:
 
         def source(revision):
             commit = request("/git/commits/" + sha(revision))
-            tree = request("/git/trees/" + sha(commit["tree"]["sha"]) + "?recursive=1")
-            if tree.get("truncated") or len(tree["tree"]) > 300:
+            tree_sha = sha(commit["tree"]["sha"])
+            if tree_sha == "4b825dc642cb6eb9a060e54bf8d69288fbee4904":
+                # GitHub can return 404 for the canonical empty tree after a reset.
+                return {}, tree_sha
+            tree = request("/git/trees/" + tree_sha + "?recursive=1")
+            if tree.get("truncated") or len(tree["tree"]) > 4000:
                 fail("This repository is too large for the static application recipe.")
             files, size = {}, 0
             for entry in tree["tree"]:
@@ -127,8 +133,8 @@ class GitHubDevelopment:
                     fail("This recipe supports regular static application files only.")
                 if entry["type"] != "blob" or entry["mode"] != "100644":
                     fail("Executable files, symlinks and submodules are outside this recipe.")
-                if entry.get("size", 0) > 65536:
-                    fail("A source file exceeds the 64 KiB static recipe limit.")
+                if entry.get("size", 0) > 4_000_000:
+                    fail("A source file exceeds the 4 MB static recipe limit.")
                 blob = request("/git/blobs/" + sha(entry["sha"]))
                 if blob.get("encoding") != "base64":
                     fail("GitHub returned an unsupported source encoding.")
@@ -137,14 +143,14 @@ class GitHubDevelopment:
                 except (ValueError, UnicodeError):
                     fail("Only UTF-8 static source files are supported.")
                 size += len(content.encode())
-                if len(content.encode()) > 65536 or size > 1_000_000 or len(files) >= 150:
+                if len(content.encode()) > 4_000_000 or size > 32_000_000 or len(files) >= 2000:
                     fail("The application exceeds the bounded static recipe limit.")
                 files[entry["path"]] = content
             return files, commit["tree"]["sha"]
 
         def base_unchanged():
             if request(base_path)["object"]["sha"] != context["base_sha"]:
-                fail("The base branch changed. Stop and start a cycle against the new revision.")
+                fail("The base branch changed. Stop, save project settings, then start afresh.")
 
         stage = job["stage"]
         if stage == "snapshot":
@@ -196,13 +202,7 @@ class GitHubDevelopment:
                     "/issues",
                     {
                         "title": analysis["title"],
-                        "body": analysis["evidence"]
-                        + "\n\n"
-                        + analysis["objective_progress"]
-                        + "\n\nAcceptance criteria:\n"
-                        + "\n".join("- " + v for v in analysis["acceptance_criteria"])
-                        + "\n\n"
-                        + marker,
+                        "body": analysis["evidence"] + "\n\n" + marker,
                     },
                 )
             return {
@@ -223,11 +223,10 @@ class GitHubDevelopment:
         if stage == "publish":
             if (
                 context.get("verify", {}).get("passed") is not True
-                or context.get("review", {}).get("passed") is not True
                 or context["verify"].get("source_digest") != digest(context["candidate"])
                 or context["candidate_digest"] != digest(context["candidate"])
             ):
-                fail("Publication requires passing verification and review of this candidate.")
+                fail("Publication requires passing verification of this candidate.")
             base_unchanged()
             if not cp.get("commit"):
                 # Entire bounded candidate tree: no inherited untested files or executable modes.
@@ -282,8 +281,8 @@ class GitHubDevelopment:
                         "maintainer_can_modify": False,
                         "body": context["develop"]["summary"]
                         + f"\n\nCloses #{int(context['issue']['number'])}."
-                        + f"\n\nVerification: {verification['tests_passed']} tests passed; "
-                        "browser checks passed. Model review has no unresolved findings."
+                        + f"\n\nVerification: {verification['test_files']} test files; "
+                        "browser checks passed at 320, 768 and 1440px. Codex completed its goal."
                         + "\n\nCandidate digest: `"
                         + context["candidate_digest"]
                         + "`."

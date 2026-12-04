@@ -1,1 +1,1 @@
-"""Reserved for planner/developer prompts and structured output contracts (milestone 1)."""
+"Reserved for planner/developer prompts and structured output contracts (milestone 1)."

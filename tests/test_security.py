@@ -154,8 +154,8 @@ def test_validation_errors_do_not_echo_secret_values(tmp_path):
     with TestClient(
         hosted_app(tmp_path), base_url="https://testserver", headers={"X-DevLoop-Api-Key": API}
     ) as client:
-        response = client.put(
-            "/api/v1/integrations/github",
+        response = client.post(
+            "/api/v1/connections/github/actions",
             headers={"Idempotency-Key": str(uuid4())},
             json={"kind": "github", "config": {"credential_ref": "ghp_do-not-leak"}},
         )

@@ -8,9 +8,8 @@ from sqlalchemy.orm import Session
 
 from devloop.settings import Settings
 from devloop.storage.connections_models import ConnectionService
-from devloop.storage.database import make_engine
-from devloop.storage.runs import db_time
-from devloop.storage.runs_models import Heartbeat
+from devloop.storage.database import db_time, make_engine
+from devloop.storage.models import Heartbeat
 
 settings = Settings()
 engine = make_engine(settings)

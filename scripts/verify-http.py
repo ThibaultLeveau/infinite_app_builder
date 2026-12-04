@@ -16,7 +16,7 @@ for path, marker in {
     "/": "DevLoop",
     "/health/live": '"status":"ok"',
     "/health/ready": '"status":"ready"',
-    "/api/v1/status": '"execution_scope":"fixture_and_static_targets"',
+    "/api/v1/status": '"execution_scope":"isolated_static_projects"',
     "/api/openapi.json": "DevLoop workspace API",
     "/documentation/": "Your workspace, explained.",
     "/documentation/usage/": "Use your workspace",
@@ -55,14 +55,10 @@ def write(path, body, identity):
 project = write(
     "/api/v1/projects", {"name": "Disposable smoke project", **payload(stable=True)}, "project"
 )
-chat = write(
-    f"/api/v1/projects/{project['id']}/chats", {"message": "Persist this synthetic message"}, "chat"
-)
-with urllib.request.urlopen(base_url + f"/api/v1/chats/{chat['id']}/messages") as response:
-    messages = json.load(response)
-    assert len(messages) == 1 and messages[0]["body"] == "Persist this synthetic message"
-assert chat["execution_status"] == "unavailable"
-print("PASS persisted workspace and idempotent replay")
+with urllib.request.urlopen(base_url + f"/api/v1/projects/{project['id']}") as response:
+    saved = json.load(response)
+    assert saved["objective"] == project["objective"] and saved["enabled"] is False
+print("PASS persisted objective, stopped state and idempotent replay")
 try:
     urllib.request.urlopen(
         urllib.request.Request(

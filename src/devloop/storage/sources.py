@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from devloop.storage.connections_models import Connection, ConnectionJob, ConnectionService
-from devloop.storage.runs import db_time
+from devloop.storage.database import db_time
 from devloop.storage.workspace import WorkspaceError, record, require
 from devloop.workflow.sources import SOURCE_ACTIONS
 

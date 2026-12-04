@@ -1,14 +1,11 @@
-{% extends 'base.html' %}{% from 'changelog_entries.html' import release_list %}
+{% extends 'base.html' %}{% from 'forms.html' import hidden %}
 {% block title %}{{ project.name }}{% endblock %}
-{% block breadcrumb %}<span class="truncate">{{ project.name }}</span><span class="separator">/</span><span>Overview</span>{% endblock %}
+{% block breadcrumb %}<span class="truncate">{{ project.name }}</span>{% endblock %}
+{% block actions %}<a href="/projects/{{ project.id }}/settings">Configurer</a>{% endblock %}
+{% block main_class %}goal-workspace{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h1>Overview</h1><p class="muted">{{ project.description or 'Your conversations, project direction and latest deliveries.' }}</p><p class="project-meta overview-repository">{{ icon('github', 16) }} {{ project.repository or 'No repository selected' }}</p></div><a class="button primary" href="/projects/{{ project.id }}/chats/new">{{ icon('plus', 18) }}New chat</a></div>
-<section class="overview-conversations" aria-labelledby="conversations-heading">
-<div class="section-heading"><h2 id="conversations-heading">Recent conversations</h2><a class="text-link" href="/projects/{{ project.id }}/conversations">View all conversations</a></div>
-{% for chat in chats[:3] %}<a class="list-row" href="/chats/{{ chat.id }}">{{ icon('chat', 19) }}<span class="truncate">{{ chat.title }}</span><span class="row-meta">{{ chat.updated_at.strftime('%d %b') }}</span></a>{% else %}<div class="empty-list"><p>No conversations yet.</p><p>Start a chat to save an idea or give your project direction.</p></div>{% endfor %}
-</section>
-<section class="project-updates" aria-labelledby="updates-heading">
-<div class="section-heading"><h2 id="updates-heading">Latest updates</h2><a class="text-link" href="/projects/{{ project.id }}/changelog">View changelog</a></div>
-{% if changelog.entries %}{{ release_list(changelog.entries) }}{% else %}<div class="empty-list"><p>No delivered updates yet.</p><p>Your first verified delivery will appear here. <a href="/projects/{{ project.id }}/development">Follow development</a>.</p></div>{% endif %}
-</section>
+<div class="goal-heading"><div><h1>{{ project.name }}</h1><p class="goal-objective">{{ project.objective }}</p></div>
+<form method="post" action="/projects/{{ project.id }}/switch" data-loop-switch>{{ hidden(csrf, request_key) }}<input type="hidden" name="version" value="{{ project.version }}"><input type="hidden" name="enabled" value="{{ 'false' if project.enabled else 'true' }}"><button class="button primary" type="submit">{{ 'Arrêt' if project.enabled else 'Marche' }}</button></form></div>
+<div data-progress-url="/projects/{{ project.id }}/progress">{% include 'progress.html' %}</div>
+<script src="/static/loop.js" defer></script>
 {% endblock %}

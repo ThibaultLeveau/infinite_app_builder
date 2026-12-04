@@ -4,7 +4,7 @@ import logging
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, func, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase
 
@@ -31,7 +31,7 @@ def expected_heads() -> set[str]:
 
 
 def database_ready(engine: Engine) -> bool:
-    """Refuse readiness if PostgreSQL is down or migrations do not match this code."""
+    "Refuse readiness if PostgreSQL is down or migrations do not match this code."
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
@@ -43,3 +43,7 @@ def database_ready(engine: Engine) -> bool:
         # Connection errors may contain secrets; never include exception text in public logs.
         logger.warning("Database readiness failed; check connectivity and migrations")
         return False
+
+
+def db_time(session):
+    return session.scalar(func.clock_timestamp())

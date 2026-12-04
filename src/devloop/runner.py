@@ -1,136 +1,167 @@
-"""Trusted host process: consume leased jobs and supervise isolated containers."""
+"""Trusted broker for credential-free project containers and release checks."""
 
-import argparse
+import fcntl
 import hashlib
-import json
 import logging
+import os
 import signal
+import threading
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
 from uuid import uuid4
 
-from sqlalchemy.engine import make_url
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from devloop.execution.docker import DockerRunner, RunnerError
+from devloop.execution.docker import RunnerError, Sandbox
+from devloop.integrations.common import Cancelled
+from devloop.integrations.loop_jobs import Progress
 from devloop.settings import Settings
 from devloop.storage.database import database_ready, make_engine
-from devloop.storage.development import DevelopmentRepository
-from devloop.storage.runs import RunRepository
-from devloop.workflow.runs import Workflows, job_input, validated_result
+from devloop.storage.models import Cycle, Project
+from devloop.storage.projects import ProjectRepository
 
 
-def execute_claim(runner, repository, claim, stop):
-    identity, owner = claim["attempt"]["id"], claim["attempt"]["owner"]
-    result = None
+def tool_work(sandbox, repository, claim, owner, stop):
+    call, cycle = claim["call"], claim["cycle"]
+    identity = cycle["id"]
+
+    def progress():
+        if stop.is_set() or not repository.tool_progress(call["id"], owner):
+            raise Cancelled()
+
     try:
-        raw = runner.execute(
-            identity, job_input(claim), lambda: repository.renew(identity, owner), stop
-        )
-        result = validated_result(claim["node"]["role"], raw)
-    except Exception:
-        logging.warning("Job %s stopped; execution or output validation failed", identity)
-    try:
-        runner.remove(identity)
-        accepted = result is not None and Workflows(repository).finish(claim, result)
-        if not accepted:
-            repository.cleanup(
-                identity, "Container cleanup confirmed; attempt ended without an accepted result."
+        progress()
+        sandbox.ensure(identity, cycle["context"].get("candidate", {}), progress)
+        tool = call["tool"]
+        if tool == "run":
+            result = sandbox.invoke(
+                identity, "/opt/sandbox_command.py", call["arguments"], progress
             )
-    except Exception:
-        logging.warning("Job %s awaits reconciliation; capacity remains occupied", identity)
-
-
-def execute_development(runner, repository, claim, stop):
-    job, context = claim["job"], claim["cycle"]["context"]
-    identity, owner, generation = job["id"], job["owner"], job["generation"]
-    result, reason = None, ""
-    try:
-        raw = runner.execute(
-            identity,
-            {
-                "role": "static",
-                "files": context["candidate"],
-                "source_digest": context["candidate_digest"],
-            },
-            lambda: repository.progress(identity, owner, generation),
-            stop,
+            saved = sandbox.invoke(identity, "/opt/sandbox_io.py", {"action": "export"}, progress)
+            if not saved.get("success"):
+                result["text"] = (
+                    result.get("text", "")
+                    + "\nWorkspace cannot be saved yet: "
+                    + saved.get("text", "")
+                )
+                result["success"] = False
+            repository.finish_tool(call["id"], owner, result, saved.get("files"))
+        elif tool in ("image", "export"):
+            result = sandbox.invoke(
+                identity, "/opt/sandbox_io.py", {"action": tool, **call["arguments"]}, progress
+            )
+            repository.finish_tool(call["id"], owner, result, result.get("files"))
+        else:
+            raise RunnerError("Unsupported project tool")
+    except Cancelled:
+        sandbox.remove(identity)
+        repository.finish_tool(
+            call["id"],
+            owner,
+            {"success": False, "text": "Execution stopped. The last completed command is saved."},
         )
-        result = json.loads(raw)
     except Exception:
-        reason = "Isolated verification was interrupted or produced invalid evidence."
+        sandbox.remove(identity)
+        repository.finish_tool(
+            call["id"],
+            owner,
+            {
+                "success": False,
+                "text": "The isolated command failed. Inspect the saved files and retry.",
+            },
+        )
+
+
+def verify_work(sandbox, repository, claim, owner, stop):
+    identity = claim["job"]["id"]
+    args = identity, owner, claim["job"]["generation"]
+    progress = Progress(repository, claim, owner, stop)
     try:
-        runner.remove(identity)
-        repository.finish(identity, owner, generation, result, reason, cleaned=True)
-        repository.cleaned(identity)
+        sandbox.ensure(identity, claim["cycle"]["context"]["candidate"], progress.check)
+        result = sandbox.invoke(identity, "/opt/verify.py", {}, progress.check)
+        sandbox.remove(identity)
+        repository.finish(*args, output=result)
+    except Cancelled:
+        sandbox.remove(identity)
+        repository.finish(*args, cancelled=True)
     except Exception:
-        logging.warning("Development job %s awaits confirmed container cleanup", identity)
+        sandbox.remove(identity)
+        repository.finish(
+            *args,
+            error="Release verification was interrupted. Start again to retry the saved candidate.",
+        )
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--probe", action="store_true", help="Verify the isolated image and exit")
-    args = parser.parse_args()
     settings = Settings(_env_file=None)
-    logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(message)s")
-    url = make_url(settings.database_url.get_secret_value())
-    pool_id = hashlib.sha256(f"{url.host}:{url.port}/{url.database}".encode()).hexdigest()[:16]
-    stop = Event()
+    logging.basicConfig(level=settings.log_level)
+    pool_id = hashlib.sha256(settings.database_url.get_secret_value().encode()).hexdigest()[:20]
+    descriptor = os.open(
+        "/tmp/devloop-runner-" + pool_id + ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600
+    )
+    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    sandbox = Sandbox(settings.runner_image, pool_id)
+    sandbox.cleanup()
+    sandbox.probe()
+    engine = make_engine(settings)
+    repository = ProjectRepository(engine)
+    owner, stop = str(uuid4()), threading.Event()
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: stop.set())
-    runner = DockerRunner(settings.runner_image, pool_id, settings.job_timeout_seconds)
-    # Startup probes are outside workflow capacity and must not be reaped by another broker.
-    probe_runner = DockerRunner(settings.runner_image, pool_id + "-probe-" + str(uuid4()))
-    probe_runner.verify_isolation(stop)
-    probe_runner.verify_isolation(stop, static=True)
-    logging.info("Runner isolation verified; image=%s", runner.image)
-    if args.probe:
-        return
-    engine = make_engine(settings)
-    repository = RunRepository(engine)
-    development = DevelopmentRepository(engine)
-    owner = "runner-" + str(uuid4())
-    futures = set()
+    futures = []
     try:
+        repository.recover("runner", owner)
         with ThreadPoolExecutor(max_workers=settings.runner_slots) as pool:
             while not stop.is_set():
+                if any(f.done() and f.exception() for f, _ in futures):
+                    stop.set()
+                    raise RuntimeError("Runner cleanup requires service recovery")
                 try:
                     if database_ready(engine):
                         repository.heartbeat("runner", owner, settings.revision)
-                        for attempt in repository.reap_candidates():
-                            runner.remove(attempt["id"])
-                            repository.cleanup(
-                                attempt["id"],
-                                "Old container stopped; execution capacity released.",
-                            )
-                        for identity in development.runner_ids(reaping=True):
-                            runner.remove(identity)
-                            development.cleaned(identity)
-                        # Inventory before ownership so new claims cannot look like orphans.
-                        containers = runner.containers()
-                        occupied = repository.occupied_ids() | development.runner_ids()
-                        for identity in containers:
-                            if identity not in occupied:
-                                runner.remove(identity)
-                        futures = {f for f in futures if not f.done()}
-                        while len(futures) < settings.runner_slots and not stop.is_set():
-                            claim = repository.claim(owner)
-                            if not claim:
-                                live = development.claim("runner", owner)
-                                if not live:
-                                    break
-                                futures.add(
-                                    pool.submit(
-                                        execute_development, runner, development, live, stop
+                        futures = [(f, i) for f, i in futures if not f.done()]
+                        with Session(engine) as session:
+                            active = set(
+                                session.scalars(
+                                    select(Cycle.id)
+                                    .join(Project)
+                                    .where(
+                                        Project.enabled.is_(True),
+                                        Cycle.state == "active",
+                                        Cycle.phase == "develop",
                                     )
                                 )
-                                continue
-                            futures.add(pool.submit(execute_claim, runner, repository, claim, stop))
-                except (SQLAlchemyError, RunnerError):
-                    logging.warning("Runner unavailable; retaining ownership for reconciliation")
-                stop.wait(1)
+                            )
+                        busy = {i for _, i in futures}
+                        for identity in list(sandbox.sessions - active - busy):
+                            sandbox.remove(identity)
+                        if len(futures) < settings.runner_slots:
+                            claim = repository.claim_tool(owner)
+                            if claim:
+                                futures.append(
+                                    (
+                                        pool.submit(
+                                            tool_work, sandbox, repository, claim, owner, stop
+                                        ),
+                                        claim["cycle"]["id"],
+                                    )
+                                )
+                            elif claim := repository.claim("runner", owner):
+                                futures.append(
+                                    (
+                                        pool.submit(
+                                            verify_work, sandbox, repository, claim, owner, stop
+                                        ),
+                                        claim["job"]["id"],
+                                    )
+                                )
+                except Exception:
+                    logging.warning("Runner queue unavailable; ownership remains fenced")
+                stop.wait(0.25)
     finally:
+        sandbox.cleanup()
         engine.dispose()
+        os.close(descriptor)
 
 
 if __name__ == "__main__":
