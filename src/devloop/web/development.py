@@ -12,8 +12,6 @@ from devloop.web.development_graph import development_graph
 from devloop.web.pages import Submission, project_context, render
 from devloop.workflow.changelog import ProjectChangelog
 from devloop.workflow.development_contracts import (
-    DEFAULT_CYCLE_TOKENS,
-    MAX_CYCLE_TOKENS,
     DevelopmentAction,
     DevelopmentConfig,
     DevelopmentLoopView,
@@ -101,7 +99,6 @@ def context(request, project_id, cycle_number=None):
         "snapshot": saved,
         "graph": development_graph(saved, cycle_number or None),
         "preferences": request.app.state.workspace.loop(project_id),
-        "max_cycle_tokens": MAX_CYCLE_TOKENS,
         "reasoning_efforts": REASONING_EFFORTS,
     }
 
@@ -121,7 +118,6 @@ def page(project_id: UUID, request: Request, cycle: int | None = Query(default=N
         else {
             "port": 18930,
             "version": 0,
-            "max_tokens": DEFAULT_CYCLE_TOKENS,
             "reasoning_effort": "xhigh",
             "max_model_calls": 20,
             "cycle_delay_seconds": 0,

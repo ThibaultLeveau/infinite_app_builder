@@ -164,7 +164,6 @@ class RPC:
         self.max_received_bytes = 2_000_000
         self.max_events = 500
         self.usage = 0
-        self.token_budget = None
         self.thread_id = None
         self.selector = selectors.DefaultSelector()
         self.selector.register(process.stdout, selectors.EVENT_READ)
@@ -230,8 +229,6 @@ class RPC:
                 self.usage = max(self.usage, usage)
                 if hasattr(self.progress, "model_usage"):
                     self.progress.model_usage(self.usage)
-                if self.token_budget is not None and self.usage > self.token_budget:
-                    raise ConnectionFailure("The cycle's model token budget was reached.")
         if value.get("method") in ("item/started", "item/completed"):
             item_type = value.get("params", {}).get("item", {}).get("type")
             if item_type not in ("agentMessage", "reasoning", "userMessage", "plan"):
@@ -518,12 +515,12 @@ class Codex:
     ):
         """One tool-free structured turn using this connector's dedicated account.
 
+        token_budget is retained only for caller compatibility and is ignored.
         No target files are written in the credential-owning service. Source is
         untrusted prompt data, and only validated role output leaves this method.
         """
         from devloop.agents.development import OUTPUTS
         from devloop.execution.evidence import image_metadata, validate_images
-        from devloop.workflow.development_contracts import MAX_MODEL_TOKENS
 
         output_type = OUTPUTS[role]
         context = dict(context)
@@ -534,16 +531,13 @@ class Codex:
         except ValueError:
             raise ConnectionFailure("Invalid or oversized inline review evidence.") from None
         prompt = json.dumps(context, ensure_ascii=False)
-        if len(prompt.encode()) > 1_500_000 or not 1 <= token_budget <= MAX_MODEL_TOKENS:
-            raise ConnectionFailure(
-                "The bounded model request exceeds its context or token budget."
-            )
+        if len(prompt.encode()) > 1_500_000:
+            raise ConnectionFailure("The bounded model request exceeds its context size limit.")
         with self.client(progress) as (rpc, workspace):
             rpc.max_events = 5000
             # Bound total wire traffic separately from the 300,000-byte final answer.
             # Event envelopes and repeated snapshots can exceed the setup limit.
             rpc.max_received_bytes = 16_000_000
-            rpc.token_budget = token_budget
             # Parallel turns reuse managed authentication; forcing five refreshes
             # could race token rotation. App-server owns normal token renewal.
             account = rpc.call("account/read", {"refreshToken": False}).get("account")

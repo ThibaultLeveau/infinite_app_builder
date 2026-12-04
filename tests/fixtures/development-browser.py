@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from devloop.settings import Settings
 from devloop.storage.database import make_engine
 from devloop.storage.decisions import decision_context
-from devloop.storage.development import token_budget_reason
 from devloop.storage.development_models import DevelopmentCycle as Cycle
 from devloop.storage.development_models import DevelopmentJob as Job
 from devloop.storage.development_models import DevelopmentLoop as Loop
@@ -106,8 +105,9 @@ with Session(engine) as session, session.begin():
         loop.version += 1
     if budget_empty:
         cycle.state, cycle.stage = "attention", "plan"
-        cycle.tokens = cycle.config["max_tokens"] + 15
-        cycle.reason = token_budget_reason(cycle)
+        cycle.tokens = 10_000_015
+        cycle.model_calls = cycle.config["max_model_calls"]
+        cycle.reason = "The cycle model-call budget is exhausted."
         cycle.context = {"operator_decisions": decision_context(session, loop.project_id)}
         loop.state, loop.reason = "attention", cycle.reason
         loop.version += 1

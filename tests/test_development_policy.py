@@ -54,7 +54,7 @@ def test_release_history_reaches_models_without_exposing_connection_configuratio
     actual = model_context(cycle)
     assert actual["recent_releases"] == [release]
     assert actual["cycle_budget"]["tokens_used"] == 1234
-    assert actual["cycle_budget"]["max_tokens"] == 3000000
+    assert "max_tokens" not in actual["cycle_budget"]
     assert "credential" not in repr(actual)
 
 

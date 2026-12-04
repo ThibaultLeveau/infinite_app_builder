@@ -29,7 +29,7 @@ saving. **Development** configures the target and explicitly starts execution.
    HTTPS origin. The folder must be a separate child of the verified SSH workspace.
    Provision DNS/proxy routing and a lingering systemd user manager first; see
    [deployment](deployment.md#static-application-release-recipe).
-6. Set one to five simultaneous developers, model-call/token limits, the delay
+6. Set one to five simultaneous developers, model-call limits, the delay
    between completed cycles (zero for immediate repetition), and idle backoff.
    Saving these settings starts no work. **Start workflow** explicitly permits
    real issues, commits, PRs, protected merges and deployment to this target.
@@ -131,19 +131,19 @@ and published Git history, not browser storage.
   cycles; it is not one unlimited model invocation. Other templates finish after
   one verified delivery (or an idle finding).
 
-The cycle token budget defaults to **3,000,000** and can be set from 1,000 to
-10,000,000. Keep this finite guard against repeated repairs or runaway cycles.
-It covers all roles and retries, including context sent again for each turn; it
-is separate from the model context window. Individual calls remain capped at
-1,000,000 tokens and share the remaining cycle budget. Extra high reasoning can
-use more time and tokens, so monitor actual cycles when choosing a budget.
+Development has no cycle or per-call token limit, including for previously saved
+configurations. Reported tokens accumulate across all roles and retries, including
+repeated context, and remain visible in cycle details. They are usage evidence,
+not a monetary invoice or a model context-window setting. Provider account quotas
+and model context windows still apply.
 
-Reported tokens are accumulated from Codex usage notifications, including retries;
-these are not a monetary invoice. A call is cancelled when a reported limit is
-exceeded, so the final notification can exceed the threshold. Call/runtime limits
-also apply. Changing preferences affects subsequent cycles, not an already pinned
-cycle. The legacy cadence/interval preference is still planned; continuous repeat
-uses the explicit development delays.
+Model-call, runtime, revision and retry limits, cancellation, concurrency and
+release gates remain enforced. Removing token limits never starts or reconciles a
+stopped workflow. Historical token stops retain their reason and evidence; use
+**Reconcile interrupted stage** when the remaining time/call and cleanup checks
+permit it. Otherwise use the available saved-candidate recovery or stop/start.
+The legacy cadence/interval preference is still planned; continuous repeat uses
+the explicit development delays.
 
 [ADR 007](decisions/007-continuous-development.md) records Thibault's approval.
 [Issue #16](https://github.com/ThibaultLeveau/infinite_app_builder/issues/16) records

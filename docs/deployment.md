@@ -493,3 +493,16 @@ volume lock before reconciling prior Codex ownership. The lock is inherited by
 Codex children, preventing overlapping credential consumers after a parent crash.
 Do not release occupied slots manually to bypass cleanup. Target execution stays
 inside disposable containers; the browser adds software WebGL without a host GPU.
+
+
+## Token-limit removal
+
+Issue #48 uses the normal validated-main deployment with PostgreSQL and credential
+backups. Schema stays `0009_parallel_decisions`; no migration or backfill occurs.
+Existing JSONB token settings and stored allocations remain historical evidence
+and are ignored by all new execution paths. Claims store zero allocations and
+usage counters continue accumulating. Verify protected development settings/API
+show no token control, `token_limit: 0` and accurate usage. Preserve existing loop
+states; historical Attention requires explicit reconciliation and still checks
+time, calls, decisions, connection identity and cleanup. Provider quotas and model
+context windows are unaffected.

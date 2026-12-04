@@ -163,7 +163,6 @@ def model_context(cycle, task=None):
         "previous_cycles": context.get("previous_cycles", []),
         "recent_releases": context.get("recent_releases", []),
         "cycle_budget": {
-            "max_tokens": cycle.get("config", {}).get("max_tokens"),
             "tokens_used": cycle.get("tokens", 0),
             "max_model_calls": cycle.get("config", {}).get("max_model_calls"),
             "model_calls_used": cycle.get("model_calls", 0),

@@ -59,8 +59,7 @@ def test_development_contracts_and_read_access_are_protected(tmp_path):
         {"directory": "/home/deploy/.ssh"},
         {"directory": "/srv/target/../escape"},
         {"proxy_socket": "/srv/proxy/config.json"},
-        {"max_tokens": 0},
-        {"max_tokens": 10000001},
+        {"max_tokens": -1},
         {"reasoning_effort": "ultra"},
         {"codex_timeout_minutes": 0},
         {"codex_timeout_minutes": -1},
@@ -97,8 +96,11 @@ def test_decision_routes_and_exports_keep_operator_gate(tmp_path):
         config = schema["components"]["schemas"]["DevelopmentConfig"]["properties"]
         assert config["parallel_developers"]["maximum"] == 5
         assert config["cycle_delay_seconds"]["minimum"] == 0
-        assert config["max_tokens"]["maximum"] == 10000000
-        assert config["max_tokens"]["default"] == 3000000
+        assert config["max_tokens"]["deprecated"] is True
+        assert {"type": "null"} in config["max_tokens"]["anyOf"]
+        assert "max_tokens" not in schema["components"]["schemas"]["DevelopmentConfig"].get(
+            "required", []
+        )
         assert config["reasoning_effort"]["default"] == "xhigh"
         assert (
             "codex_timeout_minutes"
@@ -112,3 +114,8 @@ def test_codex_timeout_defaults_to_disabled_and_accepts_explicit_duration():
     assert DevelopmentConfig(**target).codex_timeout_minutes is None
     assert DevelopmentConfig(**target, codex_timeout_minutes=None).codex_timeout_minutes is None
     assert DevelopmentConfig(**target, codex_timeout_minutes=45).codex_timeout_minutes == 45
+
+
+@pytest.mark.parametrize("legacy", [None, 0, 1000, 10000001])
+def test_legacy_token_setting_is_accepted_for_compatibility(legacy):
+    DevelopmentConfig(directory="/srv/synthetic/game", port=18080, max_tokens=legacy)

@@ -45,7 +45,7 @@ def perform(provider, repository, claim, owner, stop):
                 role_instruction(job["stage"], cycle["template_id"]),
                 model_context(cycle, job.get("task")),
                 cycle["config"]["model"],
-                job["token_limit"],
+                None,  # Token limits are disabled, including for legacy claims.
                 progress,
                 reasoning_effort=cycle["config"].get("reasoning_effort"),
                 timeout_seconds=timeout_minutes * 60 if timeout_minutes is not None else None,

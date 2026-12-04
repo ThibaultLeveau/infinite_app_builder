@@ -26,7 +26,7 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     const url = `${base}/projects/${project.id}/development`;
     await page.goto(url);
     assert.equal(await page.getByLabel('Reasoning effort', {exact:true}).inputValue(), 'xhigh');
-    assert.equal(await page.getByLabel('Maximum reported tokens per cycle').inputValue(), '3000000');
+    assert.equal(await page.getByLabel('Maximum reported tokens per cycle').count(), 0);
     const timeout = page.getByLabel('Codex response timeout');
     assert.equal(await timeout.inputValue(), '');
     await page.getByLabel('Application folder on the SSH server').fill(ssh.config.base_path + '/browser-game');
@@ -75,7 +75,7 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     assert.equal(response.loop.state, 'running');
     assert.equal(response.loop.config.parallel_developers, 5);
     assert.equal(response.loop.config.reasoning_effort, 'xhigh');
-    assert.equal(response.loop.config.max_tokens, 3000000);
+    assert.equal(response.loop.config.max_tokens, null);
     assert.equal(response.loop.config.codex_timeout_minutes, null);
     assert((await page.locator('body').innerText()).includes('Codex timeout: Disabled'));
     assert.equal(response.loop.config.cycle_delay_seconds, 0);
@@ -161,7 +161,7 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
       assert(progress.includes('Stop and start a fresh cycle.'));
       assert(!progress.includes('Operator decisions changed.'));
       await page.getByText('Cycle details & usage', {exact:true}).click();
-      assert((await page.locator('body').innerText()).includes('3,000,015 / 3,000,000 reported tokens'));
+      assert((await page.locator('body').innerText()).includes('10,000,015 reported tokens (no limit)'));
       const stop = page.getByRole('button', {name:'Stop workflow', exact:true});
       await stop.focus();
       assert(await stop.evaluate(el => el === document.activeElement));
