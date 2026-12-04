@@ -368,7 +368,7 @@ stages. Connection versions and project identity fence stale claims/results.
 No provider call or model invocation runs in HTTP or inside a database transaction.
 
 The static test profile uses the same no-network/no-mount/no-secret Docker boundary,
-with 768 MiB memory, one CPU, 128 processes, 16 MiB `/work`, 128 MiB `/tmp`, and
+with 768 MiB memory, one CPU, 256 processes, 16 MiB `/work`, 128 MiB `/tmp`, and
 120 seconds maximum. Fixture limits remain unchanged. Both profiles are probed at
 runner startup. Input is bounded to 1.5 MB and written non-blockingly while renewing
 ownership; static-job output is bounded to 1 MiB (fixture output remains 128 KiB).
