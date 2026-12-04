@@ -109,9 +109,9 @@ def page(project_id: UUID, request: Request, cycle: int | None = Query(default=N
     loop = values["snapshot"].loop
     config = (
         {
-            "parallel_developers": 1,
             "reasoning_effort": "xhigh",
             **loop.config,
+            "parallel_developers": loop.effective_parallel_developers,
             "version": loop.version,
         }
         if loop
@@ -169,7 +169,11 @@ def control(project_id: UUID, request: Request, form: Submission):
             "development.html",
             status_code=422,
             **values,
-            values={"parallel_developers": 1, **loop.config, "version": loop.version}
+            values={
+                **loop.config,
+                "parallel_developers": loop.effective_parallel_developers,
+                "version": loop.version,
+            }
             if loop
             else {},
             error=error.message

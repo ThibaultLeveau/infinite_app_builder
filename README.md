@@ -35,7 +35,7 @@ workflows use real providers independently of fixture runs. See [agent workflows
 **Five workflow templates** can be inspected and saved with a project's application
 objective: continuous improvement, feature delivery, bug repair, quality/tests and
 performance. They execute the issue-to-deployment path for explicitly configured static
-applications. Continuous improvement repeats bounded cycles until paused, with an optional zero success delay and up to five independent developers. See [workflow templates](docs/workflow-templates.md).
+applications. Continuous improvement repeats bounded cycles until paused, with an optional zero success delay and up to three developers owning complete outcomes. See [workflow templates](docs/workflow-templates.md).
 
 - [Workspace](https://dev.thibault-leveau.com) · [Hosted guides](https://dev.thibault-leveau.com/documentation/)
 - [Usage](docs/usage.md) · [API](docs/api.md) · [Technical guide](docs/technical.md)

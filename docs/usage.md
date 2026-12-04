@@ -263,9 +263,9 @@ direction once running tasks settle. A merge already authorized finishes first;
 paused/stopped workflows remain paused/stopped.
 
 In **Development**, stop the workflow to edit its deployment settings, choose
-**Simultaneous developers** from one to five, and set **Seconds between completed
+**Simultaneous developers** from one to three, and set **Seconds between completed
 cycles** to **0** for immediate repetition. Raise the project concurrency in
-**Loop settings** and the global limit in **Workflows → Capacity** to allow five
+**Loop settings** and the global limit in **Workflows → Capacity** to allow three
 concurrent tasks. Each developer owns separate files; their combined change must
 pass tests, review and release checks. Capacity, provider latency, real checks,
 idle backoff and failure reconciliation still take time.

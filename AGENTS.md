@@ -95,6 +95,16 @@ semantic controls, and responsive layouts down to 320px. UI labels must describe
 actual behavior; planned features are marked as planned. Do not create clickable
 controls that pretend to run unimplemented workflows.
 
+## Target project guidance
+
+Prefer broad autonomous Codex assignments that deliver complete visible outcomes.
+Three simultaneous developers is a ceiling, not a quota; keep coupled work together.
+Each target must maintain an architecture plan covering technologies and rationale,
+file structure, responsibilities and verification, and root `AGENTS.md` directing
+agents to follow it. Initialize missing guidance as a first priority within the
+explicitly started workflow; follow existing plans and scoped agent instructions.
+Operator decisions and approved execution/release boundaries remain authoritative.
+
 ## Required design rules
 
 Follow `docs/design.md` for the shared Codex-inspired workspace and documentation

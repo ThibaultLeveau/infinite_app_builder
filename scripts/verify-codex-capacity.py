@@ -1,4 +1,4 @@
-"""Initialize five pinned Codex processes with actual service limits, no credentials."""
+"""Initialize three pinned Codex processes with actual service limits, no credentials."""
 
 import json
 import subprocess
@@ -35,7 +35,7 @@ provider = Codex(PrivateStore(Path("/var/lib/devloop-connections")))
 # Initialize only that empty local database; no sign-in or provider call is made.
 with provider.client(Progress()):
     pass
-ready = Barrier(5)
+ready = Barrier(3)
 def initialize(_):
     with provider.client(Progress()) as (rpc, workspace):
         thread = rpc.call("thread/start", {
@@ -46,13 +46,13 @@ def initialize(_):
         ready.wait(timeout=30)
         assert rpc.process.poll() is None
         return True
-with ThreadPoolExecutor(max_workers=5) as pool:
-    assert all(pool.map(initialize, range(5)))
+with ThreadPoolExecutor(max_workers=3) as pool:
+    assert all(pool.map(initialize, range(3)))
 for metric in ("pids.peak", "memory.peak"):
     path = Path("/sys/fs/cgroup") / metric
     if path.exists():
         print(metric + "=" + path.read_text().strip())
-print("PASS five real Codex app-servers and development threads; no credentials/network")
+print("PASS three real Codex app-servers and development threads; no credentials/network")
 """
 try:
     subprocess.run(

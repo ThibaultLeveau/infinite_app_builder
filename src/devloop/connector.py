@@ -7,6 +7,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
+from devloop.agents.development import MAX_PARALLEL_DEVELOPERS
 from devloop.integrations.codex import Codex
 from devloop.integrations.connection_jobs import perform
 from devloop.integrations.development_jobs import perform as perform_development
@@ -33,7 +34,7 @@ def submit_work(pool, futures, providers, developers, repository, development, o
                 (pool.submit(perform, providers[kind], repository, job, owner, stop), kind, True)
             )
             continue
-        maximum = 5 if kind == "codex" else 1
+        maximum = MAX_PARALLEL_DEVELOPERS if kind == "codex" else 1
         while len(active) < maximum and not stop.is_set():
             claim = development.claim(kind, owner)
             if not claim:
@@ -76,7 +77,7 @@ def main():
     developers = {"codex": providers["codex"], "ssh": SSHDevelopment(store)}
     futures = []
     try:
-        with ThreadPoolExecutor(max_workers=6) as pool:
+        with ThreadPoolExecutor(max_workers=MAX_PARALLEL_DEVELOPERS + 1) as pool:
             while not stop.is_set():
                 try:
                     if database_ready(engine):

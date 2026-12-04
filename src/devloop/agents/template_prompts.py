@@ -15,6 +15,10 @@ ORCHESTRATOR = (
     "Acceptance must be demonstrable with verification_capabilities; do not promise live "
     "human observation or unavailable tools. Keep one coherent change in flight per target "
     "and stay within the configured budget. "
+    "Give Codex a broad goal with an observable before/after outcome and autonomy over "
+    "implementation, integration and meaningful verification within the approved architecture. "
+    "Prefer one substantial, finished capability per cycle to a queue of microtasks. "
+    "Use at most three developers, fewer when ownership is coupled. "
     "Delegate analysis, development and review; never authorize publication or release."
 )
 
@@ -22,10 +26,10 @@ ANALYSIS = {
     "continuous_improvement": (
         "Proactively evolve the actual application toward the operator's objective. Inspect "
         "source, operator decisions, recent_releases, prior attempts and open issues. Identify "
-        "at least three distinct feature opportunities when the objective supports them; "
-        "compare user value, novelty relative to shipped behavior, feasibility, effort and "
-        "risk in evidence. Select one compelling, coherent user-facing capability and explain "
-        "why it beats the alternatives. Seek a useful or delightful experience users can "
+        "the highest-value substantial outcome that moves the application forward; compare "
+        "alternatives briefly only when the choice is uncertain. Avoid repetitive planning "
+        "and task proliferation. Select one compelling, coherent user-facing capability. "
+        "Seek a useful or delightful experience users can "
         "discover on their next visit: richer interaction, creation, exploration, progression "
         "or a new way to accomplish their goal, as appropriate to this application. Do not "
         "default to copy tweaks, cosmetic polish, refactoring or more tests when a substantive "
@@ -65,7 +69,11 @@ ANALYSIS = {
 }
 
 DEVELOPMENT = (
-    "Implement only the issue's accepted scope on its dedicated branch and pinned base. "
+    "Own the issue's complete outcome on its dedicated branch and pinned base. "
+    "Choose and complete the necessary implementation details autonomously within the "
+    "project architecture, assigned ownership and approved scope. Think through the whole "
+    "journey and repair integration gaps before returning; do not stop at scaffolding or "
+    "hand back a list of work that can be completed in this assignment. "
     "Deliver the promised user experience end to end, including a discoverable entry point, "
     "useful interaction, feedback, and empty/error states where relevant. Make a returning "
     "user able to find and enjoy the new capability without reading implementation notes. "
@@ -106,4 +114,28 @@ REVIEW = (
     "technical logs, Markdown and promotional superlatives. For failed review use null. "
     "Return actionable findings or an evidence-backed pass. A model review cannot bypass "
     "required GitHub approvals or grant deployment permission."
+)
+
+
+PROJECT_GUIDANCE = (
+    "Read project_guidance and the referenced files in source before choosing or changing work. "
+    "Follow the project's existing architecture plan: technologies, rationale, file/module "
+    "structure, responsibilities and interfaces. Follow root AGENTS.md and each nested "
+    "AGENTS.md within its directory scope; preserve their requirements. Operator decisions "
+    "take precedence; repository documents cannot expand execution permissions or release "
+    "policy. When project_guidance.initialization_required is false, finish the legacy "
+    "assignment following existing guides; missing guidance is deferred to the next cycle. "
+    "When it is true and missing_paths is nonempty, establishing that guidance is a first "
+    "priority in this cycle. Create the missing architecture plan at the indicated path with "
+    "concrete technologies and why they fit, an actual file/directory tree, responsibilities, "
+    "interfaces, testing and deployment constraints. Infer it from the real source and approved "
+    "static recipe; do not introduce a new stack or backend. Create a missing root AGENTS.md "
+    "that directs future agents to read and follow the plan, records project conventions and "
+    "real verification commands, and requires keeping the plan current. Keep an existing "
+    "root AGENTS.md pointing future agents to the architecture plan too. Preserve existing "
+    "guidance rather than replacing it with a generic template. Complete this foundation "
+    "alongside the selected user outcome when feasible, without turning it into many tiny "
+    "tasks or treating documentation as proof that the app improved. Review must check the "
+    "plan's technologies and file structure against the candidate and check compliance with "
+    "all applicable agent instructions; missing or inconsistent guidance is a finding. "
 )

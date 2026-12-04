@@ -31,7 +31,11 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     assert.equal(await timeout.inputValue(), '');
     await page.getByLabel('Application folder on the SSH server').fill(ssh.config.base_path + '/browser-game');
     await page.getByLabel('Local application port').fill('18997');
-    await page.getByLabel('Simultaneous developers').fill('5');
+    const parallel = page.getByLabel('Simultaneous developers');
+    assert.equal(await parallel.getAttribute('max'), '3');
+    await parallel.fill('4');
+    assert.equal(await parallel.evaluate(el => el.checkValidity()), false);
+    await parallel.fill('3');
     await page.getByLabel('Seconds between completed cycles').fill('0');
     await page.getByLabel('Public HTTPS address').fill('https://synthetic.example.invalid');
     for (const width of [320, 768, 1440]) {
@@ -73,7 +77,7 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     await page.getByRole('button', {name:'Pause workflow', exact:true}).waitFor();
     let response = await (await page.request.get(`${base}/api/v1/projects/${project.id}/development`)).json();
     assert.equal(response.loop.state, 'running');
-    assert.equal(response.loop.config.parallel_developers, 5);
+    assert.equal(response.loop.config.parallel_developers, 3);
     assert.equal(response.loop.config.reasoning_effort, 'xhigh');
     assert.equal(response.loop.config.max_tokens, null);
     assert.equal(response.loop.config.codex_timeout_minutes, null);

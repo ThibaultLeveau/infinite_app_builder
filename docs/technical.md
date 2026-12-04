@@ -254,8 +254,8 @@ constraints enforce the allowed state space; all mutations reuse atomic receipts
 An advisory transaction lock serializes short connection transitions. Provider
 I/O runs outside those transactions. One credential-volume file lock permits one
 service. Provider setup allows one operation per Codex/SSH provider and is
-exclusive with that provider’s development tasks. Six connector threads support
-five Codex development turns and one SSH operation. One publisher thread
+exclusive with that provider’s development tasks. Four connector threads support
+three Codex development turns and one SSH operation. One publisher thread
 serializes GitHub setup and publishing. Expired leases
 become retryable errors, never automatic sign-in or successful evidence.
 
@@ -619,11 +619,11 @@ checks compare the new table count too. Never downgrade 0009 on a live database:
 it removes decisions and task ownership evidence. Restore a matching release and
 backup with all consumers stopped, or prefer a forward fix.
 
-`parallel_developers` accepts 1–5. The connector has five Codex slots plus one SSH
+`parallel_developers` accepts 1–3. The connector has three Codex slots plus one SSH
 slot, inside the existing service and credential volume. The connector keeps its
 768 MiB memory limit and allows 512 tasks/threads. Five real generation turns
 exceeded the intermediate 256-task limit despite initialization fitting; the observed memory peak remained
-below 512 MiB. Smoke initializes five app-servers and ephemeral development threads
+below 512 MiB. Smoke initializes three app-servers and ephemeral development threads
 without credentials or network under the actual configured limits. Real generation
 still requires separate live verification. Development reads the managed account without forcing parallel token refreshes; app-server retains
 normal authentication renewal. See the [account/read contract](https://learn.chatgpt.com/docs/app-server#1-check-auth-state). Provider setup remains
@@ -695,6 +695,48 @@ disposable connection harness and uses future-dated synthetic jobs that cannot
 be claimed by providers. It exercises live updates with an open inspector,
 keyboard focus, pause/resume, history, offline/reconnection, reduced motion,
 no-JavaScript history and 320/768/1440px screenshots.
+
+## Outcome scope and project guidance
+
+Issue #46 sets a shared ceiling of three Codex turns in the connector and serialized
+database claims, counting running and reaping jobs across projects. Global/project
+limits can further reduce capacity. New partitions contain at most three assignments
+and should use fewer when implementation, UI and tests are coupled. Legacy batches
+with four/five already-queued assignments drain under this ceiling and aggregate
+all outputs; stored ownership, costs and historical configuration are preserved.
+New cycles clamp saved legacy parallelism to three. Current loop responses expose
+`effective_parallel_developers`; the settings form uses that effective value.
+Candidate continuation compares effective limits, preserving eligibility across
+the ceiling change.
+
+`workflow/project_guidance.py` discovers Markdown plans with an `architecture`
+filename/directory component, including `ARCHITECTURE.md`, `ARCHITECTURE_PLAN.md`,
+`docs/architecture.md` and `docs/architecture/README.md`. It discovers root and
+nested `AGENTS.md` files, with each nested instruction scoped to its directory.
+Their contents already belong to the bounded pinned source; model context adds
+paths, scopes and missing-file findings without duplicating whole documents. If no
+plan is present, create `docs/architecture.md`; if root instructions are absent,
+create `AGENTS.md`. Existing plans use their existing locations, including empty
+files that need filling. Other naming conventions should reference or consolidate
+the project plan at one of these discoverable paths.
+
+New cycle JSONB pins `project_guidance_version=1`. Missing/blank required guides
+force a concrete analysis acceptance criterion even when the model proposes idle.
+After isolated checks, missing/blank guides (including deleted scoped instructions)
+send the candidate back through the normal bounded revision path; a passing model
+review cannot override this gate. Review checks that technology choices, rationale,
+file structure, responsibilities, interfaces and verification match the candidate,
+and checks architectural/instruction compliance. Semantic quality remains a model
+review responsibility, not a claim that filenames prove architectural correctness.
+Guides are normal versioned target files, updated through the same tested PR and
+release; no external docs store or implicit repository writes. Operator decisions
+and fixed security/release policy take precedence over repository content.
+
+Existing in-flight cycles keep their pre-upgrade guidance gate; new cycles,
+including explicit candidate continuation, adopt it. Paused/stopped projects are
+not started by the upgrade. JSONB and source copies share existing indefinite
+retention, PostgreSQL backups and matched-release restoration; no migration or
+new entity is required.
 
 
 ## Release convergence and repair evidence
