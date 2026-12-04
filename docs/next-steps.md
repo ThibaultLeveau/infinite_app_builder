@@ -1,11 +1,11 @@
 # Next steps
 
-## Parallel development and operator decisions
+## Delivered: parallel development, operator decisions and 3D Beauf Land
 
 [Issue #23](https://github.com/ThibaultLeveau/infinite_app_builder/issues/23) tracks
 Thibault's request for immediate cycles, up to five concurrent developers, a polished
 third-person 3D Beauf Land and priority decisions from project conversations.
-PRs #24–#28 delivered and deployed the platform implementation, including
+PRs #24–#29 delivered and deployed the platform implementation, including
 migration `0009_parallel_decisions`. See [ADR 008](decisions/008-parallel-decisions.md).
 
 A cycle can assign up to five disjoint file sets to concurrent developers. Their
@@ -32,9 +32,28 @@ Decision changes fence unpublished obsolete work; a release whose merge has
 already started completes reconciliation before the next direction is applied.
 Notes can opt out of decisions, and saved chats do not invent assistant replies.
 
-Real 3D game verification remains pending; issue evidence and the Development
-page record the active cycle and its findings. Platform configuration alone is
-not completion of the requested game change.
+**The third-person 3D game is live at <https://beauf.thibault-leveau.com>.**
+Cycle 10 completed the retained candidate through isolated checks, automated
+review, [target PR #12](https://github.com/ThibaultLeveau/beauf_land/pull/12), merge
+and verified SSH/HTTPS deployment of
+`e35def3b2cd80a028b9eaffdbd051c608129ab9f`. The shaded WebGL garden has a following
+rear three-quarter camera that keeps the gardener and mower recognizable,
+visible cut grass, keyboard/touch controls, completion and replay.
+
+All 50 behavioral tests and generic browser journeys at 320/768/1440 passed.
+Six actual captures covered initial desktop/mobile views, forward mowing and
+the generic widths; automated review and delivery self-review inspected them.
+Review findings about mower visibility, blur-test coverage and documentation
+were corrected before publication. No independent human review is claimed.
+The 15 public files matched the tested candidate byte for byte, including
+`DECISIONS.md` generated from PostgreSQL decision revision 2. Issue #23 retains
+the exact digest, timings, publication gates and deployment evidence.
+
+Five real developers completed concurrently during the initial 3D implementation;
+four worked concurrently on the later framing correction. Beauf Land retains
+five developer slots and zero successful-cycle delay. Smaller repairs use fewer
+jobs when their file ownership cannot usefully be split. Bounded failures and
+idle rechecks still apply; the Development page is the source of live loop state.
 
 ## Delivered: five templates and continuous improvement
 
@@ -135,7 +154,7 @@ event retention policies and automated off-host backups remain future work.
 Database backups include the development tables; credential archives and target
 release folders require their own protected backups. See [deployment](deployment.md).
 
-## After the requested verification
+## Further work
 
 Use actual Beauf Land cycles and operator feedback to choose the next focused
 slice. Do not infer authorization for the entire [milestone brief](reference/milestone-1-brief.md)
