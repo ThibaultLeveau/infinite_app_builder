@@ -404,6 +404,9 @@ through TAP, never fabricated execution or visual-inspection claims. For a featu
 capture, emit `t.diagnostic(JSON.stringify({capture: "label", image:
 "data:image/jpeg;base64,..."}))` from a real Playwright screenshot. PNG is also
 accepted. Prefer readable focused clips; allow room for the three generic captures.
+Capture labels accept up to 100 Unicode characters, including French accents;
+empty labels and control characters are rejected. Validation failures retain
+their bounded reason so development can correct the evidence.
 Image diagnostics are extracted before the 6,000-character text tail is retained,
 so base64 cannot displace test failures. Invalid/oversized evidence fails the check.
 
