@@ -1,5 +1,23 @@
 # Next steps
 
+## Automatic recovery from temporary Codex failures
+
+[Issue #38](https://github.com/ThibaultLeveau/infinite_app_builder/issues/38) keeps
+an active development cycle running when a Codex response times out, its stream
+closes unexpectedly, or a failed turn reports a recognized temporary HTTP error.
+Long reasoning turns can finish within twenty minutes rather than ten, still
+subject to the original cycle deadline and token limits.
+The interrupted job retries after 30 seconds, then 2 minutes, without asking the
+operator to intervene. Successful peer jobs and the saved candidate remain intact.
+Retries stop after two attempts or earlier when the original cycle limits or
+execution fences prevent continuation. Account-access, quota, invalid output and
+tool-policy errors still require attention; a timeout alone is not an access error.
+
+Retry history and due times use existing PostgreSQL job fields; no migration or
+architectural boundary changes. Paused/stopped workflows remain paused/stopped.
+Existing Attention states require the existing explicit reconciliation operation;
+this release does not silently restart historical or exhausted work.
+
 ## Clear workspace and project navigation
 
 [Issue #37](https://github.com/ThibaultLeveau/infinite_app_builder/issues/37)
@@ -75,7 +93,7 @@ capacity limits, token reservations and release gates remain enforced. Five real
 Codex developer turns were observed concurrently and completed after validating
 the connector's 512-task limit under live generation. Static WebGL checks use a
 separate 256-task limit; the unchanged 3D candidate exceeded the former 128-task
-cap. Development turns have a ten-minute bound, and long verification reports
+cap. Development turns now have a twenty-minute bound (issue #38), and long verification reports
 retain early failures and final totals. Cycle budgets and release gates still apply.
 Localized developer repairs can use bounded exact text replacements; the trusted
 workflow reconstructs and checks the complete candidate before verification.

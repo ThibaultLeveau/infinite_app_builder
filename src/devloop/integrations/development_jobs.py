@@ -3,6 +3,7 @@
 import logging
 import time
 
+from devloop.integrations.codex import CodexTransientFailure
 from devloop.integrations.common import Cancelled, ConnectionFailure
 from devloop.workflow.development import model_context, role_instruction
 
@@ -34,7 +35,7 @@ class Progress:
 def perform(provider, repository, claim, owner, stop):
     job, cycle = claim["job"], claim["cycle"]
     progress = Progress(repository, claim, owner, stop)
-    result, reason = None, ""
+    result, reason, retryable = None, "", False
     try:
         progress.renew()
         if job["consumer"] == "codex":
@@ -58,11 +59,22 @@ def perform(provider, repository, claim, owner, stop):
             if stop.is_set()
             else "Stage authorization ended; inspect the saved cycle and job state."
         )
+    except CodexTransientFailure as error:
+        reason, retryable = str(error), True
     except ConnectionFailure as error:
         reason = str(error)
     except Exception:
         logging.warning("Development stage %s interrupted; saved checkpoints retained", job["id"])
         reason = "This stage could not be confirmed. Inspect its evidence and reconcile it."
-    repository.finish(job["id"], owner, job["generation"], result, reason)
+    # Codex.client exits only after terminating the entire subprocess group.
+    repository.finish(
+        job["id"],
+        owner,
+        job["generation"],
+        result,
+        reason,
+        cleaned=job["consumer"] == "codex",
+        retryable=retryable,
+    )
     if job["consumer"] == "codex":
         repository.codex_cleaned(job["id"], owner, job["generation"])

@@ -497,6 +497,17 @@ and `model_calls`; job views include their individual `token_limit` (zero for
 non-model jobs, at most 1,000,000 per invocation). The cycle limit covers all
 roles, repeated context and retries; it is not the model context window.
 Budget stops identify the exceeded limit and usage in `reason`.
+
+Transient Codex inference failures keep the loop/cycle `running` and return the
+interrupted job to `queued`. Its `ready_at` is the earliest retry time and `reason`
+explains that no action is needed. There are at most two automatic retries per
+job (30 seconds, then 120 seconds), within the original time, call and token
+limits. Clients should keep reading the snapshot rather than post `reconcile`
+while an automatic retry is queued. Successful sibling results are retained.
+Permanent errors or exhausted retries use the existing `attention` state and
+recovery fields. Pause defers a queued retry; Stop cancels it. This adds no action,
+endpoint or state value.
+
 Snapshots expose `reconcile_available`, `retry_candidate_available` and
 `recovery_reason`. Only offer an action when its availability flag is true; flags
 are advisory snapshots, and each mutation revalidates current state. When neither

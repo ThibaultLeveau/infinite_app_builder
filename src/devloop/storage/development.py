@@ -25,7 +25,14 @@ from devloop.storage.workspace import (
     record,
     require,
 )
-from devloop.workflow.development import CONSUMERS, MODEL_STEPS, advance, digest, sha
+from devloop.workflow.development import (
+    CODEX_RETRY_DELAYS,
+    CONSUMERS,
+    MODEL_STEPS,
+    advance,
+    digest,
+    sha,
+)
 from devloop.workflow.development_contracts import MAX_MODEL_TOKENS
 
 LEASE_SECONDS = 30
@@ -724,7 +731,9 @@ class DevelopmentRepository:
             job.lease_until = db_time(session) + timedelta(seconds=LEASE_SECONDS)
             return True
 
-    def finish(self, identity, owner, generation, output=None, reason="", *, cleaned=False):
+    def finish(
+        self, identity, owner, generation, output=None, reason="", *, cleaned=False, retryable=False
+    ):
         with self.transaction() as session:
             job = self.owned(session, identity, owner, generation)
             if job is None:
@@ -747,7 +756,47 @@ class DevelopmentRepository:
                     "A peer stage stopped; reconcile after all tasks finish.",
                 )
                 return False
-            failure = job.reason or progress_error(session, cycle, job, loop, clock) or reason
+            fence = job.reason or progress_error(session, cycle, job, loop, clock)
+            failure = fence or reason
+            if failure and retryable and not fence and job.consumer == "codex":
+                if not cleaned:
+                    raise ValueError("Confirm Codex process cleanup before scheduling a retry")
+                history = job.checkpoint.get("codex_retry_history", [])
+                if cycle.tokens >= cycle.config["max_tokens"]:
+                    failure = token_budget_reason(cycle)
+                elif cycle.model_calls >= cycle.config["max_model_calls"]:
+                    failure = (
+                        "The cycle model-call budget is exhausted; no automatic retry remains."
+                    )
+                elif len(history) >= len(CODEX_RETRY_DELAYS):
+                    failure += (
+                        " Automatic retries exhausted (2/2). Reconcile the saved stage to retry."
+                    )
+                else:
+                    ready_at = clock + timedelta(seconds=CODEX_RETRY_DELAYS[len(history)])
+                    if ready_at >= cycle.deadline:
+                        failure += " Not enough cycle time remains for an automatic retry."
+                    else:
+                        job.checkpoint = {
+                            **job.checkpoint,
+                            "codex_retry_history": [
+                                *history,
+                                {
+                                    "generation": generation,
+                                    "reason": reason,
+                                    "tokens": job.tokens,
+                                    "failed_at": clock.isoformat(),
+                                    "retry_at": ready_at.isoformat(),
+                                },
+                            ],
+                        }
+                        job.state, job.owner, job.lease_until = "queued", None, None
+                        job.ready_at, job.finished_at = ready_at, None
+                        job.reason = (
+                            f"Codex was interrupted. Automatic retry {len(history) + 1}/"
+                            f"{len(CODEX_RETRY_DELAYS)} is scheduled; no action is needed."
+                        )
+                        return False
             if failure:
                 job.state, job.reason = (
                     "attention",

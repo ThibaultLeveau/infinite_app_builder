@@ -17,6 +17,8 @@ from devloop.agents.development import (
 )
 from devloop.execution.evidence import image_metadata
 
+CODEX_RETRY_DELAYS = (30, 120)
+
 CONSUMERS = {
     "snapshot": "github",
     "plan": "codex",

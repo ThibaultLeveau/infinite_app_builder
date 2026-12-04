@@ -1,7 +1,7 @@
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -1198,3 +1198,196 @@ def test_pending_candidate_continuation_can_be_cancelled_before_worker_creation(
         assert "continuation" not in snapshot["cycles"][0]["context"]
     else:
         assert len(snapshot["cycles"]) == 1 and snapshot["loop"]["state"] == "attention"
+
+
+def make_retry_ready(engine, identity):
+    with Session(engine) as session, session.begin():
+        session.get(Job, identity).ready_at = db_time(session) - timedelta(seconds=1)
+
+
+def test_codex_retry_is_durable_delayed_fenced_and_bounded(context):
+    from threading import Event
+    from types import SimpleNamespace
+
+    from devloop.integrations.codex import CodexTransientFailure
+    from devloop.integrations.development_jobs import perform
+
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    identity = claim["job"]["id"]
+
+    def generate(*args, **kwargs):
+        args[5].model_usage(17)
+        raise CodexTransientFailure("Codex timed out while preparing its response.")
+
+    for attempt, delay in enumerate((30, 120, None), 1):
+        perform(SimpleNamespace(generate=generate), repo, claim, claim["job"]["owner"], Event())
+        snap = repo.snapshot(project)
+        cycle = snap["cycles"][0]
+        job = next(j for j in cycle["jobs"] if str(j["id"]) == identity)
+        assert cycle["tokens"] == attempt * 17
+        assert cycle["model_calls"] == attempt
+        assert RunRepository(engine).capacity()["occupied"] == 0
+        assert not finish(repo, claim, output(claim))  # late result cannot advance or retry twice
+        if delay is None:
+            assert snap["loop"]["state"] == cycle["state"] == job["state"] == "attention"
+            assert "Automatic retries exhausted (2/2)" in job["reason"]
+            assert snap["reconcile_available"]
+            break
+        assert snap["loop"]["state"] == cycle["state"] == "running"
+        assert job["state"] == "queued" and "no action is needed" in job["reason"]
+        with Session(engine) as session:
+            saved = session.get(Job, identity)
+            history = saved.checkpoint["codex_retry_history"]
+            assert len(history) == attempt and history[-1]["tokens"] == 17
+            failed_at = datetime.fromisoformat(history[-1]["failed_at"])
+            assert (saved.ready_at - failed_at).total_seconds() == delay
+        repo = DevelopmentRepository(engine)
+        repo.recover_codex("replacement")  # restarting a connector preserves scheduled retries
+        repo.tick()
+        assert repo.claim("codex", "replacement") is None
+        make_retry_ready(engine, identity)
+        claim = repo.claim("codex", "replacement")
+        assert claim["job"]["id"] == identity and claim["job"]["generation"] == attempt + 1
+        assert claim["job"]["tokens"] == 0
+
+
+@pytest.mark.parametrize("control", ["pause", "stop", "connection", "decisions", "deadline"])
+def test_codex_queued_retry_obeys_operator_and_lifecycle_fences(context, control):
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    job = claim["job"]
+    assert not repo.finish(
+        job["id"],
+        job["owner"],
+        job["generation"],
+        reason="Codex timed out.",
+        cleaned=True,
+        retryable=True,
+    )
+    if control in ("pause", "stop"):
+        action(repo, project, control)
+    elif control == "decisions":
+        WorkspaceRepository(engine).save_decisions(
+            project, {"version": 0, "document": "New direction"}, str(uuid4())
+        )
+    else:
+        with Session(engine) as session, session.begin():
+            if control == "connection":
+                session.get(Connection, "codex").version += 1
+            else:
+                session.get(Cycle, claim["cycle"]["id"]).deadline = db_time(session) - timedelta(
+                    seconds=1
+                )
+    make_retry_ready(engine, job["id"])
+    assert repo.claim("codex", "replacement") is None
+    if control == "pause":
+        action(repo, project, "resume")
+        assert repo.claim("codex", "replacement")["job"]["id"] == job["id"]
+
+
+@pytest.mark.parametrize(
+    "guard",
+    ["cleanup", "tokens", "calls", "short_deadline", "permanent", "lease", "recorded_failure"],
+)
+def test_codex_retry_never_bypasses_cleanup_budgets_or_nontransient_errors(context, guard):
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    job = claim["job"]
+    with Session(engine) as session, session.begin():
+        cycle = session.get(Cycle, claim["cycle"]["id"])
+        saved = session.get(Job, job["id"])
+        if guard == "tokens":
+            cycle.tokens = cycle.config["max_tokens"]
+        elif guard == "calls":
+            cycle.model_calls = cycle.config["max_model_calls"]
+        elif guard == "short_deadline":
+            cycle.deadline = db_time(session) + timedelta(seconds=20)
+        elif guard == "lease":
+            saved.lease_until = db_time(session) - timedelta(seconds=1)
+        elif guard == "recorded_failure":
+            saved.reason = "Invalid token usage"
+
+    def fail():
+        return repo.finish(
+            job["id"],
+            job["owner"],
+            job["generation"],
+            reason="Codex timed out.",
+            cleaned=guard != "cleanup",
+            retryable=guard != "permanent",
+        )
+
+    if guard == "cleanup":
+        with pytest.raises(ValueError, match="cleanup"):
+            fail()
+        assert RunRepository(engine).capacity()["occupied"] == 1
+    else:
+        assert not fail()
+    with Session(engine) as session:
+        assert "codex_retry_history" not in session.get(Job, job["id"]).checkpoint
+    assert repo.claim("codex", "replacement") is None
+
+
+def test_codex_transient_retry_retains_successful_siblings_and_aggregates_once(context):
+    engine, repo, project = context
+    files = parallel_setup(engine, repo, project)
+    claims = [repo.claim("codex", "parallel-owner") for _ in range(5)]
+
+    def change(claim):
+        path = claim["job"]["task"]["paths"][0]
+        return {"result": {"summary": path, "files": [{"path": path, "content": files[path]}]}}
+
+    failed = claims[-1]["job"]
+    assert repo.progress(failed["id"], failed["owner"], failed["generation"], tokens=41)
+    assert not repo.finish(
+        failed["id"],
+        failed["owner"],
+        failed["generation"],
+        reason="Codex timed out.",
+        cleaned=True,
+        retryable=True,
+    )
+    for claim in claims[:-1]:
+        assert finish(repo, claim, change(claim))
+    assert repo.claim("runner", "verify") is None
+    make_retry_ready(engine, failed["id"])
+    retry = DevelopmentRepository(engine).claim("codex", "replacement")
+    assert retry["job"]["id"] == failed["id"]
+    assert repo.progress(failed["id"], "replacement", retry["job"]["generation"], tokens=19)
+    assert finish(repo, retry, change(retry))
+    verify = repo.claim("runner", "verify")
+    assert verify["cycle"]["context"]["candidate"] == files
+    assert verify["cycle"]["tokens"] == 60
+    jobs = repo.snapshot(project)["cycles"][0]["jobs"]
+    assert sum(j["stage"] == "verify" for j in jobs) == 1
+    assert all(
+        j["generation"] == 1 for j in jobs if j["stage"] == "develop" and j["id"] != failed["id"]
+    )
+
+
+@pytest.mark.parametrize("stage", ["issue", "publish", "deploy"])
+def test_automatic_codex_retry_cannot_repeat_external_writes(context, stage):
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, stage)
+    job = claim["job"]
+    assert not repo.finish(
+        job["id"],
+        job["owner"],
+        job["generation"],
+        reason="External outcome unconfirmed.",
+        cleaned=True,
+        retryable=True,
+    )
+    assert repo.snapshot(project)["loop"]["state"] == "attention"
+    with Session(engine) as session:
+        assert "codex_retry_history" not in session.get(Job, job["id"]).checkpoint
+    assert repo.claim(job["consumer"], "replacement") is None

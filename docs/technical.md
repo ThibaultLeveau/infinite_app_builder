@@ -431,11 +431,40 @@ form a complete answer, including a final fragment, but commentary, reasoning an
 other turns are excluded. Ambiguous finals and incomplete/oversized answers fail
 with bounded counts/sizes, never raw provider text. See the
 [App Server model and turn contracts](https://learn.chatgpt.com/docs/app-server).
-Development turns have a ten-minute deadline and bounded
+Development turns have a twenty-minute deadline and bounded
 protocol input/output/events. Usage notifications accumulate durably, including
 reconciled invocations; reported limits cancel the turn. No usage report means no
 accepted result. Source/instructions reach Codex; provider configuration and
 credentials do not enter model context or the subprocess environment.
+
+Temporary Codex inference failures have two durable automatic retries, after 30
+and 120 seconds. The adapter classifies timeouts, unexpected stream closure, and
+failed-turn `codexErrorInfo.httpConnectionFailed.httpStatusCode` values 408, 500,
+502, 503 and 504. Only authored diagnostics cross the boundary; provider error
+text is never persisted. Unknown errors, authorization/quota failures, invalid
+answers, tool actions, protocol bounds and budget cancellation are not retryable.
+The app-server may already retry internally; its `error` notifications do not
+schedule another invocation while a turn is active.
+
+The connector terminates the entire Codex subprocess group before requesting a
+retry. Under the capacity lock, `finish` rechecks ownership, generation, lease,
+cycle state, connections, decisions and limits, then requeues only the affected
+job. The existing `ready_at` enforces backoff without occupying a worker thread or
+capacity slot. The cycle stays running, completed sibling outputs remain saved,
+and all peers must succeed before combined verification. Pause defers claims;
+Stop cancels queued retries. Original deadlines, cycle token budgets and model-call
+limits are never extended; each claim reserves a fresh bounded token allocation. Each new claim counts as another call; all reported
+tokens stay charged to the cycle while the invocation counter resets. A timeout
+with zero reported tokens does not prove that the provider incurred no usage.
+
+At most two entries in `checkpoint.codex_retry_history` retain the failed
+generation, authored reason, reported tokens and failure/retry timestamps. This
+non-secret metadata shares existing job retention and PostgreSQL backup/restore;
+no migration is required. Scheduled retries survive service restart. Unknown
+in-flight outcomes on restart still require reconciliation. Exhausted retries
+become Attention with the existing server-calculated recovery controls. Manual
+reconciliation does not reset automatic retry history. Existing Attention cycles
+are not restarted by deployment.
 
 Localized changes can return `content: null` with `edits: [{before, after}]`
 instead of retransmitting a complete file. Each nonempty `before` must occur

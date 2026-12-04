@@ -344,3 +344,82 @@ def test_ambiguous_incomplete_and_oversized_answers_fail_without_exposing_provid
         with pytest.raises(ConnectionFailure, match=reason) as failure:
             structured_output(events, Plan, "thread", "turn")
         assert "private-provider-text" not in str(failure.value)
+
+
+@pytest.mark.parametrize("mode", ["stall", "disconnect"])
+def test_codex_transient_stream_failure_keeps_usage_without_requesting_sign_in(
+    tmp_path, monkeypatch, mode
+):
+    from devloop.integrations.codex import RPC, CodexTransientFailure
+
+    executable = tmp_path / "synthetic-codex"
+    shutil.copyfile(Path(__file__).parent / "fixtures/codex-protocol.py", executable)
+    executable.chmod(0o700)
+    store = PrivateStore(tmp_path / "credentials")
+    home = store.path("codex-home")
+    home.mkdir()
+    (home / "signed-in").touch()
+    (home / "live-output.json").write_text(json.dumps({mode: True, "tokens": 21}))
+    usage = []
+    wait = RPC.wait
+    monkeypatch.setattr(
+        RPC, "wait", lambda self, method, seconds, predicate: wait(self, method, 0.1, predicate)
+    )
+    with pytest.raises(CodexTransientFailure) as caught:
+        Codex(store, str(executable)).generate(
+            "plan",
+            "Plan",
+            {},
+            "synthetic-model",
+            100,
+            SimpleNamespace(check=lambda: None, model_usage=usage.append),
+        )
+    assert usage == [21]
+    assert "account" not in str(caught.value) and "sign-in" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "info,retryable,message",
+    [
+        ({"httpConnectionFailed": {"httpStatusCode": 503}}, True, "temporarily unavailable"),
+        ({"httpConnectionFailed": {"httpStatusCode": 401}}, False, "did not complete"),
+        ({"httpConnectionFailed": {"httpStatusCode": 429}}, False, "did not complete"),
+        ("unauthorized", False, "Reconnect"),
+        ("usageLimitExceeded", False, "usage is exhausted"),
+        ("contextWindowExceeded", False, "did not complete"),
+        (None, False, "did not complete"),
+    ],
+)
+def test_codex_failed_turn_classifies_codes_without_leaking_provider_text(
+    tmp_path, info, retryable, message
+):
+    from devloop.integrations.codex import CodexTransientFailure
+
+    executable = tmp_path / "synthetic-codex"
+    shutil.copyfile(Path(__file__).parent / "fixtures/codex-protocol.py", executable)
+    executable.chmod(0o700)
+    store = PrivateStore(tmp_path / "credentials")
+    home = store.path("codex-home")
+    home.mkdir()
+    (home / "signed-in").touch()
+    (home / "live-output.json").write_text(
+        json.dumps(
+            {
+                "failed": True,
+                "tokens": 21,
+                "output": {},
+                "turn_error": {"codexErrorInfo": info, "message": "private provider output"},
+            }
+        )
+    )
+    with pytest.raises(ConnectionFailure, match=message) as caught:
+        Codex(store, str(executable)).generate(
+            "plan",
+            "Plan",
+            {},
+            "synthetic-model",
+            100,
+            SimpleNamespace(check=lambda: None),
+        )
+    assert isinstance(caught.value, CodexTransientFailure) is retryable
+    assert "private provider output" not in str(caught.value)
