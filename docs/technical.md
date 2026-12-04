@@ -377,8 +377,17 @@ Core 1.65.2 / image Chromium run only in that isolated profile. Target test file
 cannot select host commands, Docker options or publication policy.
 
 Codex app-server 0.155.0 uses ephemeral read-only threads, tools disabled, the
-verified configured model and `turn/start.outputSchema`. Only a single validated
-final role answer is accepted. Development turns have a ten-minute deadline and bounded
+verified configured model and `turn/start.outputSchema`. Each development turn
+explicitly uses the model catalog's default reasoning effort when that effort is
+also advertised as supported; older/incomplete catalogs leave it unspecified.
+The selected effort is retained in job output metadata. The model is not changed.
+Only one complete schema-valid role answer is accepted after the turn completes.
+An explicit final answer is authoritative. Stable `partial_answer` fragments may
+form a complete answer, including a final fragment, but commentary, reasoning and
+other turns are excluded. Ambiguous finals and incomplete/oversized answers fail
+with bounded counts/sizes, never raw provider text. See the
+[App Server model and turn contracts](https://learn.chatgpt.com/docs/app-server).
+Development turns have a ten-minute deadline and bounded
 protocol input/output/events. Usage notifications accumulate durably, including
 reconciled invocations; reported limits cancel the turn. No usage report means no
 accepted result. Source/instructions reach Codex; provider configuration and

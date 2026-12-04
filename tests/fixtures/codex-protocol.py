@@ -51,6 +51,11 @@ for line in sys.stdin:
     elif method == "account/logout":
         (home / "signed-in").unlink(missing_ok=True)
     elif method == "model/list":
+        live = (
+            json.loads((home / "live-output.json").read_text())
+            if (home / "live-output.json").exists()
+            else {}
+        )
         result = {
             "data": [
                 {
@@ -58,6 +63,17 @@ for line in sys.stdin:
                     "displayName": "Synthetic model",
                     "isDefault": True,
                     "hidden": False,
+                    **(
+                        {}
+                        if live.get("omit_efforts")
+                        else {
+                            "defaultReasoningEffort": live.get("default_effort", "low"),
+                            "supportedReasoningEfforts": [
+                                {"reasoningEffort": effort}
+                                for effort in live.get("efforts", ["low", "medium"])
+                            ],
+                        }
+                    ),
                 }
             ]
         }
@@ -91,6 +107,8 @@ for line in sys.stdin:
             else None
         )
         if live:
+            if "expected_effort" in live:
+                assert request["params"].get("effort") == live["expected_effort"]
             if "expect_images" in live:
                 inputs = request["params"]["input"]
                 assert [i["url"] for i in inputs if i["type"] == "image"] == live["expect_images"]
@@ -123,17 +141,22 @@ for line in sys.stdin:
                     },
                 }
             )
-        emit(
-            {
-                "method": "item/completed",
-                "params": {
-                    "item": {
-                        "type": "agentMessage",
-                        "text": json.dumps(live["output"]) if live else "Synthetic response",
-                    }
-                },
-            }
-        )
+        items = live.get("answer_items") if live else None
+        for item in (
+            items
+            if items is not None
+            else [{"text": json.dumps(live["output"]) if live else "Synthetic response"}]
+        ):
+            emit(
+                {
+                    "method": "item/completed",
+                    "params": {
+                        "threadId": "synthetic-thread",
+                        "turnId": "synthetic-turn",
+                        "item": {"type": "agentMessage", **item},
+                    },
+                }
+            )
         emit(
             {
                 "method": "turn/completed",

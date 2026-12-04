@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from devloop.agents.development import Development, Review, apply_changes, source_path
-from devloop.integrations.codex import Codex
+from devloop.agents.development import Development, Plan, Review, apply_changes, source_path
+from devloop.integrations.codex import Codex, structured_output
 from devloop.integrations.common import ConnectionFailure
 from devloop.integrations.secrets import PrivateStore
 
@@ -91,6 +91,16 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
     result = generate()
     assert result["result"] == valid
     assert result["tokens"] == 50 and usage == [50]
+    assert result["reasoning_effort"] == "low"
+    assert (
+        generate(default_effort="medium", expected_effort="medium")["reasoning_effort"] == "medium"
+    )
+    assert generate(efforts=["medium"], expected_effort=None)["reasoning_effort"] is None
+    assert generate(omit_efforts=True, expected_effort=None)["reasoning_effort"] is None
+    assert (
+        generate(answer_items=[{"phase": "partial_answer", "text": json.dumps(valid)}])["result"]
+        == valid
+    )
     with pytest.raises(ConnectionFailure, match="budget"):
         generate(tokens=101)
     assert usage[-1] == 101
@@ -185,3 +195,53 @@ def test_codex_child_holds_service_lock_until_process_cleanup(tmp_path):
             fcntl.flock(replacement, fcntl.LOCK_EX | fcntl.LOCK_NB)
     finally:
         parent.close()
+
+
+def answer_event(text, phase=None, *, turn="turn", thread="thread"):
+    return {
+        "method": "item/completed",
+        "params": {
+            "threadId": thread,
+            "turnId": turn,
+            "item": {"type": "agentMessage", "phase": phase, "text": text},
+        },
+    }
+
+
+def test_complete_answers_accept_stable_phases_without_using_commentary_or_other_turns():
+    value = {"summary": "Synthetic plan", "success_criteria": ["Play"], "constraints": []}
+    text = json.dumps(value)
+    cases = [
+        [answer_event(text)],
+        [answer_event(text, "partial_answer")],
+        [answer_event(text[:20], "partial_answer"), answer_event(text[20:], "partial_answer")],
+        [answer_event(text[:20], "partial_answer"), answer_event(text[20:], "final_answer")],
+        [answer_event(text[:20], "partial_answer"), answer_event(text[20:])],
+        [answer_event("Earlier stable answer", "partial_answer"), answer_event(text)],
+        [
+            answer_event("Untrusted commentary", "commentary"),
+            answer_event("Earlier stable answer", "partial_answer"),
+            answer_event("Legacy progress"),
+            answer_event(text, "final_answer"),
+            answer_event("Foreign answer", "final_answer", turn="other"),
+            answer_event("Foreign thread", "final_answer", thread="other"),
+        ],
+    ]
+    for events in cases:
+        assert structured_output(events, Plan, "thread", "turn") == value
+
+
+def test_ambiguous_incomplete_and_oversized_answers_fail_without_exposing_provider_text():
+    text = json.dumps({"summary": "Plan", "success_criteria": ["Play"], "constraints": []})
+    cases = [
+        ([answer_event(text, "final_answer"), answer_event(text, "final_answer")], "final=2"),
+        ([answer_event(text), answer_event(text)], "unphased=2"),
+        ([answer_event(text, "commentary")], "missing answer"),
+        ([answer_event(text[:20], "partial_answer")], "invalid role output"),
+        ([answer_event("private-provider-text" + "x" * 300_000, "final_answer")], "oversized"),
+        ([answer_event(None, "final_answer")], "non-text"),
+    ]
+    for events, reason in cases:
+        with pytest.raises(ConnectionFailure, match=reason) as failure:
+            structured_output(events, Plan, "thread", "turn")
+        assert "private-provider-text" not in str(failure.value)
