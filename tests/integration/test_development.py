@@ -1736,3 +1736,133 @@ def test_unlimited_transient_retry_still_obeys_pause_and_usage_accounting(contex
     retry = repo.claim("codex", "resumed")
     assert retry["job"]["id"] == job["id"]
     assert retry["cycle"]["tokens"] == 1000 and retry["cycle"]["deadline"] is None
+
+
+def test_failed_parallel_batch_becomes_one_repair_owner_across_all_files(context):
+    from devloop.storage.models import LoopSettings
+    from devloop.workflow.development import model_context
+
+    engine, repo, project = context
+    with Session(engine) as session, session.begin():
+        session.get(LoopSettings, project).stop_on_failure = False
+    files = parallel_setup(engine, repo, project)
+    for _ in range(3):
+        claim = repo.claim("codex", "developer")
+        assert claim["job"]["stage"] == "develop"
+        assert finish(
+            repo,
+            claim,
+            {
+                "result": {
+                    "summary": "Implement owned files",
+                    "files": [
+                        {"path": path, "content": files[path]}
+                        for path in claim["job"]["task"]["paths"]
+                    ],
+                }
+            },
+        )
+    check = repo.claim("runner", "verify")
+    assert finish(
+        repo,
+        check,
+        {
+            "source_digest": digest(files),
+            "passed": False,
+            "checks": [
+                {
+                    "name": "Node",
+                    "exit_code": 1,
+                    "output": "long log omitted",
+                    "failures": ["not ok 3 - UI and renderer disagree"],
+                }
+            ],
+        },
+        cleaned=True,
+    )
+    # Restart persistence keeps a single unrestricted correction, even though
+    # original developers owned disjoint UI, renderer and test paths.
+    repo = DevelopmentRepository(engine)
+    repair = repo.claim("codex", "repair-owner")
+    assert repair["job"]["stage"] == "develop" and repair["job"]["task"] == {}
+    assert repair["cycle"]["iteration"] == 2
+    assert repo.claim("codex", "unexpected-peer") is None
+    model = model_context(repair["cycle"], repair["job"]["task"])
+    assert model["repair_ownership"] and model["peer_tasks"] == []
+    assert "UI and renderer disagree" in str(model["correction"])
+    modified = {
+        "index.html": "<main><button>Fixed</button></main>",
+        "scene.mjs": "export const scene = 2;",
+        "new.test.mjs": "new regression",
+    }
+    assert finish(
+        repo,
+        repair,
+        {
+            "result": {
+                "summary": "Fix integrated cause",
+                "files": [{"path": path, "content": value} for path, value in modified.items()],
+            }
+        },
+    )
+    verify = repo.claim("runner", "recheck")
+    assert verify["cycle"]["context"]["candidate"] == {**files, **modified}
+    assert "review" not in verify["cycle"]["context"]
+    assert repo.claim("github", "cannot-release") is None
+    assert finish(
+        repo,
+        verify,
+        {**output(verify), "source_digest": digest({**files, **modified})},
+        cleaned=True,
+    )
+    review = repo.claim("codex", "review")
+    assert review["job"]["stage"] == "review"
+
+
+def test_unchanged_repair_is_explicit_and_reconciles_without_losing_candidate(context):
+    from devloop.storage.models import LoopSettings
+
+    engine, repo, project = context
+    with Session(engine) as session, session.begin():
+        session.get(LoopSettings, project).stop_on_failure = False
+    action(repo, project, "start")
+    repo.tick()
+    verify = to_stage(repo, "verify")
+    assert finish(
+        repo,
+        verify,
+        {
+            "source_digest": digest(FILES),
+            "passed": False,
+            "checks": [{"name": "Node", "exit_code": 1, "output": "still broken"}],
+        },
+        cleaned=True,
+    )
+    repair = repo.claim("codex", "repair")
+    assert not finish(repo, repair, {"result": {"summary": "No change", "files": []}})
+    repo = DevelopmentRepository(engine)
+    snapshot = repo.snapshot(project)
+    assert snapshot["loop"]["state"] == "attention"
+    assert "unchanged candidate" in snapshot["loop"]["reason"]
+    assert snapshot["reconcile_available"]
+    assert repo.claim("runner", "no-identical-recheck") is None
+    assert repo.claim("github", "no-release") is None
+    action(repo, project, "reconcile")
+    retried = repo.claim("codex", "repair-again")
+    assert retried["job"]["id"] == repair["job"]["id"]
+    assert retried["cycle"]["context"]["candidate"] == FILES
+    assert "still broken" in str(retried["cycle"]["context"]["correction"])
+    changed = {**FILES, "index.html": "<main><button>Fixed</button></main>"}
+    assert finish(
+        repo,
+        retried,
+        {
+            "result": {
+                "summary": "Actual repair",
+                "files": [{"path": "index.html", "content": changed["index.html"]}],
+            }
+        },
+    )
+    check = repo.claim("runner", "new-check")
+    assert check["cycle"]["context"]["candidate"] == changed
+    assert "verify" not in check["cycle"]["context"]

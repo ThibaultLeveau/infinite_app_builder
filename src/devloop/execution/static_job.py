@@ -8,9 +8,15 @@ import subprocess
 from pathlib import Path
 
 if __package__:
-    from .evidence import bounded_output, image_metadata, tap_evidence, validate_images
+    from .evidence import (
+        bounded_output,
+        image_metadata,
+        tap_evidence,
+        tap_failures,
+        validate_images,
+    )
 else:
-    from evidence import bounded_output, image_metadata, tap_evidence, validate_images
+    from evidence import bounded_output, image_metadata, tap_evidence, tap_failures, validate_images
 
 
 def digest(files):
@@ -18,11 +24,13 @@ def digest(files):
 
 
 def command(args, name, timeout=30, *, evidence=None):
+    diagnostics = {}
     try:
         result = subprocess.run(args, cwd="/work", capture_output=True, text=True, timeout=timeout)
         output = result.stdout + result.stderr
         images = []
         if evidence == "tap":
+            diagnostics = tap_failures(output)
             output, images = tap_evidence(output)
         elif evidence == "browser" and result.returncode == 0:
             if len(output) > 1_000_000:
@@ -35,12 +43,14 @@ def command(args, name, timeout=30, *, evidence=None):
             "exit_code": result.returncode,
             "output": bounded_output(output),
             "images": images,
+            **diagnostics,
         }
     except (ValueError, KeyError, TypeError, struct.error) as error:
         return {
             "name": name,
             "exit_code": 1,
             "output": "Invalid visual evidence: " + str(error)[:160],
+            **diagnostics,
         }
     except subprocess.TimeoutExpired as error:
         output = ""
@@ -50,6 +60,7 @@ def command(args, name, timeout=30, *, evidence=None):
             )
         # Preserve diagnostics for repair, but never accept partial captures or a timeout.
         if evidence == "tap":
+            diagnostics = tap_failures(output)
             output = "\n".join(
                 "# Incomplete capture omitted." if '"image"' in line else line[:1000]
                 for line in output.splitlines()
@@ -58,6 +69,7 @@ def command(args, name, timeout=30, *, evidence=None):
             "name": name,
             "exit_code": 124,
             "output": bounded_output("Check exceeded its time limit.\n" + output),
+            **diagnostics,
         }
 
 

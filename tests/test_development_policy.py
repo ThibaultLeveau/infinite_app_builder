@@ -460,6 +460,7 @@ def test_unlimited_corrections_keep_scope_and_release_gates():
         "checks": [{"name": "Actual regression", "exit_code": 1, "output": "Fix control"}],
     }
     for attempt in (1, 100, 101, 1000):
+        context["candidate_digest"] = failed["source_digest"] = str(attempt)
         result = advance("verify", failed, context, iteration=attempt, max_iterations=None)
         assert result.next_step == "develop" and result.outcome == "running"
         assert context["analyse"]["title"] == "A complete feature" and "publish" not in context
@@ -492,3 +493,99 @@ def test_unlimited_model_context_never_exposes_obsolete_limits():
         "max_attempts": None,
     }
     assert context["selection_feedback"] == cycle["context"]["selection_feedback"]
+
+
+def test_whole_candidate_repairs_keep_all_failures_and_compact_history():
+    context = {
+        "parallel_developers": 3,
+        "partition": {"interfaces": "Old constraints", "tasks": [{"paths": ["test.mjs"]}]},
+        "candidate_digest": "one",
+        "analyse": {"title": "Accepted feature"},
+    }
+    failures = ["not ok 41 - movement\n  error: stopped", "not ok 42 - keyboard\n  error: stuck"]
+    result = {
+        "source_digest": "one",
+        "passed": False,
+        "checks": [
+            {
+                "name": "Node",
+                "exit_code": 1,
+                "output": "ok - noise\n" * 400,
+                "failures": failures,
+                "failures_omitted": 2,
+            }
+        ],
+    }
+    transition = advance("verify", result, context, iteration=1, max_iterations=None)
+    assert transition.next_step == "develop" and "partition" not in context
+    assert all(
+        any(failure in finding for finding in context["correction"]["findings"])
+        for failure in failures
+    )
+    assert "2 additional failure blocks omitted" in context["correction"]["findings"][-1]
+    for attempt in range(2, 7):
+        context["candidate_digest"] = str(attempt)
+        context["develop"] = {"summary": f"Repair {attempt}"}
+        result["source_digest"] = str(attempt)
+        advance("verify", result, context, iteration=attempt, max_iterations=None)
+    assert len(context["correction_history"]) == 3
+    assert context["correction_history"][-1]["candidate_digest"] == "5"
+    assert context["correction_history"][-1]["repair_summary"] == "Repair 6"
+    assert context["analyse"]["title"] == "Accepted feature"
+    model = model_context(
+        {
+            "objective": "Game",
+            "instruction": "",
+            "template_id": "bug_repair",
+            "stage": "develop",
+            "context": context,
+        }
+    )
+    assert model["developer_task"] is None and model["peer_tasks"] == []
+    assert model["interfaces"] is None and model["repair_ownership"]
+    assert model["correction_history"] == context["correction_history"]
+
+
+def test_queued_legacy_correction_partition_drains_without_restricting_repair():
+    context = {"parallel_developers": 3, "correction": {"findings": ["UI broken"]}}
+    proposal = {
+        "interfaces": "Old tests-only scope",
+        "tasks": [
+            {"title": "Tests", "instruction": "Only touch tests", "paths": ["game.test.mjs"]}
+        ],
+    }
+    assert (
+        advance("partition", proposal, context, iteration=7, max_iterations=None).next_step
+        == "develop"
+    )
+    assert "partition" not in context
+
+
+def test_legacy_partition_refreshes_missing_runner_failures_before_repair():
+    context = {
+        "parallel_developers": 3,
+        "correction": {"stage": "verify"},
+        "verify": {
+            "checks": [
+                {
+                    "name": "Node behavioral tests",
+                    "exit_code": 1,
+                    "output": "Middle of output omitted",
+                }
+            ]
+        },
+    }
+    proposal = {
+        "interfaces": "Previous",
+        "tasks": [{"title": "Repair", "instruction": "Repair", "paths": ["game.test.mjs"]}],
+    }
+    assert (
+        advance("partition", proposal, context, iteration=7, max_iterations=None).next_step
+        == "verify"
+    )
+    assert "partition" not in context
+    context["verify"]["checks"][0]["failures"] = []
+    assert (
+        advance("partition", proposal, context, iteration=7, max_iterations=None).next_step
+        == "develop"
+    )

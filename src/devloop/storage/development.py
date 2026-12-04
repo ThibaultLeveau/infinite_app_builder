@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from devloop.agents.development import (
     MAX_PARALLEL_DEVELOPERS,
     Development,
+    UnchangedCandidate,
     parallel_developer_limit,
 )
 from devloop.storage.changelog import project_changelog
@@ -841,6 +842,14 @@ class DevelopmentRepository:
                     else cycle.config["max_iterations"],
                     stop_on_failure=cycle.config["stop_on_failure"],
                 )
+            except UnchangedCandidate:
+                job.state, job.reason = (
+                    "attention",
+                    "Codex returned an unchanged candidate; no repair was applied. "
+                    "Reconcile this stage to request a complete correction.",
+                )
+                self.attention(session, cycle, job.reason)
+                return False
             except (KeyError, TypeError, ValueError):
                 job.state, job.reason = (
                     "attention",

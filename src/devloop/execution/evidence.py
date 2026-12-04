@@ -88,6 +88,35 @@ def bounded_output(output):
     return output[:3000] + marker + output[-(3000 - len(marker)) :]
 
 
+def tap_failures(output):
+    """Keep bounded failing TAP blocks before head/tail log reduction.
+
+    Diagnostics never determine a passing verdict. Incomplete or invalid capture
+    payloads must not leak into text, including on timeout.
+    """
+    lines = [
+        "# Capture payload omitted."
+        if '"image"' in line
+        else (line if len(line) <= 1000 else line[:970] + " [Line details omitted]")
+        for line in output.splitlines()
+    ]
+    starts = [i for i, line in enumerate(lines) if re.match(r"\s*not ok\b", line)]
+    failures = []
+    for start in starts[:20]:
+        end = start + 1
+        while end < len(lines) and not re.match(
+            r"\s*(?:(?:not )?ok\b|# (?:Subtest:|tests |pass |fail )|1\.\.)", lines[end]
+        ):
+            end += 1
+            if lines[end - 1].strip() == "...":
+                break  # Do not attach diagnostics from subsequent unrelated tests.
+        block = "\n".join(lines[start:end]).strip()
+        if len(block) > 2400:
+            block = block[:1800] + "\n[Failure details omitted]\n" + block[-550:]
+        failures.append(block)
+    return {"failures": failures, "failures_omitted": max(0, len(starts) - 20)}
+
+
 def tap_evidence(output):
     """Extract declared captures before truncating text, preserving failure diagnostics."""
     lines, images = [], []

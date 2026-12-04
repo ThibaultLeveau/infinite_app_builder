@@ -549,3 +549,18 @@ cycles require feature-selection metadata; in-flight scopes keep their contract.
 Static behavioral checks now have a 180-second watchdog inside the
 300-second disposable-container watchdog; isolation, output and release gates
 remain intact. Fixture watchdogs remain unchanged.
+
+
+## Whole-candidate repair upgrade
+
+Issue #54 uses the normal validated-main deployment and backups; schema remains
+`0010_optional_cycle_limits`. Rebuild both the application and runner images so
+failure extraction and workflow policy agree. No service, volume, credential or
+proxy changes. Queued/in-flight legacy assignments finish under their original
+ownership; their next failed verification/review schedules one complete repair.
+A queued legacy correction partition drains without restricting the next owner;
+if its failed Node report predates failure extraction, it rechecks the saved
+candidate first to recover current diagnostics.
+Paused and Attention projects remain inactive until the appropriate explicit
+resume/reconcile action. Verify matching process revisions, readiness and protected
+development API, and preserve the saved candidate and its history during recovery.

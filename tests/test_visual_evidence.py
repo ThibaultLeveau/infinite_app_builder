@@ -179,3 +179,60 @@ def test_mutated_candidate_reports_paths_and_binary_damage_without_running_targe
     assert failure["exit_code"] == 1
     assert "Changed or missing files: index.html" in failure["output"]
     assert "Added files: scratch.txt" in failure["output"]
+
+
+def test_middle_failures_survive_noisy_logs_and_capture_errors(monkeypatch):
+    from types import SimpleNamespace
+
+    from devloop.execution.static_job import command
+
+    failure = (
+        "not ok 41 - recovery path\n  ---\n  location: game.test.mjs:90:1\n"
+        "  error: blocked destination\n  expected: true\n  actual: false\n  ...\n"
+    )
+    nested = (
+        "    not ok 2 - native touch\n      ---\n      error: control stayed pressed\n      ...\n"
+    )
+    output = "ok 1 - initial\n" * 1000 + failure + nested + "ok 42 - later\n" * 1000
+    output += "# tests 44\n# pass 42\n# fail 2\n"
+    monkeypatch.setattr(
+        "devloop.execution.static_job.subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(stdout=output, stderr="", returncode=1),
+    )
+    result = command(["synthetic"], "Node", evidence="tap")
+    assert "recovery path" not in result["output"]  # Head/tail alone would lose both.
+    assert len(result["failures"]) == 2 and result["failures_omitted"] == 0
+    assert "game.test.mjs:90:1" in result["failures"][0]
+    assert "expected: true" in result["failures"][0]
+    assert "control stayed pressed" in result["failures"][1]
+    output += '# {"capture":"invalid","image":"not an image"}'
+    invalid = command(["synthetic"], "Node", evidence="tap")
+    assert invalid["exit_code"] == 1 and invalid["failures"] == result["failures"]
+    assert "Invalid visual evidence" in invalid["output"]
+
+
+def test_failure_extraction_is_bounded_and_timeout_keeps_middle_errors(monkeypatch):
+    import subprocess
+
+    from devloop.execution.evidence import tap_failures
+    from devloop.execution.static_job import command
+
+    text = "ok 1 - noise\n" * 1000
+    for number in range(25):
+        text += f"not ok {number + 2} - regression {number}\n  error: actual differs\n"
+        text += "  detail: " + "x" * 4000 + "\n"
+        text += '# {"image":"data:image/png;base64,' + PNG + '"}\n'
+    text += "ok 99 - noise\n" * 1000
+    failures = tap_failures(text)
+    assert len(failures["failures"]) == 20 and failures["failures_omitted"] == 5
+    assert all(len(item) <= 2400 for item in failures["failures"])
+    assert PNG not in str(failures)
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], 180, output=text.encode())
+
+    monkeypatch.setattr("devloop.execution.static_job.subprocess.run", timeout)
+    result = command(["synthetic"], "Node", evidence="tap")
+    assert result["exit_code"] == 124 and not result.get("images")
+    assert result["failures"] == failures["failures"]
+    assert result["failures_omitted"] == 5

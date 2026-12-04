@@ -17,7 +17,8 @@ and searchable documentation share a restrained, Codex-inspired design.
 **Each development cycle aims for one verified release.** Internal corrections stay
 within that release; Development shows the latest delivery and the concrete blockers.
 Optional review suggestions are carried into later planning instead of expanding
-the current release.
+the current release. Failed checks go directly to one Codex correction owner who can
+repair the whole candidate, with grouped failures and recent repair history.
 
 **Every project has a changelog.** Recent verified deliveries appear on its overview;
 the full history explains what changed and how to try it. Continuous-improvement

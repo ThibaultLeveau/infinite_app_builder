@@ -204,6 +204,10 @@ OUTPUTS = {
 }
 
 
+class UnchangedCandidate(ValueError):
+    """The proposed development did not change the pinned candidate."""
+
+
 def apply_changes(source: dict[str, str], changes: Development) -> dict[str, str]:
     candidate = dict(source)
     for change in changes.files:
@@ -240,5 +244,5 @@ def apply_changes(source: dict[str, str], changes: Development) -> dict[str, str
     if len(candidate) > 150 or sum(len(v.encode()) for v in candidate.values()) > 1_000_000:
         raise ValueError("Static source exceeds the bounded 150-file / 1 MB target size")
     if candidate == source:
-        raise ValueError("Development must produce an actual change")
+        raise UnchangedCandidate("Development must produce an actual change")
     return candidate
