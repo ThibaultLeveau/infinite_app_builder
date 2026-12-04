@@ -125,7 +125,10 @@ def model_context(cycle, task=None):
             "before agent suggestions. Release and security policy still apply."
         ),
         "parallel_developers": parallel_developer_limit(context),
-        "project_guidance": project_guidance(base, source),
+        "project_guidance": {
+            **project_guidance(base, source),
+            "initialization_required": context.get("project_guidance_version") == 1,
+        },
         "guidance_findings": context.get("guidance_findings", []),
         "developer_task": task or None,
         "interfaces": context.get("partition", {}).get("interfaces"),

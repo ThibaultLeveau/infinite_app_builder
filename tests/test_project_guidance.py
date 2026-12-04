@@ -31,10 +31,15 @@ def test_existing_architecture_and_scoped_agent_guidance_reaches_every_role():
                 "objective": "Improve the game",
                 "instruction": "",
                 "template_id": "continuous_improvement",
-                "context": {"source": source, "parallel_developers": 5},
+                "context": {
+                    "source": source,
+                    "parallel_developers": 5,
+                    "project_guidance_version": 1,
+                },
             }
         )
         assert model["parallel_developers"] == 3
+        assert model["project_guidance"]["initialization_required"] is True
         assert model["project_guidance"]["architecture_paths"] == ["ARCHITECTURE_PLAN.md"]
         assert model["project_guidance"]["agent_instructions"] == [
             {"path": "AGENTS.md", "scope": "."},
@@ -149,3 +154,17 @@ def test_partition_ceiling_rejects_four_even_with_disjoint_files():
     with pytest.raises(ValidationError):
         Partition(interfaces="Independent", tasks=tasks)
     assert len(Partition(interfaces="One complete outcome", tasks=tasks[:1]).tasks) == 1
+
+
+def test_legacy_assignment_defers_missing_guidance_without_losing_existing_instructions():
+    cycle = {
+        "stage": "develop",
+        "objective": "Game",
+        "instruction": "",
+        "template_id": "continuous_improvement",
+        "context": {"source": BASE},
+    }
+    model = model_context(cycle, {"paths": ["index.html"]})
+    assert model["project_guidance"]["initialization_required"] is False
+    assert model["project_guidance"]["missing_paths"] == ["AGENTS.md", "docs/architecture.md"]
+    assert model["developer_task"]["paths"] == ["index.html"]
