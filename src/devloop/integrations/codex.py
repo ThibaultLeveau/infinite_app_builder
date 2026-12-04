@@ -44,6 +44,29 @@ TEXT_FRAGMENTS = (
 )
 
 
+class CodexTransientFailure(ConnectionFailure):
+    """A bounded inference attempt may be retried after subprocess cleanup."""
+
+
+def turn_failure(turn):
+    """Classify structured provider codes only; never expose raw provider text."""
+    error = turn.get("error") or {}
+    info = error.get("codexErrorInfo") if isinstance(error, dict) else None
+    if info == "unauthorized":
+        return ConnectionFailure("Codex authorization expired. Reconnect the dedicated account.")
+    if info == "usageLimitExceeded":
+        return ConnectionFailure(
+            "Codex account usage is exhausted. Check plan usage before resuming."
+        )
+    if isinstance(info, dict):
+        http = info.get("httpConnectionFailed")
+        if isinstance(http, dict) and http.get("httpStatusCode") in (408, 500, 502, 503, 504):
+            return CodexTransientFailure("Codex is temporarily unavailable.")
+    return ConnectionFailure(
+        "The development role did not complete. Inspect the saved stage before resuming."
+    )
+
+
 def structured_output(events, output_type, thread_id, turn_id):
     """Accept one complete schema-valid answer, never commentary or reasoning."""
     items = [
@@ -112,17 +135,14 @@ class RPC:
             if self.selector.select(timeout=0.3):
                 data = os.read(self.process.stdout.fileno(), 65536)
                 if not data:
-                    raise ConnectionFailure(
-                        "Codex stopped unexpectedly. Retry sign-in or check access."
-                    )
+                    raise CodexTransientFailure("The Codex response stream stopped unexpectedly.")
                 self.buffer += data
                 self.received_bytes += len(data)
                 if self.received_bytes > self.max_received_bytes:
                     raise ConnectionFailure("Codex exceeded the bounded protocol response limit.")
-        raise ConnectionFailure(
-            "Codex timed out "
-            f"(bytes={self.received_bytes}, events={len(self.events)}, tokens={self.usage}). "
-            "Retry the interrupted operation; check account access if it repeats."
+        raise CodexTransientFailure(
+            "Codex timed out while preparing its response "
+            f"(bytes={self.received_bytes}, events={len(self.events)}, tokens={self.usage})."
         )
 
     def call(self, method, params=None, timeout=30):
@@ -135,7 +155,7 @@ class RPC:
             if value.get("id") == identity and "method" not in value:
                 if "error" in value:
                     raise ConnectionFailure(
-                        "Codex could not complete this step. Check account access and retry."
+                        "Codex could not complete this step. Retry the saved operation."
                     )
                 return value.get("result", {})
             self.handle(value)
@@ -382,8 +402,7 @@ class Codex:
                 )
                 if result["turn"]["status"] != "completed":
                     raise ConnectionFailure(
-                        "Codex could not produce a response. Check plan usage and model "
-                        "access, then retry."
+                        "Codex could not produce a response. Retry the connection check."
                     )
                 messages = [
                     event["params"]["item"].get("text", "")
@@ -500,9 +519,7 @@ class Codex:
             )["turn"]["id"]
             result = rpc.wait("turn/completed", 600, lambda p: p.get("turn", {}).get("id") == turn)
             if result["turn"]["status"] != "completed":
-                raise ConnectionFailure(
-                    "The development role did not complete. Check model access and usage."
-                )
+                raise turn_failure(result["turn"])
             output = structured_output(rpc.events, output_type, thread, turn)
             if rpc.usage <= 0:
                 raise ConnectionFailure(

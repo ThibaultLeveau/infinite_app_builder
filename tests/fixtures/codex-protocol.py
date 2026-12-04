@@ -141,6 +141,10 @@ for line in sys.stdin:
                     },
                 }
             )
+        if live and live.get("disconnect"):
+            raise SystemExit(7)
+        if live and live.get("stall"):
+            time.sleep(10)
         items = live.get("answer_items") if live else None
         for item in (
             items
@@ -163,7 +167,10 @@ for line in sys.stdin:
                 "params": {
                     "turn": {
                         "id": "synthetic-turn",
-                        "status": "failed" if (home / "fail-response").exists() else "completed",
+                        "status": "failed"
+                        if (home / "fail-response").exists() or (live and live.get("failed"))
+                        else "completed",
+                        "error": live.get("turn_error") if live else None,
                     }
                 },
             }

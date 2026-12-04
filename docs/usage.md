@@ -217,3 +217,17 @@ cycles** to **0** for immediate repetition. Raise the project concurrency in
 concurrent tasks. Each developer owns separate files; their combined change must
 pass tests, review and release checks. Capacity, provider latency, real checks,
 idle backoff and failure reconciliation still take time.
+
+### Temporary Codex interruptions
+
+A delayed or interrupted Codex response normally recovers without your help.
+Development shows **Queued** with an automatic-retry message and preserves the
+work already completed. It retries the affected role after 30 seconds, then
+2 minutes, within the cycle's existing limits. You can leave the workflow running;
+**Pause workflow** delays the retry and **Stop workflow** cancels it.
+
+If both retries fail, or a budget or permanent error prevents recovery, the cycle
+shows **Attention** with the appropriate recovery action. A timeout alone does
+not mean that your account needs reconnecting. Reconnect only when an access
+error asks for it. Earlier Attention cycles are not restarted automatically by
+an application update; use their available recovery control.

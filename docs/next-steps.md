@@ -1,5 +1,21 @@
 # Next steps
 
+## Automatic recovery from temporary Codex failures
+
+[Issue #38](https://github.com/ThibaultLeveau/infinite_app_builder/issues/38) keeps
+an active development cycle running when a Codex response times out, its stream
+closes unexpectedly, or a failed turn reports a recognized temporary HTTP error.
+The interrupted job retries after 30 seconds, then 2 minutes, without asking the
+operator to intervene. Successful peer jobs and the saved candidate remain intact.
+Retries stop after two attempts or earlier when the original cycle limits or
+execution fences prevent continuation. Account-access, quota, invalid output and
+tool-policy errors still require attention; a timeout alone is not an access error.
+
+Retry history and due times use existing PostgreSQL job fields; no migration or
+architectural boundary changes. Paused/stopped workflows remain paused/stopped.
+Existing Attention states require the existing explicit reconciliation operation;
+this release does not silently restart historical or exhausted work.
+
 ## Project changelogs and proactive development
 
 [Issue #35](https://github.com/ThibaultLeveau/infinite_app_builder/issues/35) adds
