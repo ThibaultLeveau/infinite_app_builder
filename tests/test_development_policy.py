@@ -180,3 +180,64 @@ def test_no_justified_change_finishes_idle_without_an_issue():
     }
     decision = advance("analyse", result, {}, iteration=1, max_iterations=5)
     assert decision.outcome == "idle" and decision.next_step is None
+
+
+def test_operator_document_is_prioritized_and_cannot_be_changed_by_a_model():
+    context = {
+        "source": {"index.html": "game", "game.test.mjs": "test"},
+        "operator_decisions": {"version": 2, "markdown": "# Decisions\nThird-person 3D"},
+    }
+    result = advance(
+        "analyse",
+        {
+            "needs_change": False,
+            "title": "Idle",
+            "evidence": "Already working",
+            "objective_progress": "Nothing pending",
+            "acceptance_criteria": [],
+        },
+        context,
+        iteration=1,
+        max_iterations=2,
+    )
+    assert result.next_step == "issue"  # New decisions cannot be lost to idle analysis.
+    with pytest.raises(ValueError, match="cannot edit"):
+        advance(
+            "develop",
+            {
+                "summary": "Override user",
+                "files": [
+                    {"path": "DECISIONS.md", "content": "Keep 2D"},
+                ],
+            },
+            context,
+            iteration=1,
+            max_iterations=2,
+        )
+    advance(
+        "develop",
+        {"summary": "Persist decisions", "files": []},
+        context,
+        iteration=1,
+        max_iterations=2,
+    )
+    assert context["candidate"]["DECISIONS.md"] == "# Decisions\nThird-person 3D"
+    assert context["candidate_digest"] == digest(context["candidate"])
+
+
+def test_parallel_partition_rejects_overlapping_or_excessive_assignments():
+    from devloop.agents.development import Partition
+
+    task = {"title": "Renderer", "instruction": "Implement", "paths": ["render.mjs"]}
+    with pytest.raises(ValueError, match="exactly one"):
+        Partition(interfaces="Shared interface", tasks=[task, task])
+    with pytest.raises(ValueError, match="operator owns"):
+        Partition(interfaces="Shared interface", tasks=[{**task, "paths": ["DECISIONS.md"]}])
+    with pytest.raises(ValueError, match="developer limit"):
+        advance(
+            "partition",
+            {"interfaces": "API", "tasks": [task, {**task, "paths": ["ui.mjs"]}]},
+            {"parallel_developers": 1},
+            iteration=1,
+            max_iterations=2,
+        )

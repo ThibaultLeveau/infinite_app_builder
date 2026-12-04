@@ -64,12 +64,14 @@ class FolderInput(Input):
 
 
 class ChatInput(Input):
+    is_decision: bool = True
     title: str = Field(default="", max_length=160)
     folder_id: UUID | None = None
     message: str = Field(min_length=1, max_length=12000)
 
 
 class MessageInput(Input):
+    is_decision: bool = True
     body: str = Field(min_length=1, max_length=12000)
 
 
@@ -201,6 +203,7 @@ class Chat(Record):
 
 
 class Message(Record):
+    is_decision: bool = False
     chat_id: UUID
     body: str
     role: Literal["user"] = "user"
@@ -225,3 +228,13 @@ class ErrorBody(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: ErrorBody
+
+
+class DecisionsInput(Input):
+    version: int = Field(ge=0)
+    document: str = Field(max_length=60000)
+
+
+class DecisionsView(DecisionsInput):
+    project_id: UUID
+    markdown: str

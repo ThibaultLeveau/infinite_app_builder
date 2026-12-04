@@ -50,3 +50,5 @@ node scripts/browser-project-sources.cjs
 node scripts/browser-check.cjs
 node scripts/browser-templates.cjs
 node scripts/browser-development.cjs
+
+node scripts/browser-decisions.cjs

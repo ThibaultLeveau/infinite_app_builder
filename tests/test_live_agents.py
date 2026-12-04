@@ -130,3 +130,58 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
         )
     with pytest.raises(ConnectionFailure, match="inline review evidence"):
         generate(context={"review_images": [CAPTURE]})
+
+
+def test_five_codex_processes_share_controlled_configuration_without_truncation(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    executable = tmp_path / "synthetic-codex"
+    shutil.copyfile(Path(__file__).parent / "fixtures/codex-protocol.py", executable)
+    executable.chmod(0o700)
+    store = PrivateStore(tmp_path / "credentials")
+    home = store.path("codex-home")
+    home.mkdir()
+    (home / "signed-in").touch()
+    valid = {"summary": "Concurrent plan", "success_criteria": ["Play"], "constraints": []}
+    (home / "live-output.json").write_text(json.dumps({"output": valid, "tokens": 50}))
+    adapter = Codex(store, str(executable))
+    barrier = Barrier(5)
+
+    def generate(_):
+        # Every invocation reaches token accounting before any can finish.
+        progress = SimpleNamespace(
+            check=lambda: None, model_usage=lambda _: barrier.wait(timeout=10)
+        )
+        return adapter.generate(
+            "plan", "Plan", {"objective": "Mowing"}, "synthetic-model", 100, progress
+        )
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        results = list(pool.map(generate, range(5)))
+    assert all(result["result"] == valid for result in results)
+    assert 'approval_policy = "never"' in (home / "config.toml").read_text()
+
+
+def test_codex_child_holds_service_lock_until_process_cleanup(tmp_path):
+    import fcntl
+
+    executable = tmp_path / "synthetic-codex"
+    shutil.copyfile(Path(__file__).parent / "fixtures/codex-protocol.py", executable)
+    executable.chmod(0o700)
+    store = PrivateStore(tmp_path / "credentials")
+    lock_path = store.path("service.lock")
+    parent = lock_path.open("a")
+    fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    adapter = Codex(store, str(executable))
+    adapter.service_lock_fd = parent.fileno()
+    try:
+        with adapter.client(SimpleNamespace(check=lambda: None)):
+            parent.close()  # Simulate loss of the parent descriptor while the child survives.
+            with lock_path.open("a") as replacement:
+                with pytest.raises(BlockingIOError):
+                    fcntl.flock(replacement, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with lock_path.open("a") as replacement:
+            fcntl.flock(replacement, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        parent.close()

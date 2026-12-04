@@ -61,6 +61,14 @@ class Workspace:
             **self.repository.create_message(str(chat_id), data.model_dump(), str(key))
         )
 
+    def decisions(self, project_id: UUID):
+        return c.DecisionsView(**self.repository.decisions(str(project_id)))
+
+    def save_decisions(self, project_id: UUID, data: c.DecisionsInput, key: UUID):
+        return c.DecisionsView(
+            **self.repository.save_decisions(str(project_id), data.model_dump(), str(key))
+        )
+
     def loop(self, project_id: UUID):
         values = self.repository.loop(str(project_id)) or {"project_id": project_id}
         return c.LoopSettings(**values)

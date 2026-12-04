@@ -43,3 +43,27 @@ def test_development_contracts_and_read_access_are_protected(tmp_path):
 def test_selected_recipe_rejects_reserved_targets_and_invalid_limits(value):
     with pytest.raises(ValidationError):
         DevelopmentConfig(**{"directory": "/srv/synthetic/game", "port": 18080, **value})
+
+
+def test_decision_routes_and_exports_keep_operator_gate(tmp_path):
+    app = create_app(
+        Settings(
+            _env_file=None,
+            environment="test",
+            docs_dir=tmp_path,
+            operator_proxy_secret="synthetic-proxy-" + "x" * 32,
+        )
+    )
+    with TestClient(app) as client:
+        project = str(uuid4())
+        for path in (
+            f"/api/v1/projects/{project}/decisions",
+            f"/api/v1/projects/{project}/decisions.md",
+            f"/projects/{project}/decisions",
+        ):
+            assert client.get(path).status_code == 401
+        schema = client.get("/api/openapi.json").json()
+        assert {"get", "put"} <= schema["paths"]["/api/v1/projects/{project_id}/decisions"].keys()
+        config = schema["components"]["schemas"]["DevelopmentConfig"]["properties"]
+        assert config["parallel_developers"]["maximum"] == 5
+        assert config["cycle_delay_seconds"]["minimum"] == 0

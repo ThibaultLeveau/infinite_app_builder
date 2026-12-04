@@ -1,0 +1,16 @@
+{% extends 'base.html' %}{% from 'forms.html' import hidden %}
+{% block title %}Project decisions · {{ project.name }}{% endblock %}
+{% block actions %}{% endblock %}
+{% block main_class %}narrow{% endblock %}
+{% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span class="current-location">Decisions</span>{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Your project's direction.</h1><p class="muted">Your decisions take priority over agent suggestions. When requests conflict, the latest request wins.</p></div></div>
+<p><a href="/projects/{{ project.id }}/chats/new">Add a decision in a conversation</a> · <a href="/api/v1/projects/{{ project.id }}/decisions.md">Download DECISIONS.md</a></p>
+{% if request.query_params.get('saved') %}<div class="notice">Saved. Your updated direction applies to new work.</div>{% endif %}
+<form method="post">{{ hidden(csrf, request_key) }}<input type="hidden" name="version" value="{{ values.version }}">
+<div class="field"><label for="document">Current decisions · revision {{ values.version }}</label>
+<textarea id="document" name="document" rows="16" maxlength="60000" aria-describedby="decisions-help">{{ values.document }}</textarea>
+<p class="field-hint" id="decisions-help">Consolidate or replace your direction here. Previous revisions remain in the history. Up to 60 KB of text. The next verified release updates DECISIONS.md in the application repository.</p></div>
+<div class="form-actions"><button class="button primary" type="submit">Save decisions</button></div></form>
+<p class="inline-note">New decisions replace unpublished work in a running workflow. A release whose merge has already started finishes first. Paused and stopped workflows stay paused or stopped.</p>
+{% endblock %}

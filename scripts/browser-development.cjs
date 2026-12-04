@@ -27,6 +27,8 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     await page.goto(url);
     await page.getByLabel('Application folder on the SSH server').fill(ssh.config.base_path + '/browser-game');
     await page.getByLabel('Local application port').fill('18997');
+    await page.getByLabel('Simultaneous developers').fill('5');
+    await page.getByLabel('Seconds between completed cycles').fill('0');
     await page.getByLabel('Public HTTPS address').fill('https://synthetic.example.invalid');
     const saved = page.waitForResponse(r => r.url() === url && r.request().method() === 'POST');
     await page.getByRole('button', {name:'Save deployment settings'}).click();
@@ -36,6 +38,8 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     await page.getByRole('button', {name:'Pause workflow', exact:true}).waitFor();
     let response = await (await page.request.get(`${base}/api/v1/projects/${project.id}/development`)).json();
     assert.equal(response.loop.state, 'running');
+    assert.equal(response.loop.config.parallel_developers, 5);
+    assert.equal(response.loop.config.cycle_delay_seconds, 0);
     assert.equal(response.cycles.length, 0, 'HTTP must not schedule provider work');
     const fixture = spawnSync('uv', ['run', '--locked', 'python', 'tests/fixtures/development-browser.py', project.id],
       {encoding:'utf8', timeout:15000});
@@ -50,7 +54,8 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
       await evidence.focus();
       await page.keyboard.press('Enter');
       await page.getByText('Synthetic browser-only evidence.', {exact:true}).waitFor();
-      await page.screenshot({path:`${process.env.DEVLOOP_SCREENSHOTS}/development-${width}.png`,fullPage:true});
+      await page.evaluate(() => window.scrollTo(0,0));
+      await page.screenshot({path:`${process.env.DEVLOOP_SCREENSHOTS}/development-${width}.png`,fullPage:true,animations:'disabled'});
       if(width === 320) {
         await page.getByRole('button', {name:'Open navigation'}).click();
         await page.keyboard.press('Escape');

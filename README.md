@@ -18,13 +18,13 @@ and searchable documentation share a restrained, Codex-inspired design.
 isolated checks and bounded revisions in a live, inspectable graph. Pause, resume,
 cancel and configure global/project concurrency. Agents are deterministic;
 Git changes and subprocess evidence are real; draft publication is simulated.
-Chats still save messages without AI replies. Explicitly configured static application
+Project conversations save priority decisions (or notes), without invented AI replies. Explicitly configured static application
 workflows use real providers independently of fixture runs. See [agent workflows](docs/agent-workflows.md).
 
 **Five workflow templates** can be inspected and saved with a project's application
 objective: continuous improvement, feature delivery, bug repair, quality/tests and
 performance. They execute the issue-to-deployment path for explicitly configured static
-applications. Continuous improvement repeats bounded cycles until paused. See [workflow templates](docs/workflow-templates.md).
+applications. Continuous improvement repeats bounded cycles until paused, with an optional zero success delay and up to five independent developers. See [workflow templates](docs/workflow-templates.md).
 
 - [Workspace](https://dev.thibault-leveau.com) · [Hosted guides](https://dev.thibault-leveau.com/documentation/)
 - [Usage](docs/usage.md) · [API](docs/api.md) · [Technical guide](docs/technical.md)

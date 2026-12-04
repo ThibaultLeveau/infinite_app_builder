@@ -19,6 +19,7 @@ cleanup() {
 }
 trap cleanup EXIT
 "${compose[@]}" up --build -d --wait --wait-timeout 120
+uv run --locked python scripts/verify-codex-capacity.py "$("${compose[@]}" ps -q connector)"
 docker build -q -f Dockerfile.runner -t "local/devloop-runner:$project" .
 uv run --locked python scripts/prepare-runner-release.py "$runner_release"
 db_address=$(uv run --locked python -c 'from devloop.execution.docker import database_address; import sys; print(database_address(sys.argv[1]))' "$("${compose[@]}" ps -q db)")

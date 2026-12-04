@@ -7,11 +7,13 @@ from pathlib import PurePosixPath
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from devloop.agents.development import Development
 from devloop.storage.connections_models import Connection
+from devloop.storage.decisions import decision_context
 from devloop.storage.development_models import DevelopmentCycle as Cycle
 from devloop.storage.development_models import DevelopmentJob as Job
 from devloop.storage.development_models import DevelopmentLoop as Loop
-from devloop.storage.development_models import runner_occupied
+from devloop.storage.development_models import development_occupied
 from devloop.storage.models import LoopSettings, Project
 from devloop.storage.runs import OCCUPIED, db_time, lock_capacity
 from devloop.storage.runs_models import Attempt, Capacity, Run
@@ -40,6 +42,18 @@ def connections_match(session, config, project_id):
         if not connection or connection.status != "connected" or connection.version != version:
             return False
     return True
+
+
+def direction_changed(session, cycle):
+    pinned = cycle.context.get("operator_decisions", {}).get("version", 0)
+    if decision_context(session, cycle.project_id)["version"] == pinned:
+        return False
+    # The persisted merge authorization is the irreversible cut-over. Complete
+    # that release/reconciliation before applying a newer direction next cycle.
+    if cycle.context.get("merge"):
+        return False
+    merging = session.scalars(select(Job).where(Job.cycle_id == cycle.id, Job.stage == "merge"))
+    return not any(job.checkpoint.get("merge_attempted") for job in merging)
 
 
 class DevelopmentRepository:
@@ -190,7 +204,7 @@ class DevelopmentRepository:
                     ):
                         job.state = (
                             "reaping"
-                            if job.consumer == "runner" and job.state == "running"
+                            if job.consumer in ("runner", "codex") and job.state == "running"
                             else "cancelled"
                         )
             elif requested == "pause":
@@ -214,9 +228,9 @@ class DevelopmentRepository:
                 if requested == "start":
                     if loop.state != "stopped":
                         raise WorkspaceError("conflict", "This loop has already started.")
-                    if runner_occupied(session, project_id):
+                    if development_occupied(session, project_id):
                         raise WorkspaceError(
-                            "conflict", "Wait for the previous isolated job to be removed."
+                            "conflict", "Wait for the previous task cleanup to finish."
                         )
                     loop.next_cycle_at = clock
                 elif requested == "resume":
@@ -231,13 +245,9 @@ class DevelopmentRepository:
                         raise WorkspaceError(
                             "conflict", "Only an unexpired interrupted cycle can be reconciled."
                         )
-                    job = session.scalar(
-                        select(Job)
-                        .where(Job.cycle_id == current.id)
-                        .order_by(Job.sequence.desc())
-                        .limit(1)
-                    )
-                    if not job or job.state != "attention":
+                    jobs = list(session.scalars(select(Job).where(Job.cycle_id == current.id)))
+                    interrupted = [job for job in jobs if job.state == "attention"]
+                    if not interrupted or any(job.state in ("running", "reaping") for job in jobs):
                         raise WorkspaceError(
                             "conflict", "Wait for execution cleanup before reconciling."
                         )
@@ -249,7 +259,8 @@ class DevelopmentRepository:
                             "conflict",
                             "The cycle budget is exhausted. Stop it and start a fresh cycle.",
                         )
-                    job.state, job.owner, job.ready_at = "queued", None, clock
+                    for job in interrupted:
+                        job.state, job.owner, job.ready_at = "queued", None, clock
                     current.state, current.finished_at = "running", None
                 loop.state, loop.reason = "running", "Execution requested."
             loop.version += 1
@@ -271,15 +282,21 @@ class DevelopmentRepository:
         sequence = (
             session.scalar(select(func.max(Job.sequence)).where(Job.cycle_id == cycle.id)) or 0
         ) + 1
-        session.add(
-            Job(
-                cycle_id=cycle.id,
-                sequence=sequence,
-                stage=stage,
-                consumer=CONSUMERS[stage],
-                ready_at=db_time(session) + timedelta(seconds=delay),
-            )
+        tasks = (
+            cycle.context.get("partition", {}).get("tasks", [{}]) if stage == "develop" else [{}]
         )
+        for offset, task in enumerate(tasks):
+            session.add(
+                Job(
+                    cycle_id=cycle.id,
+                    sequence=sequence + offset,
+                    stage=stage,
+                    consumer=CONSUMERS[stage],
+                    batch=cycle.iteration,
+                    task=task,
+                    ready_at=db_time(session) + timedelta(seconds=delay),
+                )
+            )
         cycle.stage = stage
 
     def tick(self):
@@ -288,7 +305,7 @@ class DevelopmentRepository:
             for job in session.scalars(
                 select(Job).where(Job.state == "running", Job.lease_until <= clock)
             ):
-                job.state = "reaping" if job.consumer == "runner" else "attention"
+                job.state = "reaping" if job.consumer in ("runner", "codex") else "attention"
                 self.attention(
                     session,
                     require(session, Cycle, job.cycle_id),
@@ -305,9 +322,27 @@ class DevelopmentRepository:
                 ):
                     job.state = (
                         "reaping"
-                        if job.consumer == "runner" and job.state == "running"
+                        if job.consumer in ("runner", "codex") and job.state == "running"
                         else "attention"
                     )
+            for cycle in session.scalars(select(Cycle).where(Cycle.state == "running")):
+                if not direction_changed(session, cycle):
+                    continue
+                jobs = list(session.scalars(select(Job).where(Job.cycle_id == cycle.id)))
+                for job in jobs:
+                    if job.state == "queued":
+                        job.state, job.reason = (
+                            "cancelled",
+                            "Superseded by a newer operator decision.",
+                        )
+                if not any(job.state in ("running", "reaping") for job in jobs):
+                    cycle.state, cycle.reason, cycle.finished_at = (
+                        "cancelled",
+                        "Superseded by a newer operator decision.",
+                        clock,
+                    )
+                    require(session, Loop, cycle.project_id).next_cycle_at = clock
+            session.flush()
             for loop in session.scalars(
                 select(Loop).where(Loop.state == "running", Loop.next_cycle_at <= clock)
             ):
@@ -355,6 +390,8 @@ class DevelopmentRepository:
                     },
                     deadline=clock + timedelta(minutes=preferences.max_runtime_minutes),
                     context={
+                        "operator_decisions": decision_context(session, loop.project_id),
+                        "parallel_developers": loop.config.get("parallel_developers", 1),
                         "previous_cycles": [
                             {
                                 "number": p.number,
@@ -363,7 +400,7 @@ class DevelopmentRepository:
                                 "release": p.context.get("deploy"),
                             }
                             for p in previous
-                        ]
+                        ],
                     },
                 )
                 session.add(cycle)
@@ -388,16 +425,18 @@ class DevelopmentRepository:
                 .order_by(Job.ready_at, Job.created_at)
             ).all()
             for job, cycle, _loop in candidates:
+                if direction_changed(session, cycle):
+                    continue
                 if not connections_match(session, cycle.config, cycle.project_id):
                     job.state = "attention"
                     self.attention(
                         session, cycle, "A provider connection changed; execution was fenced."
                     )
                     continue
-                if consumer == "runner":
+                if consumer in ("runner", "codex"):
                     occupied = session.scalar(
                         select(func.count()).select_from(Attempt).where(Attempt.state.in_(OCCUPIED))
-                    ) + runner_occupied(session)
+                    ) + development_occupied(session)
                     if occupied >= session.get(Capacity, 1).maximum:
                         return None
                     local = session.scalar(
@@ -405,7 +444,7 @@ class DevelopmentRepository:
                         .select_from(Attempt)
                         .join(Run, Attempt.run_id == Run.id)
                         .where(Attempt.state.in_(OCCUPIED), Run.project_id == cycle.project_id)
-                    ) + runner_occupied(session, cycle.project_id)
+                    ) + development_occupied(session, cycle.project_id)
                     limits = require(session, LoopSettings, cycle.project_id)
                     if local >= limits.max_concurrency:
                         continue
@@ -417,6 +456,27 @@ class DevelopmentRepository:
                         job.state = "attention"
                         self.attention(session, cycle, "The cycle model budget was exhausted.")
                         continue
+                    running = list(
+                        session.scalars(
+                            select(Job).where(
+                                Job.cycle_id == cycle.id,
+                                Job.consumer == "codex",
+                                Job.state == "running",
+                            )
+                        )
+                    )
+                    reserved = sum(max(0, j.token_limit - j.tokens) for j in running)
+                    available = cycle.config["max_tokens"] - cycle.tokens - reserved
+                    queued = session.scalar(
+                        select(func.count())
+                        .select_from(Job)
+                        .where(
+                            Job.cycle_id == cycle.id, Job.consumer == "codex", Job.state == "queued"
+                        )
+                    )
+                    if available <= 0:
+                        continue
+                    job.token_limit = max(1, available // max(1, queued))
                     cycle.model_calls += 1
                     # Usage is cumulative per invocation. Earlier attempts remain charged
                     # to the cycle; a reconciled invocation starts its own counter at zero.
@@ -447,18 +507,21 @@ class DevelopmentRepository:
                 return False
             cycle = require(session, Cycle, job.cycle_id)
             loop = require(session, Loop, cycle.project_id)
-            if (
-                cycle.state != "running"
-                or loop.state not in ("running", "paused")
-                or cycle.deadline <= db_time(session)
-                or not connections_match(session, cycle.config, cycle.project_id)
-            ):
-                return False
             if tokens is not None:
                 if not isinstance(tokens, int) or tokens < job.tokens:
                     return False
                 cycle.tokens += tokens - job.tokens
                 job.tokens = tokens
+            if (
+                cycle.state != "running"
+                or loop.state not in ("running", "paused")
+                or cycle.deadline <= db_time(session)
+                or not connections_match(session, cycle.config, cycle.project_id)
+                or direction_changed(session, cycle)
+                or cycle.tokens > cycle.config["max_tokens"]
+                or (job.token_limit and job.tokens > job.token_limit)
+            ):
+                return False
             if checkpoint is not None:
                 job.checkpoint = checkpoint
             job.lease_until = db_time(session) + timedelta(seconds=LEASE_SECONDS)
@@ -474,10 +537,25 @@ class DevelopmentRepository:
             cycle = require(session, Cycle, job.cycle_id)
             loop = require(session, Loop, cycle.project_id)
             clock = db_time(session)
+            if direction_changed(session, cycle):
+                job.state, job.reason, job.finished_at = (
+                    "cancelled",
+                    "Superseded by a newer operator decision.",
+                    clock,
+                )
+                return False
+            if cycle.state != "running":
+                job.state, job.reason = (
+                    "attention",
+                    "A peer stage stopped; reconcile after all tasks finish.",
+                )
+                return False
             if (
                 reason
                 or not connections_match(session, cycle.config, cycle.project_id)
                 or cycle.deadline <= clock
+                or cycle.tokens > cycle.config["max_tokens"]
+                or (job.token_limit and job.tokens > job.token_limit)
             ):
                 job.state, job.reason = (
                     "attention",
@@ -488,6 +566,33 @@ class DevelopmentRepository:
             context = dict(cycle.context)
             try:
                 result = output["result"] if job.stage in MODEL_STEPS else output
+                if job.stage == "develop":
+                    change = Development.model_validate(result)
+                    if job.task and any(f.path not in job.task["paths"] for f in change.files):
+                        raise ValueError("Developer wrote outside its assignment")
+                    peers = list(
+                        session.scalars(
+                            select(Job)
+                            .where(
+                                Job.cycle_id == cycle.id,
+                                Job.stage == "develop",
+                                Job.batch == job.batch,
+                                Job.id != job.id,
+                            )
+                            .order_by(Job.sequence)
+                        )
+                    )
+                    job.output, job.state, job.finished_at = output, "succeeded", clock
+                    if any(peer.state != "succeeded" for peer in peers):
+                        return True
+                    changes = [
+                        Development.model_validate(peer.output["result"])
+                        for peer in sorted([*peers, job], key=lambda peer: peer.sequence)
+                    ]
+                    result = {
+                        "summary": "\n".join(c.summary for c in changes)[:2000],
+                        "files": [f.model_dump() for c in changes for f in c.files],
+                    }
                 transition = advance(
                     job.stage,
                     result,
@@ -506,7 +611,10 @@ class DevelopmentRepository:
             job.output, job.state, job.finished_at = output, "succeeded", clock
             cycle.context = context
             if transition.next_step:
-                if transition.next_step == "develop" and job.stage in ("verify", "review"):
+                if transition.next_step in ("develop", "partition") and job.stage in (
+                    "verify",
+                    "review",
+                ):
                     cycle.iteration += 1
                 self.queue(session, cycle, transition.next_step, transition.delay_seconds)
             else:
@@ -547,3 +655,34 @@ class DevelopmentRepository:
                 cycle = require(session, Cycle, job.cycle_id)
                 job.state = "cancelled" if cycle.state == "cancelled" else "attention"
                 job.reason = "Isolated job removed; execution capacity released."
+
+    def codex_cleaned(self, identity, owner, generation):
+        """Called only after the connector has terminated the complete subprocess group."""
+        with self.transaction() as session:
+            job = require(session, Job, identity)
+            if (
+                job.consumer == "codex"
+                and job.state == "reaping"
+                and job.owner == owner
+                and job.generation == generation
+            ):
+                cycle = require(session, Cycle, job.cycle_id)
+                job.state = "cancelled" if cycle.state == "cancelled" else "attention"
+                job.reason = "Codex process cleanup confirmed; capacity released."
+
+    def recover_codex(self, owner):
+        """New connector owns the volume lock inherited by all prior Codex children."""
+        with self.transaction() as session:
+            for job in session.scalars(
+                select(Job).where(
+                    Job.consumer == "codex",
+                    Job.state.in_(("running", "reaping")),
+                    Job.owner != owner,
+                )
+            ):
+                cycle = require(session, Cycle, job.cycle_id)
+                job.state = "cancelled" if cycle.state == "cancelled" else "attention"
+                if cycle.state != "cancelled":
+                    self.attention(
+                        session, cycle, "The connector restarted; reconcile interrupted tasks."
+                    )

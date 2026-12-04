@@ -132,3 +132,20 @@ class Mutation(Base):
     fingerprint: Mapped[str] = mapped_column(String(64))
     result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ProjectDecision(Identity, Base):
+    __tablename__ = "project_decisions"
+    __table_args__ = (
+        UniqueConstraint("project_id", "version"),
+        CheckConstraint("version >= 1"),
+        CheckConstraint("octet_length(document) <= 60000"),
+    )
+    project_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("projects.id"), index=True
+    )
+    version: Mapped[int] = mapped_column()
+    document: Mapped[str] = mapped_column(Text)
+    message_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("messages.id"), unique=True
+    )

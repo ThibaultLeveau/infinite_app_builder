@@ -118,8 +118,9 @@ must be explicitly selected and must not silently activate saved preferences.
 
 ## Connection lifecycle
 
-The connection service serializes short PostgreSQL transitions, processes one
-operation per provider, renews leases and fences late results with generations.
+The connection service serializes short PostgreSQL transitions, keeps setup
+exclusive per provider, supports up to five development turns, and renews leases.
+Generation checks fence late results.
 An exclusive credential-volume lock prevents duplicate services from sharing
 provider state. External I/O never holds a database transaction. Sign-in challenges
 expire; cancelled/interrupted work never becomes a verified connection.
@@ -161,3 +162,10 @@ immutable releases and a fixed loopback static server; a preconfigured Unix sock
 can connect a containerized proxy. Proxy/DNS changes are operator provisioning,
 never model-selected commands. A saved previous release supports rollback. See
 [workflow templates](workflow-templates.md) for boundaries and recovery behavior.
+
+[ADR 008](decisions/008-parallel-decisions.md) extends the same cycle with up to
+five independent developer jobs, disjoint file ownership and deterministic
+aggregation before the serialized release. Operator decision revisions live in
+PostgreSQL and fence obsolete work; the target's `DECISIONS.md` is a generated
+artifact. This changes neither the credential owners nor the execution/deployment
+boundaries. Codex and runner work share the existing capacity lock and limits.

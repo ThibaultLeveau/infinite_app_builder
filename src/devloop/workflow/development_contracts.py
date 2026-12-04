@@ -19,7 +19,8 @@ class DevelopmentConfig(Input):
     proxy_socket: str = Field(default="", max_length=100)
     max_model_calls: int = Field(default=20, ge=4, le=100)
     max_tokens: int = Field(default=200000, ge=1000, le=1000000)
-    cycle_delay_seconds: int = Field(default=15, ge=5, le=3600)
+    parallel_developers: int = Field(default=1, ge=1, le=5)
+    cycle_delay_seconds: int = Field(default=0, ge=0, le=3600)
     idle_minutes: int = Field(default=30, ge=5, le=10080)
 
     @field_validator("directory")
@@ -91,6 +92,8 @@ class DevelopmentJobView(BaseModel):
     consumer: Literal["github", "codex", "runner", "ssh"]
     state: Literal["queued", "running", "reaping", "succeeded", "attention", "cancelled"]
     generation: int
+    batch: int
+    task: dict
     tokens: int
     reason: str
     ready_at: datetime

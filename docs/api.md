@@ -450,7 +450,8 @@ configuration = write(
         "proxy_socket": "",
         "max_model_calls": 20,
         "max_tokens": 200000,
-        "cycle_delay_seconds": 15,
+        "parallel_developers": 5,
+        "cycle_delay_seconds": 0,
         "idle_minutes": 30,
     },
     str(uuid.uuid4()),
@@ -473,7 +474,7 @@ return 422/409 with an authored error. The directory must be a separate canonica
 child of the connected SSH workspace; DevLoop and hidden paths are forbidden.
 Ports are 1024–65535; public origins are separate HTTPS origins without credentials,
 paths or queries. Optional proxy sockets end in `.sock` and require preprovisioning.
-Model calls are 4–100, reported tokens 1,000–1,000,000, cycle delay 5–3,600 seconds,
+Model calls are 4–100, reported tokens 1,000–1,000,000, parallel developers 1–5, cycle delay 0–3,600 seconds,
 and idle delay 5–10,080 minutes. Connection generations, repository identity and
 configured model are captured by the server, not accepted from clients.
 
@@ -496,3 +497,45 @@ project and start action. Legacy loop preferences retain `execution_enabled=fals
 because saving them itself never enables work. See [workflow templates](workflow-templates.md)
 and [deployment](deployment.md#static-application-release-recipe) for the fixed
 recipe, isolation and operational requirements.
+
+## Project decisions and parallel developers
+
+`POST /api/v1/projects/{id}/chats` and `POST /api/v1/chats/{id}/messages` accept
+`is_decision` (boolean, default `true`). The message and operator decision revision
+commit with the same idempotency receipt. Set it to `false` for a note. Existing
+messages are not retroactively made decisions. Message responses expose
+`is_decision`. Every operator decision outranks analysis suggestions; the latest
+request resolves conflicts. Saving does not start execution.
+
+- `GET /api/v1/projects/{id}/decisions` returns `project_id`, `version`, `document`
+  and generated `markdown` (version zero and empty content if none).
+- `PUT /api/v1/projects/{id}/decisions` accepts `{"version": 2, "document": "Use a third-person 3D camera."}`
+  with `Idempotency-Key`. It replaces the current document, retaining previous
+  revisions. Stale versions return 409. Documents are bounded to 60,000 UTF-8 bytes;
+  oversized appended requests return 422 and preserve the original document.
+- `GET /api/v1/projects/{id}/decisions.md` downloads the current Markdown as
+  `DECISIONS.md`. All three routes require operator access; normal CSRF/origin
+  requirements apply to browser writes.
+
+Development configuration additionally accepts `parallel_developers` (1–5,
+legacy/new default 1) and `cycle_delay_seconds` (0–3600, new default 0). Example:
+
+```json
+{
+  "version": 3,
+  "directory": "/srv/apps/example-game",
+  "port": 18930,
+  "parallel_developers": 5,
+  "cycle_delay_seconds": 0,
+  "max_model_calls": 40,
+  "max_tokens": 500000
+}
+```
+
+This uses the existing stopped-only `PUT /api/v1/projects/{id}/development`.
+Project and global concurrency still constrain actual active jobs. Development
+snapshots show each job's `batch` and `task` (title, instruction and owned paths),
+with its real state. Decisions are pinned per cycle; a newer revision blocks
+obsolete claims/publication except an already checkpointed merge, which is
+finished/reconciled before the next cycle. No security or release gate is delegated
+to the model or changed by a conversation.

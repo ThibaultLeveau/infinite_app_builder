@@ -240,8 +240,10 @@ GitHub publisher (ID 2). Foreign keys and status/kind
 constraints enforce the allowed state space; all mutations reuse atomic receipts.
 An advisory transaction lock serializes short connection transitions. Provider
 I/O runs outside those transactions. One credential-volume file lock permits one
-service; two connector threads allow one operation per Codex/SSH provider; one publisher
-thread serializes GitHub setup and publishing. Expired leases
+service. Provider setup allows one operation per Codex/SSH provider and is
+exclusive with that provider’s development tasks. Six connector threads support
+five Codex development turns and one SSH operation. One publisher thread
+serializes GitHub setup and publishing. Expired leases
 become retryable errors, never automatic sign-in or successful evidence.
 
 Login challenges expire after at most 15 minutes; general status responses omit
@@ -451,3 +453,55 @@ schema and credential generation; verify external GitHub/server state and
 reconcile interrupted writes before resuming. Never downgrade 0008 in production:
 it drops execution/release history. Prefer a forward migration or a reviewed full
 backup restoration while all consumers are stopped.
+
+## Parallel development and operator decisions
+
+Migration `0009_parallel_decisions` adds immutable `project_decisions` revisions
+(unique project/version and optional source message, 60,000 UTF-8 bytes per current
+document) and development job `batch`, `task`, and `token_limit` columns. Defaults
+preserve legacy jobs and existing saved deployment configurations. The PostgreSQL
+archive includes every revision and the full source message; retention is indefinite.
+Consolidating a document creates a revision instead of deleting history. Restore
+checks compare the new table count too. Never downgrade 0009 on a live database:
+it removes decisions and task ownership evidence. Restore a matching release and
+backup with all consumers stopped, or prefer a forward fix.
+
+`parallel_developers` accepts 1–5. The connector has five Codex slots plus one SSH
+slot, inside the existing service and credential volume. The connector keeps its
+768 MiB memory limit and allows 256 tasks/threads: five pinned app-server processes
+exceed the former 128-task limit. Smoke initializes all five concurrently without
+credentials or network, under the actual configured container limits. Development reads the
+managed account without forcing parallel token refreshes; app-server retains
+normal authentication renewal. See the [account/read contract](https://learn.chatgpt.com/docs/app-server#1-check-auth-state). Provider setup remains
+exclusive with its provider's work. The capacity singleton serializes Codex and
+runner claims against global/project limits and occupied fixture attempts. A
+partition has disjoint exact file paths and shared interfaces. Developers see the
+same candidate and their assignment; out-of-scope writes fail. Only the complete
+batch advances to combined checks/review/publication. Failed peers cannot revive
+a stopped cycle, and reconciliation retains successful peers and retries failed
+assignments within the original budgets.
+
+Model claims reserve a share of the remaining token budget, excluding running
+reservations. Every usage notification charges the cycle, including an overrun;
+an overrun cancels acceptance. Provider notifications are retrospective, so the
+reported total may exceed the cap before cancellation; no further work is authorized.
+The connector terminates each Codex process group before confirming cleanup.
+Cancelled/expired tasks retain capacity until confirmed cleanup. Codex subprocesses
+inherit the service-volume lock; a new connector holding it can reconcile old
+ownership without overlapping surviving processes.
+
+All role contexts include the exact operator decision revision. New decisions
+fence unpublished work at claim/progress/result boundaries under the shared lock.
+The persisted `merge_attempted` authorization is the cut-over: finish/reconcile
+that release first, then capture new decisions. Already sent provider calls cannot
+be undone. Saving a decision wakes an already running idle loop but never starts
+a stopped or paused loop. `DECISIONS.md` is generated from PostgreSQL before tests
+and included in the tested digest and published tree. Its model modification is
+rejected. If analysis proposes idling while the file is stale, synchronization
+still proceeds through normal checks and release gates.
+
+`cycle_delay_seconds=0` removes the artificial success cooldown (default for new
+configurations). The worker's normal poll and real stage durations still apply.
+Idle and failure behavior remains unchanged. Static Chromium enables SwiftShader
+software WebGL with `--use-angle=swiftshader --enable-unsafe-swiftshader`; no host
+GPU/device, network, mount, credential or Docker socket is exposed to targets.

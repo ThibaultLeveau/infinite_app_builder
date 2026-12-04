@@ -29,7 +29,8 @@ saving. **Development** configures the target and explicitly starts execution.
    HTTPS origin. The folder must be a separate child of the verified SSH workspace.
    Provision DNS/proxy routing and a lingering systemd user manager first; see
    [deployment](deployment.md#static-application-release-recipe).
-6. Set model-call/token limits, the delay between completed cycles and idle backoff.
+6. Set one to five simultaneous developers, model-call/token limits, the delay
+   between completed cycles (zero for immediate repetition), and idle backoff.
    Saving these settings starts no work. **Start workflow** explicitly permits
    real issues, commits, PRs, protected merges and deployment to this target.
 
@@ -43,11 +44,13 @@ one fixed README initial commit so subsequent changes can use branches and PRs.
 ## How a cycle works
 
 ```text
-Saved objective and limits + pinned repository revision
+Operator decisions + saved objective and limits + pinned repository revision
   → Codex orchestrator plans the cycle
   → Codex analysis selects a justified feature/fix
   → trusted publisher creates a real issue and branch
-  → Codex development returns validated text changes
+  → partition into disjoint file assignments when parallel developers are enabled
+  → one to five Codex developers return validated text changes
+  → combine changes and generate the authoritative DECISIONS.md
   → isolated JavaScript tests and browser checks
   → Codex review of source and verification evidence
   → publisher creates a PR from the verified candidate

@@ -228,6 +228,7 @@ def new_chat(project_id: UUID, request: Request, service: Service, folder: UUID 
 
 @router.post("/projects/{project_id}/chats/new")
 def create_chat(project_id: UUID, request: Request, form: Submission, service: Service):
+    form["is_decision"] = form.get("is_decision") == "on"
     return submit(
         request,
         form,
@@ -254,6 +255,7 @@ def chat_page(chat_id: UUID, request: Request, service: Service):
 
 @router.post("/chats/{chat_id}/messages")
 def create_message(chat_id: UUID, request: Request, form: Submission, service: Service):
+    form["is_decision"] = form.get("is_decision") == "on"
     chat = service.chat(chat_id)
     return submit(
         request,
@@ -366,4 +368,27 @@ def save_integration(kind: c.Kind, request: Request, form: Submission, service: 
         integrations=service.integrations(),
         section="settings",
         opened=kind,
+    )
+
+
+@router.get("/projects/{project_id}/decisions")
+def decisions_page(project_id: UUID, request: Request, service: Service):
+    return render(
+        request,
+        "decisions.html",
+        values=service.decisions(project_id).model_dump(),
+        **project_context(service, project_id),
+    )
+
+
+@router.post("/projects/{project_id}/decisions")
+def decisions_save(project_id: UUID, request: Request, form: Submission, service: Service):
+    return submit(
+        request,
+        form,
+        c.DecisionsInput,
+        lambda data, key: service.save_decisions(project_id, data, key),
+        lambda _: f"/projects/{project_id}/decisions?saved=1",
+        "decisions.html",
+        **project_context(service, project_id),
     )

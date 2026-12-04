@@ -7,7 +7,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from devloop.storage.development_models import runner_occupied
+from devloop.storage.development_models import development_occupied
 from devloop.storage.models import LoopSettings, Project
 from devloop.storage.runs_models import (
     Attempt,
@@ -146,7 +146,7 @@ class RunRepository:
             "occupied": session.scalar(
                 select(func.count()).select_from(Attempt).where(Attempt.state.in_(OCCUPIED))
             )
-            + runner_occupied(session),
+            + development_occupied(session),
             **{f"{kind}_online": kind in alive for kind in ("worker", "runner", "publisher")},
         }
 
@@ -277,7 +277,7 @@ class RunRepository:
             clock = db_time(session)
             capacity = session.get(Capacity, 1)
             active = list(session.scalars(select(Attempt).where(Attempt.state.in_(OCCUPIED))))
-            if len(active) + runner_occupied(session) >= capacity.maximum:
+            if len(active) + development_occupied(session) >= capacity.maximum:
                 return None
             active_runs = {a.run_id for a in active}
             run_projects = (
@@ -304,7 +304,7 @@ class RunRepository:
                 maximum = limits.max_concurrency if limits else 2
                 if (
                     sum(run_projects.get(a.run_id) == run.project_id for a in active)
-                    + runner_occupied(session, run.project_id)
+                    + development_occupied(session, run.project_id)
                 ) >= maximum:
                     continue
                 prerequisites = list(

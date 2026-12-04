@@ -4,6 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request, Security
+from fastapi.responses import PlainTextResponse
 from fastapi.security import APIKeyHeader
 
 from devloop.storage.workspace import WorkspaceError
@@ -156,3 +157,32 @@ def save_integration(kind: c.Kind, data: c.IntegrationInput, key: RequestKey, se
     if kind != data.kind:
         raise WorkspaceError("invalid_input", "The profile kind must match its URL.")
     return service.save_integration(data, key)
+
+
+@router.get(
+    "/projects/{project_id}/decisions", response_model=c.DecisionsView, tags=["Project decisions"]
+)
+def decisions(project_id: UUID, service: Service):
+    """Current operator document and revision. Latest operator requests override analysis."""
+    return service.decisions(project_id)
+
+
+@router.put(
+    "/projects/{project_id}/decisions", response_model=c.DecisionsView, tags=["Project decisions"]
+)
+def save_decisions(project_id: UUID, data: c.DecisionsInput, key: RequestKey, service: Service):
+    """Replace/consolidate the current document; prior revisions remain in PostgreSQL."""
+    return service.save_decisions(project_id, data, key)
+
+
+@router.get(
+    "/projects/{project_id}/decisions.md",
+    response_class=PlainTextResponse,
+    tags=["Project decisions"],
+)
+def decisions_file(project_id: UUID, service: Service):
+    """Download the authoritative Markdown included in the next verified target release."""
+    return PlainTextResponse(
+        service.decisions(project_id).markdown,
+        headers={"Content-Disposition": 'attachment; filename="DECISIONS.md"'},
+    )
