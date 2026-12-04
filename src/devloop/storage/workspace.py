@@ -167,16 +167,24 @@ class WorkspaceRepository:
 
     def create_chat(self, project_id: str, data: dict, key: str) -> dict:
         def action(session):
+            from devloop.storage.decisions import save_decision
+            from devloop.storage.runs import lock_capacity
+
+            lock_capacity(session)
             require(session, Project, project_id, lock=True)
             check_folder(session, project_id, data["folder_id"])
             row = Chat(project_id=project_id, folder_id=data["folder_id"], title=data["title"])
             session.add(row)
             session.flush()
-            session.add(Message(chat_id=row.id, body=data["message"]))
+            message = Message(chat_id=row.id, body=data["message"])
+            session.add(message)
             session.flush()
+            if data.get("is_decision", True):
+                save_decision(session, project_id, message.body, message_id=message.id)
             return record(row)
 
-        return self.mutate(key, f"chat:{project_id}", data, action)
+        payload = {k: v for k, v in data.items() if not (k == "is_decision" and v is True)}
+        return self.mutate(key, f"chat:{project_id}", payload, action)
 
     def update_chat(self, identity: str, data: dict, key: str) -> dict:
         def action(session):
@@ -192,28 +200,58 @@ class WorkspaceRepository:
         return self.mutate(key, f"chat-update:{identity}", data, action)
 
     def messages(self, chat_id: str) -> list[dict]:
+        from devloop.storage.models import ProjectDecision
+
         with Session(self.engine) as session:
             require(session, Chat, chat_id)
+            rows = session.execute(
+                select(Message, ProjectDecision.id)
+                .outerjoin(ProjectDecision, ProjectDecision.message_id == Message.id)
+                .where(Message.chat_id == chat_id)
+                .order_by(Message.created_at, Message.id)
+            )
             return [
-                record(row)
-                for row in session.scalars(
-                    select(Message)
-                    .where(Message.chat_id == chat_id)
-                    .order_by(Message.created_at, Message.id)
-                )
+                {**record(row), "is_decision": decision_id is not None} for row, decision_id in rows
             ]
 
     def create_message(self, chat_id: str, data: dict, key: str) -> dict:
         def action(session):
+            from devloop.storage.decisions import save_decision
+            from devloop.storage.runs import lock_capacity
+
+            lock_capacity(session)
             chat = require(session, Chat, chat_id, lock=True)
             chat.updated_at = now()
             chat.version += 1
             row = Message(chat_id=chat_id, body=data["body"])
             session.add(row)
             session.flush()
-            return record(row)
+            if data.get("is_decision", True):
+                require(session, Project, chat.project_id, lock=True)
+                save_decision(session, chat.project_id, row.body, message_id=row.id)
+            return {**record(row), "is_decision": data.get("is_decision", True)}
 
-        return self.mutate(key, f"message:{chat_id}", data, action)
+        payload = {k: v for k, v in data.items() if not (k == "is_decision" and v is True)}
+        return self.mutate(key, f"message:{chat_id}", payload, action)
+
+    def decisions(self, project_id: str) -> dict:
+        from devloop.storage.decisions import decision_context
+
+        with Session(self.engine) as session:
+            require(session, Project, project_id)
+            return {"project_id": project_id, **decision_context(session, project_id)}
+
+    def save_decisions(self, project_id: str, data: dict, key: str) -> dict:
+        from devloop.storage.decisions import decision_context, save_decision
+        from devloop.storage.runs import lock_capacity
+
+        def action(session):
+            lock_capacity(session)
+            require(session, Project, project_id, lock=True)
+            save_decision(session, project_id, data["document"], version=data["version"])
+            return {"project_id": project_id, **decision_context(session, project_id)}
+
+        return self.mutate(key, f"decisions:{project_id}", data, action)
 
     def loop(self, project_id: str) -> dict | None:
         with Session(self.engine) as session:

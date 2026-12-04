@@ -51,9 +51,9 @@ choose **Start chat**. The first message supplies the initial title. Use
 conversation settings to rename the chat or move it to another folder in the
 same project. Choose **Save message** to append more context.
 
-**Chats save your messages only.** No assistant reply is generated, and no command
-runs on your computer or remote host. The composer and conversation status state
-this explicitly. Reloading or restarting the application preserves saved messages.
+**Chats save operator decisions by default**, or notes when the decision option is
+unchecked. Decisions guide an already running workflow. No assistant reply is
+generated, and saving never starts a stopped workflow. Reloading or restarting the application preserves saved messages.
 Message timestamps are displayed in UTC. Enter plain text; HTML is escaped.
 
 Forms protect against duplicate submission. Retrying the same action with the
@@ -81,7 +81,7 @@ Open a project’s **Loop settings**. Save:
 - Manual or interval cadence, with an interval from 5 minutes to 7 days.
 - A limit of 1–100 iterations per run and 1–480 minutes per run.
 - Whether the preferred policy is to stop after a failed check.
-- Maximum concurrent jobs (1–16), enforced across all fixture runs in this project.
+- Maximum concurrent jobs (1–16), enforced across fixture attempts, Codex turns and static checks in this project.
 
 **Save loop settings** starts no work. Project concurrency applies immediately to
 future claims. Application development captures the objective, instruction,
@@ -162,7 +162,7 @@ owned by the shared infrastructure.
 | Save asks you to reload | CSRF token expired, origin differs from the canonical URL, or another tab changed the record |
 | Name is already used | Choose a different project/folder name; matching ignores case |
 | Connection needs attention | Follow the specific next step in Settings; see [connection recovery](integrations.md#review-and-recovery) |
-| Chat has no AI reply | Expected: this release saves messages only |
+| Chat has no AI reply | Expected: decisions guide development without an AI chat reply |
 | Loop settings save but nothing runs | Choose Development → Start workflow for the configured static target, or Workflows → New fixture run for the bundled demo |
 | Runner unavailable / jobs queued | Start `make demo` locally or inspect the hosted runner service; queued time still consumes the deadline |
 | Graph says Disconnected | The saved snapshot remains visible; reconnect restores authoritative state |
@@ -172,3 +172,27 @@ owned by the shared infrastructure.
 
 See [deployment](deployment.md) for recovery and [next steps](next-steps.md) for the
 remaining implementation boundaries.
+
+## Change a project's direction
+
+Open a project conversation and describe the direction you want. **Save as a
+project decision** is checked by default. Saving appends that exact request to
+the project's decisions; newer requests take priority over conflicting older
+requests and agent analysis. Decisions are sent to the connected model and published in the application’s
+`DECISIONS.md`. Uncheck it to keep a note in the workspace that does not guide work.
+No assistant reply is invented, and saving never starts a stopped workflow.
+
+Open **Decisions** from the project or conversation to review, consolidate or
+download `DECISIONS.md`. Replacing the document retains its prior revisions.
+The next checked release includes the file in the application repository. A
+running workflow discards obsolete unpublished work and starts with your new
+direction once running tasks settle. A merge already authorized finishes first;
+paused/stopped workflows remain paused/stopped.
+
+In **Development**, stop the workflow to edit its deployment settings, choose
+**Simultaneous developers** from one to five, and set **Seconds between completed
+cycles** to **0** for immediate repetition. Raise the project concurrency in
+**Loop settings** and the global limit in **Workflows → Capacity** to allow five
+concurrent tasks. Each developer owns separate files; their combined change must
+pass tests, review and release checks. Capacity, provider latency, real checks,
+idle backoff and failure reconciliation still take time.

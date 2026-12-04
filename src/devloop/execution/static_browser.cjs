@@ -23,7 +23,7 @@ const assert = require('node:assert/strict');
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({executablePath:'/usr/bin/chromium',
-    args:['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu']});
+    args:['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
   const images = [];
   try {
     for (const width of [320, 768, 1440]) {

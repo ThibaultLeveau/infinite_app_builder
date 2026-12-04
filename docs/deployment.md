@@ -462,3 +462,21 @@ Keep current and previous releases. Old releases are retained until an operator
 archives them; back up the target releases/configuration separately from DevLoop's
 PostgreSQL and credential volumes. Rebuild source from Git only after verifying
 the recorded merge revision and release digest.
+
+## Parallel development and decisions upgrade
+
+Issue #23 adds migration `0009_parallel_decisions`, preserving existing messages,
+connection credentials, cycles and job evidence. Use the normal validated-main
+`make deploy` procedure and protected database/credential backups. The database
+backup now includes `project_decisions` and job assignment/token reservations;
+never downgrade this migration on production. No new service, volume, port or
+proxy change is needed. Verify schema 0009, all process revisions and protected
+conversation/decisions/Markdown/development routes. Existing loops retain their
+saved concurrency and delay until explicitly reconfigured while stopped.
+
+The connector supports five concurrent Codex turns plus SSH; project/global
+capacity limits must also allow five. After restart it must acquire the protected
+volume lock before reconciling prior Codex ownership. The lock is inherited by
+Codex children, preventing overlapping credential consumers after a parent crash.
+Do not release occupied slots manually to bypass cleanup. Target execution stays
+inside disposable containers; the browser adds software WebGL without a host GPU.

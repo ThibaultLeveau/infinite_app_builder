@@ -19,7 +19,6 @@ from devloop.storage.database import make_engine
 from devloop.storage.development import DevelopmentRepository
 from devloop.storage.development_models import DevelopmentCycle as Cycle
 from devloop.storage.development_models import DevelopmentJob as Job
-from devloop.storage.development_models import DevelopmentLoop as Loop
 from devloop.storage.runs import RunRepository, db_time
 from devloop.storage.runs_models import Capacity
 from devloop.storage.workspace import WorkspaceError, WorkspaceRepository
@@ -84,6 +83,16 @@ def context(monkeypatch):
     repo.action(project, {"version": current["version"], "action": "stop"}, str(uuid4()))
     for identity in repo.runner_ids(reaping=True):
         repo.cleaned(identity)
+    with Session(engine) as session:
+        codex = list(
+            session.scalars(
+                select(Job)
+                .join(Cycle)
+                .where(Cycle.project_id == project, Job.consumer == "codex", Job.state == "reaping")
+            )
+        )
+        for job in codex:
+            repo.codex_cleaned(job.id, job.owner, job.generation)
     engine.dispose()
 
 
@@ -174,10 +183,7 @@ def test_two_cycles_restart_pause_and_idempotent_start(context):
     deploy = to_stage(repo, "deploy")
     assert finish(repo, deploy, output(deploy))
     repo.tick()
-    assert len(repo.snapshot(project)["cycles"]) == 1  # bounded repeat delay
-    with Session(engine) as session, session.begin():
-        session.get(Loop, project).next_cycle_at = db_time(session) - timedelta(seconds=1)
-    repo.tick()
+    assert len(repo.snapshot(project)["cycles"]) == 2  # no artificial success delay
     second = to_stage(repo, "analyse")
     assert second["cycle"]["number"] == 2
     assert second["cycle"]["context"]["previous_cycles"][0]["state"] == "succeeded"
@@ -350,3 +356,210 @@ def test_http_config_controls_and_html_share_persistence_and_csrf(context, tmp_p
         assert "Resume workflow" in client.get(form_path + "/progress").text
         headers["Idempotency-Key"] = str(uuid4())
         assert client.post(path + "/actions", headers=headers, json=data).status_code == 409
+
+
+def parallel_setup(engine, repo, project):
+    from devloop.storage.models import LoopSettings
+
+    with Session(engine) as session, session.begin():
+        session.get(Capacity, 1).maximum = 5
+        session.get(LoopSettings, project).max_concurrency = 5
+    loop = repo.snapshot(project)["loop"]
+    repo.save_config(
+        project,
+        DevelopmentConfig(
+            version=loop["version"],
+            directory="/srv/synthetic/game",
+            port=18999,
+            parallel_developers=5,
+        ).model_dump(),
+        str(uuid4()),
+    )
+    action(repo, project, "start")
+    repo.tick()
+    partition = to_stage(repo, "partition")
+    files = {
+        **FILES,
+        "scene.mjs": "export const scene = 1;",
+        "style.css": "main {color:black}",
+        "controls.mjs": "export const controls = [];",
+    }
+    tasks = [
+        {"title": path, "instruction": "Implement assigned file", "paths": [path]} for path in files
+    ]
+    assert finish(
+        repo, partition, {"result": {"interfaces": "Independent fixture files", "tasks": tasks}}
+    )
+    return files
+
+
+def test_five_real_connector_tasks_overlap_and_aggregate_once(context):
+    from threading import Event
+    from types import SimpleNamespace
+
+    from devloop.connector import submit_work
+
+    engine, repo, project = context
+    files = parallel_setup(engine, repo, project)
+    ready, release = Event(), Event()
+    started = []
+
+    def generate(role, instructions, context, model, budget, progress):
+        started.append(context["developer_task"]["paths"][0])
+        if len(started) == 5:
+            ready.set()
+        assert release.wait(10)
+        progress.model_usage(20)
+        path = context["developer_task"]["paths"][0]
+        return {"result": {"summary": path, "files": [{"path": path, "content": files[path]}]}}
+
+    providers = {"codex": SimpleNamespace(generate=generate)}
+    futures = []
+    try:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            submit_work(
+                pool,
+                futures,
+                providers,
+                providers,
+                SimpleNamespace(claim=lambda *_: None),
+                repo,
+                "parallel-connector",
+                Event(),
+            )
+            try:
+                assert ready.wait(10), started
+                assert len(futures) == 5
+                snap = repo.snapshot(project)
+                active = [j for j in snap["cycles"][0]["jobs"] if j["state"] == "running"]
+                assert len(active) == 5
+                assert len({j["task"]["title"] for j in active}) == 5
+                assert RunRepository(engine).capacity()["occupied"] == 5
+                assert repo.claim("codex", "sixth") is None
+                assert sum(j["token_limit"] for j in active) <= snap["loop"]["config"]["max_tokens"]
+            finally:
+                release.set()
+            for future, *_ in futures:
+                future.result(timeout=10)
+    finally:
+        release.set()
+    verification = repo.claim("runner", "verify-combined")
+    assert verification and verification["cycle"]["context"]["candidate"] == files
+    assert verification["cycle"]["tokens"] == 100
+    assert (
+        len([j for j in repo.snapshot(project)["cycles"][0]["jobs"] if j["stage"] == "verify"]) == 1
+    )
+    assert finish(
+        repo,
+        verification,
+        {
+            **output(verification),
+            "source_digest": digest(files),
+        },
+        cleaned=True,
+    )
+
+
+def test_new_conversation_decision_fences_pending_publication_and_pins_next_cycle(context):
+    engine, repo, project = context
+    workspace = WorkspaceRepository(engine)
+    action(repo, project, "start")
+    repo.tick()
+    review = to_stage(repo, "review")
+    key = str(uuid4())
+    payload = {"folder_id": None, "title": "3D direction", "message": "Third-person 3D garden"}
+    chat = workspace.create_chat(project, payload, key)
+    assert workspace.create_chat(project, payload, key) == chat
+    assert workspace.decisions(project)["version"] == 1
+    assert not repo.progress(
+        review["job"]["id"], review["job"]["owner"], review["job"]["generation"]
+    )
+    assert not finish(repo, review, output(review))
+    assert repo.claim("github", "obsolete-publisher") is None
+    repo.tick()
+    snap = repo.snapshot(project)
+    assert snap["cycles"][1]["state"] == "cancelled"
+    assert snap["cycles"][0]["context"]["operator_decisions"]["version"] == 1
+    assert "Third-person 3D" in snap["cycles"][0]["context"]["operator_decisions"]["markdown"]
+    workspace.create_message(
+        chat["id"], {"body": "This is only a note", "is_decision": False}, str(uuid4())
+    )
+    assert workspace.decisions(project)["version"] == 1
+    workspace.create_message(chat["id"], {"body": "Prefer a warm evening light"}, str(uuid4()))
+    document = workspace.decisions(project)
+    assert document["version"] == 2 and "Third-person 3D" in document["markdown"]
+    with pytest.raises(WorkspaceError, match="changed"):
+        workspace.save_decisions(project, {"version": 1, "document": "stale"}, str(uuid4()))
+    workspace.save_decisions(
+        project, {"version": 2, "document": "Consolidated 3D direction"}, str(uuid4())
+    )
+    from devloop.storage.models import ProjectDecision
+
+    with Session(engine) as session:
+        rows = list(
+            session.scalars(select(ProjectDecision).where(ProjectDecision.project_id == project))
+        )
+        assert len(rows) == 3
+        assert rows[0].document != "Consolidated 3D direction"
+
+
+def test_new_decision_does_not_abandon_an_already_authorized_merge(context):
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    merge = to_stage(repo, "merge")
+    job = merge["job"]
+    assert repo.progress(
+        job["id"], job["owner"], job["generation"], checkpoint={"merge_attempted": True}
+    )
+    WorkspaceRepository(engine).save_decisions(
+        project, {"version": 0, "document": "New direction"}, str(uuid4())
+    )
+    assert finish(repo, merge, output(merge))
+    deploy = repo.claim("ssh", "finish-release")
+    assert deploy and finish(repo, deploy, output(deploy))
+    repo.tick()
+    assert repo.snapshot(project)["cycles"][0]["context"]["operator_decisions"]["version"] == 1
+
+
+def test_parallel_capacity_and_stop_hold_slots_until_codex_cleanup(context):
+    from devloop.storage.models import LoopSettings
+
+    engine, repo, project = context
+    parallel_setup(engine, repo, project)
+    with Session(engine) as session, session.begin():
+        session.get(LoopSettings, project).max_concurrency = 2
+    first, second = repo.claim("codex", "owner"), repo.claim("codex", "owner")
+    assert first and second
+    assert repo.claim("codex", "third") is None  # Three assignments remain queued.
+    action(repo, project, "stop")
+    assert RunRepository(engine).capacity()["occupied"] == 2
+    for claim in (first, second):
+        job = claim["job"]
+        assert not repo.progress(job["id"], job["owner"], job["generation"])
+        repo.codex_cleaned(job["id"], job["owner"], job["generation"])
+    assert RunRepository(engine).capacity()["occupied"] == 0
+    assert not finish(repo, first, {"result": {"summary": "Late result", "files": []}})
+
+
+def test_parallel_out_of_scope_result_and_token_overrun_cannot_publish(context):
+    engine, repo, project = context
+    parallel_setup(engine, repo, project)
+    claim = repo.claim("codex", "owner")
+    bad = {
+        "result": {
+            "summary": "Outside assignment",
+            "files": [{"path": "unowned.mjs", "content": ""}],
+        }
+    }
+    assert not finish(repo, claim, bad)
+    assert repo.snapshot(project)["loop"]["state"] == "attention"
+    action(repo, project, "reconcile")
+    retry = repo.claim("codex", "replacement")
+    job = retry["job"]
+    assert not repo.progress(
+        job["id"], job["owner"], job["generation"], tokens=job["token_limit"] + 1
+    )
+    assert not finish(repo, retry, {"result": {"summary": "Excess use", "files": []}})
+    assert repo.snapshot(project)["cycles"][0]["tokens"] == job["token_limit"] + 1
+    assert repo.claim("github", "publisher") is None

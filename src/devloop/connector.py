@@ -21,6 +21,32 @@ from devloop.storage.development import DevelopmentRepository
 logger = logging.getLogger(__name__)
 
 
+def submit_work(pool, futures, providers, developers, repository, development, owner, stop):
+    """Drain available capacity; setup stays exclusive with same-provider turns."""
+    futures[:] = [entry for entry in futures if not entry[0].done()]
+    for kind in providers:
+        active = [entry for entry in futures if entry[1] == kind]
+        if any(entry[2] for entry in active):
+            continue
+        if not active and (job := repository.claim(kind, owner)):
+            futures.append(
+                (pool.submit(perform, providers[kind], repository, job, owner, stop), kind, True)
+            )
+            continue
+        maximum = 5 if kind == "codex" else 1
+        while len(active) < maximum and not stop.is_set():
+            claim = development.claim(kind, owner)
+            if not claim:
+                break
+            entry = (
+                pool.submit(perform_development, developers[kind], development, claim, owner, stop),
+                kind,
+                False,
+            )
+            futures.append(entry)
+            active.append(entry)
+
+
 def main():
     settings = Settings(_env_file=None)
     logging.basicConfig(level=settings.log_level)
@@ -45,30 +71,29 @@ def main():
         "codex": Codex(store),
         "ssh": SSH(store),
     }
+    providers["codex"].service_lock_fd = lock.fileno()
+    recovered = False
     developers = {"codex": providers["codex"], "ssh": SSHDevelopment(store)}
-    futures = {}
+    futures = []
     try:
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=6) as pool:
             while not stop.is_set():
                 try:
                     if database_ready(engine):
+                        if not recovered:
+                            development.recover_codex(owner)
+                            recovered = True
                         repository.heartbeat(public_key, settings.revision, kinds=("codex", "ssh"))
-                        for kind in providers:
-                            if kind in futures and not futures[kind].done():
-                                continue
-                            if job := repository.claim(kind, owner):
-                                futures[kind] = pool.submit(
-                                    perform, providers[kind], repository, job, owner, stop
-                                )
-                            elif claim := development.claim(kind, owner):
-                                futures[kind] = pool.submit(
-                                    perform_development,
-                                    developers[kind],
-                                    development,
-                                    claim,
-                                    owner,
-                                    stop,
-                                )
+                        submit_work(
+                            pool,
+                            futures,
+                            providers,
+                            developers,
+                            repository,
+                            development,
+                            owner,
+                            stop,
+                        )
                 except Exception:
                     logger.warning("Connection queue temporarily unavailable")
                 stop.wait(1)

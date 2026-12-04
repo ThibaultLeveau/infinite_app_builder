@@ -22,12 +22,12 @@ from devloop.storage.database import Base
 from devloop.storage.models import Identity, now
 
 
-def runner_occupied(session, project_id=None):
+def development_occupied(session, project_id=None):
     query = (
         select(func.count())
         .select_from(DevelopmentJob)
         .where(
-            DevelopmentJob.consumer == "runner",
+            DevelopmentJob.consumer.in_(("runner", "codex")),
             DevelopmentJob.state.in_(("running", "reaping")),
         )
     )
@@ -103,6 +103,10 @@ class DevelopmentJob(Identity, Base):
             "state IN ('queued','running','reaping','succeeded','attention','cancelled')"
         ),
         CheckConstraint("generation >= 0 AND tokens >= 0"),
+        CheckConstraint(
+            "batch >= 1 AND token_limit BETWEEN 0 AND 1000000",
+            name="development_job_parallel_bounds",
+        ),
     )
     cycle_id: Mapped[str] = mapped_column(
         Uuid(as_uuid=False), ForeignKey("development_cycles.id"), index=True
@@ -113,6 +117,9 @@ class DevelopmentJob(Identity, Base):
     state: Mapped[str] = mapped_column(String(16), default="queued")
     owner: Mapped[str | None] = mapped_column(String(100))
     generation: Mapped[int] = mapped_column(default=0)
+    batch: Mapped[int] = mapped_column(default=1, server_default="1")
+    task: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    token_limit: Mapped[int] = mapped_column(default=0, server_default="0")
     tokens: Mapped[int] = mapped_column(default=0)
     checkpoint: Mapped[dict] = mapped_column(JSONB, default=dict)
     output: Mapped[dict] = mapped_column(JSONB, default=dict)

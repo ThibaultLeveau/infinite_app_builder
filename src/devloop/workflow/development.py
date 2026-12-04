@@ -6,7 +6,15 @@ import re
 from dataclasses import dataclass
 
 from devloop.agents import template_prompts
-from devloop.agents.development import Analysis, Development, Plan, Review, apply_changes
+from devloop.agents.development import (
+    DECISIONS_PATH,
+    Analysis,
+    Development,
+    Partition,
+    Plan,
+    Review,
+    apply_changes,
+)
 from devloop.execution.evidence import image_metadata
 
 CONSUMERS = {
@@ -15,6 +23,7 @@ CONSUMERS = {
     "analyse": "codex",
     "issue": "github",
     "branch": "github",
+    "partition": "codex",
     "develop": "codex",
     "verify": "runner",
     "review": "codex",
@@ -23,7 +32,7 @@ CONSUMERS = {
     "deploy": "ssh",
 }
 EXTERNAL_WRITES = {"issue", "branch", "publish", "merge", "deploy"}
-MODEL_STEPS = {"plan", "analyse", "develop", "review"}
+MODEL_STEPS = {"plan", "analyse", "partition", "develop", "review"}
 
 
 def digest(files):
@@ -51,6 +60,17 @@ def role_instruction(stage, template_id):
         return template_prompts.ANALYSIS[template_id]
     if stage == "review":
         return template_prompts.REVIEW
+    if stage == "partition":
+        return (
+            "Partition this change into up to parallel_developers useful independent tasks. "
+            "Use all requested developers when independent work exists. Each task owns an "
+            "explicit exclusive list of file paths; no overlapping ownership. Define exact "
+            "shared module interfaces, exports, DOM IDs and data shapes in interfaces so all "
+            "developers can implement concurrently against the same source. Include real "
+            "behavioral tests and visual verification. A task may only edit its owned files. "
+            "Never assign DECISIONS.md, which is generated from operator decisions. On a "
+            "revision, partition the actual verification/review findings."
+        )
     if stage == "develop":
         return (
             template_prompts.DEVELOPMENT + " Build a static HTML/CSS/JavaScript application "
@@ -60,12 +80,16 @@ def role_instruction(stage, template_id):
             "Use .mjs for importable modules. No package installation, backend, secrets, "
             "hidden files, service workers or deployment scripts. Return complete contents "
             "of changed regular text files; null content means delete. Preserve unrelated work. "
-            "At least one visible main region and keyboard-focusable control are required."
+            "At least one visible main region and keyboard-focusable control are required. "
+            "When developer_task is present, edit ONLY its assigned paths, follow the shared "
+            "interfaces exactly and do not duplicate another task's work. Your partial result "
+            "will be combined with all peers before tests run. Never edit DECISIONS.md. "
+            "For a decisions-only update, return an empty files list; the host adds the document."
         )
     raise ValueError("Unknown model stage")
 
 
-def model_context(cycle):
+def model_context(cycle, task=None):
     context = cycle["context"]
     base = context.get("source", {})
     source = context.get("candidate", base)
@@ -75,6 +99,15 @@ def model_context(cycle):
         verification["screenshots"] = image_metadata(images)
     # Only relevant non-secret work context reaches a model, never connection config.
     return {
+        "operator_decisions": context.get("operator_decisions", {}),
+        "priority": (
+            "Operator decisions override objective, analysis and agent suggestions; "
+            "latest operator request wins. Release and security policy still apply."
+        ),
+        "parallel_developers": context.get("parallel_developers", 1),
+        "developer_task": task or None,
+        "interfaces": context.get("partition", {}).get("interfaces"),
+        "peer_tasks": context.get("partition", {}).get("tasks", []),
         "objective": cycle["objective"],
         "instruction": cycle["instruction"],
         "stage": cycle["stage"],
@@ -97,7 +130,9 @@ def model_context(cycle):
                 "browser assertions can run in *.test.mjs using createRequire from node:module "
                 "to load "
                 "/opt/browser/node_modules/playwright-core, executablePath /usr/bin/chromium, "
-                "args --no-sandbox --disable-dev-shm-usage --disable-gpu. Serve only /work "
+                "args --no-sandbox --disable-dev-shm-usage --disable-gpu "
+                "--use-angle=swiftshader --enable-unsafe-swiftshader for software WebGL. "
+                "Serve only /work "
                 "on 127.0.0.1 or fulfill requests from its files; no external network. Close "
                 "browsers/servers, leave source files unchanged, and keep evidence in TAP. "
                 'For visual proof use t.diagnostic(JSON.stringify({capture:"label", '
@@ -131,7 +166,9 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
             return Transition(None, "attention", "Stopped after a failed check: " + reason)
         if iteration >= max_iterations:
             return Transition(None, "attention", "Revision budget exhausted: " + reason)
-        return Transition("develop", reason=reason)
+        return Transition(
+            "partition" if context.get("parallel_developers", 1) > 1 else "develop", reason=reason
+        )
 
     if stage == "snapshot":
         sha(result["base_sha"])
@@ -144,6 +181,17 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
         return Transition("analyse")
     if stage == "analyse":
         analysis = Analysis.model_validate(result)
+        decisions = context.get("operator_decisions", {}).get("markdown")
+        if (
+            decisions
+            and context.get("source", {}).get(DECISIONS_PATH) != decisions
+            and not analysis.needs_change
+        ):
+            analysis.needs_change = True
+            analysis.title = "Apply current operator decisions"
+            analysis.acceptance_criteria = [
+                "The release includes the current operator decisions and respects them."
+            ]
         context[stage] = analysis.model_dump()
         return (
             Transition("issue")
@@ -161,9 +209,29 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
         ):
             raise ValueError("Branch must reference the cycle's pinned base")
         context[stage] = result
+        return Transition("partition" if context.get("parallel_developers", 1) > 1 else "develop")
+    if stage == "partition":
+        partition = Partition.model_validate(result)
+        if len(partition.tasks) > context.get("parallel_developers", 1):
+            raise ValueError("Partition exceeds the operator's developer limit")
+        context[stage] = partition.model_dump()
         return Transition("develop")
     if stage == "develop":
         change = Development.model_validate(result)
+        if any(f.path == DECISIONS_PATH for f in change.files):
+            raise ValueError("Models cannot edit operator decisions")
+        decisions = context.get("operator_decisions", {}).get("markdown")
+        if decisions:
+            # Trusted artifact joins the exact candidate before isolated verification.
+            change = Development.model_validate(
+                {
+                    "summary": change.summary,
+                    "files": [
+                        *change.model_dump()["files"],
+                        {"path": DECISIONS_PATH, "content": decisions},
+                    ],
+                }
+            )
         context["candidate"] = apply_changes(context.get("candidate", context["source"]), change)
         context["candidate_digest"] = digest(context["candidate"])
         context[stage] = change.model_dump()

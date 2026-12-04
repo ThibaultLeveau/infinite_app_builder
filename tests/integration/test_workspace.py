@@ -102,7 +102,9 @@ def test_workspace_transactions_retry_restart_and_html(tmp_path, monkeypatch):
         )
         with Session(app.state.engine) as session:
             assert session.get(Mutation, foreign_key) is None
-            assert len(session.scalars(select(Chat)).all()) == 1
+            assert (
+                len(session.scalars(select(Chat).where(Chat.project_id == project_id)).all()) == 1
+            )
         with Session(app.state.engine) as session, pytest.raises(IntegrityError):
             session.add(
                 Chat(project_id=other["id"], folder_id=folder["id"], title="Bypass attempt")
@@ -206,4 +208,11 @@ def test_workspace_transactions_retry_restart_and_html(tmp_path, monkeypatch):
             == replies[0].json()["id"]
         )
     with Session(app.state.engine) as session:
-        assert len(session.scalars(select(Message)).all()) == 3
+        assert (
+            len(
+                session.scalars(
+                    select(Message).join(Chat).where(Chat.project_id == project_id)
+                ).all()
+            )
+            == 3
+        )

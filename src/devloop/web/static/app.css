@@ -1112,6 +1112,7 @@ p {
 
 .workflow-template { padding-block: 24px; border-bottom: 1px solid var(--border); }
 .workflow-template:first-of-type { padding-top: 0; }
+.workflow-template .button { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .workflow-template p, .workflow-template h2, .template-picker { overflow-wrap: anywhere; }
 .workflow-template details, .template-preview details { margin-block: 12px; }
 .workflow-template summary, .template-preview summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
@@ -1127,7 +1128,10 @@ p {
 /* Durable application cycles use the same quiet workspace rows and focus styles. */
 .development-controls, .development-links { display: flex; flex-wrap: wrap; gap: .75rem; }
 .development-stages { padding-left: 1.5rem; }
-.development-stages li { padding: .5rem 0; }
+.development-stages li { padding: .5rem 0; overflow-wrap: anywhere; }
 .development-stages li > span:first-child { display: inline-block; min-width: 6rem; }
 .development-cycle pre { max-width: 100%; overflow-x: auto; }
 .break-anywhere { overflow-wrap: anywhere; }
+
+.decision-toggle { display: flex; align-items: center; gap: .6rem; padding: .5rem; font-size: .875rem; min-height: 44px; }
+.decision-toggle input { width: auto; flex: 0 0 auto; }

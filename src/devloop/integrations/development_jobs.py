@@ -41,9 +41,9 @@ def perform(provider, repository, claim, owner, stop):
             result = provider.generate(
                 job["stage"],
                 role_instruction(job["stage"], cycle["template_id"]),
-                model_context(cycle),
+                model_context(cycle, job.get("task")),
                 cycle["config"]["model"],
-                cycle["config"]["max_tokens"] - cycle["tokens"],
+                job["token_limit"],
                 progress,
             )
         else:
@@ -57,3 +57,5 @@ def perform(provider, repository, claim, owner, stop):
         logging.warning("Development stage %s interrupted; saved checkpoints retained", job["id"])
         reason = "This stage could not be confirmed. Inspect its evidence and reconcile it."
     repository.finish(job["id"], owner, job["generation"], result, reason)
+    if job["consumer"] == "codex":
+        repository.codex_cleaned(job["id"], owner, job["generation"])

@@ -63,14 +63,15 @@ def page(project_id: UUID, request: Request):
     values = context(request, project_id)
     loop = values["snapshot"].loop
     config = (
-        {**loop.config, "version": loop.version}
+        {"parallel_developers": 1, **loop.config, "version": loop.version}
         if loop
         else {
             "port": 18930,
             "version": 0,
             "max_tokens": 200000,
             "max_model_calls": 20,
-            "cycle_delay_seconds": 15,
+            "cycle_delay_seconds": 0,
+            "parallel_developers": 1,
             "idle_minutes": 30,
         }
     )
@@ -115,7 +116,9 @@ def control(project_id: UUID, request: Request, form: Submission):
             "development.html",
             status_code=422,
             **values,
-            values={**loop.config, "version": loop.version} if loop else {},
+            values={"parallel_developers": 1, **loop.config, "version": loop.version}
+            if loop
+            else {},
             error=error.message
             if isinstance(error, WorkspaceError)
             else "Reload the current loop state before sending a control.",

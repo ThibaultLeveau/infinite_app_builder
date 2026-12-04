@@ -87,7 +87,7 @@ feature-specific checks run within the existing isolated test recipe.
 | Feature inventory | Persistent map of actual capabilities and constraints |
 | User agents | Browser journeys with evidence and deduplicated findings |
 | Preview lifecycle | Verified per-PR environments with bounded lifetime and teardown |
-| Live parallel developers | Extend verified fixture leases/isolation to explicitly selected targets |
+| More parallel target workflows | Extend beyond the bounded static-cycle developer batches tracked in issue #23 |
 | More target stacks | Additional explicitly approved build/deployment recipes beyond static applications |
 | Objective lifecycle | Explicit completion, progress evidence, reprioritization and archive |
 | Wake/idle loop | Repository events and scheduled QA without unbounded idle model calls |

@@ -1,5 +1,17 @@
 # Next steps
 
+## In progress: parallel development and operator decisions
+
+[Issue #23](https://github.com/ThibaultLeveau/infinite_app_builder/issues/23) tracks
+Thibault's request for immediate cycles, up to five concurrent developers, a polished
+third-person 3D Beauf Land and priority decisions from project conversations.
+Implementation retains the approved services/static recipe: parallel file assignments
+within one pinned cycle, combined verification and serialized release; durable
+operator decision revisions generate `DECISIONS.md` and fence obsolete work.
+See [ADR 008](decisions/008-parallel-decisions.md). Real deployment and 3D game
+verification remain required; follow issue evidence rather than treating this
+implementation note as completion.
+
 ## Delivered: five templates and continuous improvement
 
 [Issue #16](https://github.com/ThibaultLeveau/infinite_app_builder/issues/16) tracks
@@ -88,7 +100,8 @@ connection/repository changes fence later effects. Ambiguous publication or
 release outcomes stop for reconciliation instead of blindly repeating writes.
 Pause stops new stages while an in-flight stage may finish; deadlines continue.
 
-Chats save user messages only. The fixture run name labels fixed scope, not an
+Chats save user messages; new operator decisions guide development without
+inventing AI replies. The fixture run name labels fixed scope, not an
 arbitrary natural-language task. Model review is an automated review and must not
 be described as independent human review. CI and GitHub protection remain enforced.
 

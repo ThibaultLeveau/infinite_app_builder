@@ -43,6 +43,38 @@ def source_path(value):
     return value
 
 
+DECISIONS_PATH = "DECISIONS.md"
+
+
+class DevelopmentTask(Structured):
+    title: str = Field(min_length=1, max_length=160)
+    instruction: str = Field(min_length=1, max_length=5000)
+    paths: list[str] = Field(min_length=1, max_length=40)
+
+    @field_validator("paths")
+    @classmethod
+    def owned_paths(cls, paths):
+        for path in paths:
+            source_path(path)
+            if path == DECISIONS_PATH:
+                raise ValueError("The operator owns DECISIONS.md")
+        return paths
+
+
+class Partition(Structured):
+    interfaces: str = Field(min_length=1, max_length=8000)
+    tasks: list[DevelopmentTask] = Field(min_length=1, max_length=5)
+
+    @model_validator(mode="after")
+    def exclusive_paths(self):
+        paths = [path for task in self.tasks for path in task.paths]
+        if len(set(paths)) != len(paths) or any(
+            a.startswith(b + "/") for a in paths for b in paths if a != b
+        ):
+            raise ValueError("Each file belongs to exactly one developer")
+        return self
+
+
 class Change(Structured):
     path: str
     content: str | None = Field(max_length=64000)
@@ -52,7 +84,7 @@ class Change(Structured):
 
 class Development(Structured):
     summary: str = Field(min_length=1, max_length=2000)
-    files: list[Change] = Field(min_length=1, max_length=40)
+    files: list[Change] = Field(max_length=40)
 
     @model_validator(mode="after")
     def bounded_distinct_changes(self):
@@ -80,7 +112,13 @@ class Review(Structured):
         return self
 
 
-OUTPUTS = {"plan": Plan, "analyse": Analysis, "develop": Development, "review": Review}
+OUTPUTS = {
+    "plan": Plan,
+    "analyse": Analysis,
+    "partition": Partition,
+    "develop": Development,
+    "review": Review,
+}
 
 
 def apply_changes(source: dict[str, str], changes: Development) -> dict[str, str]:
