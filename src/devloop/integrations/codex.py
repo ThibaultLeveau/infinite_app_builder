@@ -544,7 +544,7 @@ class Codex:
             # Event envelopes and repeated snapshots can exceed the setup limit.
             rpc.max_received_bytes = 16_000_000
             rpc.token_budget = token_budget
-            # Parallel turns reuse managed authentication; forcing five refreshes
+            # Parallel turns reuse managed authentication; forcing concurrent refreshes
             # could race token rotation. App-server owns normal token renewal.
             account = rpc.call("account/read", {"refreshToken": False}).get("account")
             if not account or account.get("type") != "chatgpt":

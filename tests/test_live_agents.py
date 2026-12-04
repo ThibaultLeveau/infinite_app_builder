@@ -241,7 +241,7 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
         generate(context={"review_images": [CAPTURE]})
 
 
-def test_five_codex_processes_share_controlled_configuration_without_truncation(tmp_path):
+def test_three_codex_processes_share_controlled_configuration_without_truncation(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
@@ -255,7 +255,7 @@ def test_five_codex_processes_share_controlled_configuration_without_truncation(
     valid = {"summary": "Concurrent plan", "success_criteria": ["Play"], "constraints": []}
     (home / "live-output.json").write_text(json.dumps({"output": valid, "tokens": 50}))
     adapter = Codex(store, str(executable))
-    barrier = Barrier(5)
+    barrier = Barrier(3)
 
     def generate(_):
         # Every invocation reaches token accounting before any can finish.
@@ -266,8 +266,8 @@ def test_five_codex_processes_share_controlled_configuration_without_truncation(
             "plan", "Plan", {"objective": "Mowing"}, "synthetic-model", 100, progress
         )
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        results = list(pool.map(generate, range(5)))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(generate, range(3)))
     assert all(result["result"] == valid for result in results)
     assert 'approval_policy = "never"' in (home / "config.toml").read_text()
 

@@ -45,6 +45,12 @@ def source_path(value):
 
 
 DECISIONS_PATH = "DECISIONS.md"
+MAX_PARALLEL_DEVELOPERS = 3
+
+
+def parallel_developer_limit(config):
+    """Apply the current ceiling without rewriting historical configuration."""
+    return min(MAX_PARALLEL_DEVELOPERS, config.get("parallel_developers", 1))
 
 
 class DevelopmentTask(Structured):
@@ -64,7 +70,7 @@ class DevelopmentTask(Structured):
 
 class Partition(Structured):
     interfaces: str = Field(min_length=1, max_length=8000)
-    tasks: list[DevelopmentTask] = Field(min_length=1, max_length=5)
+    tasks: list[DevelopmentTask] = Field(min_length=1, max_length=MAX_PARALLEL_DEVELOPERS)
 
     @model_validator(mode="after")
     def exclusive_paths(self):

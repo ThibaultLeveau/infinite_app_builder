@@ -116,6 +116,15 @@ to be verified. Existing operator priorities, focused recipes, budgets and relea
 policy remain in force. [Issue #35](https://github.com/ThibaultLeveau/infinite_app_builder/issues/35)
 records validation and deployment.
 
+## Broad autonomous outcomes and required project guidance — delivered
+
+Issue #46 caps effective Codex parallelism at three, favors cohesive end-to-end
+assignments, and makes a missing project architecture plan and root `AGENTS.md` a
+first priority in each new cycle. Existing plans and scoped instructions reach all
+roles. Deterministic checks prevent missing guides from reaching publication;
+model review checks technology/file structure and architectural compliance.
+Existing assignments drain under the cap, preserving evidence and release gates.
+
 ## Later possibilities
 
 | Area | Intended outcome |

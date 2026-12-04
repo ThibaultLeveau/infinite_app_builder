@@ -29,7 +29,7 @@ saving. **Development** configures the target and explicitly starts execution.
    HTTPS origin. The folder must be a separate child of the verified SSH workspace.
    Provision DNS/proxy routing and a lingering systemd user manager first; see
    [deployment](deployment.md#static-application-release-recipe).
-6. Set one to five simultaneous developers, model-call/token limits, the delay
+6. Set one to three simultaneous developers, model-call/token limits, the delay
    between completed cycles (zero for immediate repetition), and idle backoff.
    Saving these settings starts no work. **Start workflow** explicitly permits
    real issues, commits, PRs, protected merges and deployment to this target.
@@ -49,7 +49,7 @@ Operator decisions + saved objective and limits + pinned repository revision
   → Codex analysis selects a justified feature/fix
   → trusted publisher creates a real issue and branch
   → partition into disjoint file assignments when parallel developers are enabled
-  → one to five Codex developers return validated text changes
+  → one to three Codex developers return validated text changes
   → combine changes and generate the authoritative DECISIONS.md
   → isolated JavaScript tests and browser checks
   → Codex review of source, verification evidence and user-facing release notes
@@ -69,9 +69,9 @@ prompt context; tools and target execution in the model process are disabled.
 Only deterministic application logic decides whether a stage may advance. The
 publisher's repository-scoped GitHub token never reaches Codex or target code.
 
-For continuous improvement, analysis compares at least three distinct feature
-opportunities when the objective supports them. It weighs user value, novelty,
-feasibility and risk, explains its choice and defines the complete journey: where
+For continuous improvement, analysis selects a substantial feature by user value,
+novelty, feasibility and risk. It compares alternatives briefly when the choice is
+uncertain and defines the complete journey: where
 a returning user finds it, how they use it and what proves the outcome. It should
 not default to cosmetic edits or refactoring when a valuable feature is feasible.
 Explicit operator priorities and proven critical defects can take precedence.
@@ -176,6 +176,23 @@ candidate and successful peers. All reported tokens and new calls count against
 the original limits. Account, tool-policy and protocol-limit failures still need
 attention. After exhausted retries, use the offered recovery action; the server
 checks whether reconciliation or saved-candidate continuation remains possible.
+
+## Complete outcomes and architecture
+
+Use the simultaneous-developer setting as a ceiling (1–3), not a task quota.
+Codex receives a broad goal with an observable before/after user journey and
+autonomy to finish implementation, integration and meaningful verification within
+the approved scope. Coupled work should stay with one developer; only substantial
+independent outcomes are split. Progress means a verified change users can try.
+
+For each new cycle, establishing a missing architecture plan and root `AGENTS.md`
+is a first priority, alongside the selected app outcome when feasible. The plan
+records technologies and rationale, the actual file tree, module responsibilities,
+interfaces, tests and deployment constraints. Agent instructions point to the plan
+and describe project conventions and verification. Existing architecture and
+scoped agent instructions must be followed and kept accurate; review checks them.
+Missing required guides block publication. This does not start inactive projects
+or grant permission for new stacks, backends, tools or release-policy changes.
 
 
 ## A release is the outcome of a cycle

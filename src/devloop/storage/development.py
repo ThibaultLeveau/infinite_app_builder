@@ -7,7 +7,11 @@ from pathlib import PurePosixPath
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from devloop.agents.development import Development
+from devloop.agents.development import (
+    MAX_PARALLEL_DEVELOPERS,
+    Development,
+    parallel_developer_limit,
+)
 from devloop.storage.changelog import project_changelog
 from devloop.storage.connections_models import Connection
 from devloop.storage.decisions import decision_context
@@ -157,7 +161,12 @@ def candidate_retry_error(session, loop, cycle, clock):
         return "The saved candidate's repository identity changed."
     if (
         not connections_match(session, loop.config, loop.project_id)
-        or any(cycle.config.get(key) != value for key, value in loop.config.items())
+        or parallel_developer_limit(cycle.config) != parallel_developer_limit(loop.config)
+        or any(
+            cycle.config.get(key) != value
+            for key, value in loop.config.items()
+            if key != "parallel_developers"
+        )
         or direction_changed(session, cycle)
     ):
         return "The target, connections or operator decisions changed; start a fresh cycle."
@@ -600,6 +609,7 @@ class DevelopmentRepository:
                     template_version=preferences.template_version,
                     config={
                         **loop.config,
+                        "parallel_developers": parallel_developer_limit(loop.config),
                         "max_iterations": preferences.max_iterations,
                         "stop_on_failure": preferences.stop_on_failure,
                     },
@@ -607,10 +617,11 @@ class DevelopmentRepository:
                     context={
                         **carry,
                         "release_notes_version": 1,
+                        "project_guidance_version": 1,
                         "recent_releases": releases,
                         "deferred_improvements": follow_ups or [],
                         "operator_decisions": decision_context(session, loop.project_id),
-                        "parallel_developers": loop.config.get("parallel_developers", 1),
+                        "parallel_developers": parallel_developer_limit(loop.config),
                         "previous_cycles": [
                             {
                                 "number": p.number,
@@ -643,6 +654,16 @@ class DevelopmentRepository:
                 )
                 .order_by(Job.ready_at, Job.created_at)
             ).all()
+            if (
+                consumer == "codex"
+                and session.scalar(
+                    select(func.count())
+                    .select_from(Job)
+                    .where(Job.consumer == "codex", Job.state.in_(("running", "reaping")))
+                )
+                >= MAX_PARALLEL_DEVELOPERS
+            ):
+                return None
             for job, cycle, _loop in candidates:
                 if direction_changed(session, cycle):
                     continue

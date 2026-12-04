@@ -32,6 +32,10 @@ from devloop.workflow.runs_contracts import ControlInput, RunInput
 pytestmark = pytest.mark.integration
 BASE, HEAD, MERGED = "a" * 40, "b" * 40, "c" * 40
 FILES = {
+    "AGENTS.md": "Follow docs/architecture.md. Run node --test *.test.mjs.",
+    "docs/architecture.md": (
+        "## Technologies\nStatic HTML and JS.\n## File structure\nindex.html and game.test.mjs."
+    ),
     "index.html": "<main><button>Play</button></main>",
     "game.test.mjs": "import test from 'node:test';test('synthetic',()=>{});",
 }
@@ -186,7 +190,7 @@ def output(claim):
             "repository_id": 321,
             "installation_id": 789,
             "base_sha": BASE,
-            "source": {},
+            "source": {p: v for p, v in FILES.items() if p.endswith(".md")},
             "base_branch": "main",
         },
         "plan": {
@@ -763,7 +767,7 @@ def parallel_setup(engine, repo, project):
             directory="/srv/synthetic/game",
             port=18999,
             max_tokens=200000,
-            parallel_developers=5,
+            parallel_developers=3,
         ).model_dump(),
         str(uuid4()),
     )
@@ -779,7 +783,12 @@ def parallel_setup(engine, repo, project):
         "controls.mjs": "export const controls = [];",
     }
     tasks = [
-        {"title": path, "instruction": "Implement assigned file", "paths": [path]} for path in files
+        {"title": paths[0], "instruction": "Complete the assigned outcome", "paths": paths}
+        for paths in (
+            ["index.html", "AGENTS.md", "docs/architecture.md"],
+            ["game.test.mjs", "controls.mjs"],
+            ["scene.mjs", "style.css"],
+        )
     ]
     assert finish(
         repo, partition, {"result": {"interfaces": "Independent fixture files", "tasks": tasks}}
@@ -787,7 +796,7 @@ def parallel_setup(engine, repo, project):
     return files
 
 
-def test_five_real_connector_tasks_overlap_and_aggregate_once(context):
+def test_three_real_connector_tasks_overlap_and_aggregate_once(context):
     from threading import Event
     from types import SimpleNamespace
 
@@ -804,7 +813,7 @@ def test_five_real_connector_tasks_overlap_and_aggregate_once(context):
         assert timeout_seconds is None
         assert reasoning_effort == "xhigh"
         started.append(context["developer_task"]["paths"][0])
-        if len(started) == 5:
+        if len(started) == 3:
             ready.set()
         assert release.wait(10)
         progress.model_usage(20)
@@ -816,7 +825,18 @@ def test_five_real_connector_tasks_overlap_and_aggregate_once(context):
                 "content": None,
                 "edits": [{"before": "old page", "after": files[path]}],
             }
-        return {"result": {"summary": path, "files": [change]}}
+        return {
+            "result": {
+                "summary": path,
+                "files": [
+                    change,
+                    *(
+                        {"path": p, "content": files[p]}
+                        for p in context["developer_task"]["paths"][1:]
+                    ),
+                ],
+            }
+        }
 
     providers = {"codex": SimpleNamespace(generate=generate)}
     futures = []
@@ -834,13 +854,13 @@ def test_five_real_connector_tasks_overlap_and_aggregate_once(context):
             )
             try:
                 assert ready.wait(10), started
-                assert len(futures) == 5
+                assert len(futures) == 3
                 snap = repo.snapshot(project)
                 active = [j for j in snap["cycles"][0]["jobs"] if j["state"] == "running"]
-                assert len(active) == 5
-                assert len({j["task"]["title"] for j in active}) == 5
-                assert RunRepository(engine).capacity()["occupied"] == 5
-                assert repo.claim("codex", "sixth") is None
+                assert len(active) == 3
+                assert len({j["task"]["title"] for j in active}) == 3
+                assert RunRepository(engine).capacity()["occupied"] == 3
+                assert repo.claim("codex", "fourth") is None
                 assert sum(j["token_limit"] for j in active) <= snap["loop"]["config"]["max_tokens"]
             finally:
                 release.set()
@@ -850,7 +870,7 @@ def test_five_real_connector_tasks_overlap_and_aggregate_once(context):
         release.set()
     verification = repo.claim("runner", "verify-combined")
     assert verification and verification["cycle"]["context"]["candidate"] == files
-    assert verification["cycle"]["tokens"] == 100
+    assert verification["cycle"]["tokens"] == 60
     assert (
         len([j for j in repo.snapshot(project)["cycles"][0]["jobs"] if j["stage"] == "verify"]) == 1
     )
@@ -936,7 +956,7 @@ def test_parallel_capacity_and_stop_hold_slots_until_codex_cleanup(context):
         session.get(LoopSettings, project).max_concurrency = 2
     first, second = repo.claim("codex", "owner"), repo.claim("codex", "owner")
     assert first and second
-    assert repo.claim("codex", "third") is None  # Three assignments remain queued.
+    assert repo.claim("codex", "third") is None  # One assignment remains queued.
     action(repo, project, "stop")
     assert RunRepository(engine).capacity()["occupied"] == 2
     for claim in (first, second):
@@ -1382,11 +1402,16 @@ def test_codex_retry_never_bypasses_cleanup_budgets_or_nontransient_errors(conte
 def test_codex_transient_retry_retains_successful_siblings_and_aggregates_once(context):
     engine, repo, project = context
     files = parallel_setup(engine, repo, project)
-    claims = [repo.claim("codex", "parallel-owner") for _ in range(5)]
+    claims = [repo.claim("codex", "parallel-owner") for _ in range(3)]
 
     def change(claim):
         path = claim["job"]["task"]["paths"][0]
-        return {"result": {"summary": path, "files": [{"path": path, "content": files[path]}]}}
+        return {
+            "result": {
+                "summary": path,
+                "files": [{"path": p, "content": files[p]} for p in claim["job"]["task"]["paths"]],
+            }
+        }
 
     failed = claims[-1]["job"]
     assert repo.progress(failed["id"], failed["owner"], failed["generation"], tokens=41)
@@ -1462,6 +1487,90 @@ def test_legacy_config_without_codex_timeout_executes_with_timeout_disabled(cont
     cycle = repo.snapshot(project)["cycles"][0]
     assert cycle["codex_timeout_minutes"] is None
     assert next(j for j in cycle["jobs"] if j["stage"] == "plan")["state"] == "succeeded"
+
+
+def test_legacy_five_task_batch_drains_at_three_without_losing_peers(context):
+    """An upgrade must throttle existing assignments, not discard their work."""
+    engine, repo, project = context
+    files = parallel_setup(engine, repo, project)
+    with Session(engine) as session, session.begin():
+        cycle = session.scalar(select(Cycle).where(Cycle.project_id == project))
+        cycle.config = {**cycle.config, "parallel_developers": 5}
+        cycle.context = {**cycle.context, "parallel_developers": 5}
+        sequence = max(
+            j.sequence for j in session.scalars(select(Job).where(Job.cycle_id == cycle.id))
+        )
+        for offset in (1, 2):
+            path = f"legacy{offset}.mjs"
+            files[path] = f"export const value = {offset};"
+            session.add(
+                Job(
+                    cycle_id=cycle.id,
+                    sequence=sequence + offset,
+                    stage="develop",
+                    consumer="codex",
+                    batch=cycle.iteration,
+                    task={"title": path, "instruction": "Legacy outcome", "paths": [path]},
+                    ready_at=db_time(session),
+                )
+            )
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        claims = list(pool.map(lambda i: repo.claim("codex", f"owner-{i}"), range(5)))
+    active = [claim for claim in claims if claim]
+    assert len(active) == 3
+    assert repo.claim("codex", "overflow") is None
+    job = active[0]["job"]
+    with Session(engine) as session, session.begin():
+        session.get(Job, job["id"]).state = "reaping"
+    assert repo.claim("codex", "cleanup-pending") is None
+    with Session(engine) as session, session.begin():
+        session.get(Job, job["id"]).state = "running"
+
+    def complete(claim):
+        paths = claim["job"]["task"]["paths"]
+        assert finish(
+            repo,
+            claim,
+            {
+                "result": {
+                    "summary": "Completed legacy outcome",
+                    "files": [{"path": path, "content": files[path]} for path in paths],
+                }
+            },
+        )
+
+    complete(active.pop())
+    replacement = repo.claim("codex", "fourth")
+    assert replacement and repo.claim("codex", "fifth") is None
+    complete(replacement)
+    replacement = repo.claim("codex", "fifth")
+    assert replacement
+    complete(replacement)
+    assert repo.claim("runner", "too-early") is None
+    for claim in active:
+        complete(claim)
+    verify = repo.claim("runner", "combined")
+    assert verify["cycle"]["context"]["candidate"] == files
+
+
+def test_legacy_saved_limit_is_effective_in_api_and_next_cycle_without_rewriting_history(context):
+    from devloop.storage.development_models import DevelopmentLoop as Loop
+    from devloop.workflow.development_contracts import DevelopmentSnapshot
+
+    engine, repo, project = context
+    with Session(engine) as session, session.begin():
+        loop = session.get(Loop, project)
+        loop.config = {**loop.config, "parallel_developers": 5}
+    snapshot = DevelopmentSnapshot(**repo.snapshot(project))
+    assert snapshot.loop.config["parallel_developers"] == 5
+    assert snapshot.loop.model_dump()["effective_parallel_developers"] == 3
+    action(repo, project, "start")
+    repo.tick()
+    plan = to_stage(repo, "plan")
+    assert plan["cycle"]["config"]["parallel_developers"] == 3
+    assert plan["cycle"]["context"]["parallel_developers"] == 3
+    assert plan["cycle"]["context"]["project_guidance_version"] == 1
+    assert repo.snapshot(project)["loop"]["config"]["parallel_developers"] == 5
 
 
 def test_latest_release_and_suggestions_survive_more_than_thirty_failed_attempts(context):

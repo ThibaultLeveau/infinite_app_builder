@@ -14,8 +14,10 @@ from devloop.agents.development import (
     Plan,
     Review,
     apply_changes,
+    parallel_developer_limit,
 )
 from devloop.execution.evidence import image_metadata
+from devloop.workflow.project_guidance import project_guidance
 
 CODEX_RETRY_DELAYS = (30, 120)
 
@@ -56,6 +58,10 @@ class Transition:
 
 
 def role_instruction(stage, template_id):
+    return template_prompts.PROJECT_GUIDANCE + stage_instruction(stage, template_id)
+
+
+def stage_instruction(stage, template_id):
     if stage == "plan":
         return template_prompts.ORCHESTRATOR
     if stage == "analyse":
@@ -64,8 +70,14 @@ def role_instruction(stage, template_id):
         return template_prompts.REVIEW
     if stage == "partition":
         return (
-            "Partition this change into up to parallel_developers useful independent tasks. "
-            "Use all requested developers when independent work exists. Each task owns an "
+            "Assign this complete outcome to the fewest useful developers, at most "
+            "parallel_developers (never more than three). One broad autonomous task is the "
+            "default when implementation, UI and tests are coupled. Never fill slots for "
+            "their own sake, split by layer, or create separate cosmetic/test-only tasks. "
+            "Split only independent substantial outcomes with explicit integration contracts. "
+            "Give each task the user benefit, before/after acceptance journey and room to "
+            "choose implementation details within the architecture. Include missing guidance "
+            "in the owning task. Each task owns an "
             "explicit exclusive list of file paths; no overlapping ownership. Define exact "
             "shared module interfaces, exports, DOM IDs and data shapes in interfaces so all "
             "developers can implement concurrently against the same source. Include real "
@@ -111,9 +123,15 @@ def model_context(cycle, task=None):
         "operator_decisions": context.get("operator_decisions", {}),
         "priority": (
             "Operator decisions override objective, analysis and agent suggestions; "
-            "latest operator request wins. Release and security policy still apply."
+            "latest operator request wins. Follow project architecture and applicable AGENTS.md "
+            "before agent suggestions. Release and security policy still apply."
         ),
-        "parallel_developers": context.get("parallel_developers", 1),
+        "parallel_developers": parallel_developer_limit(context),
+        "project_guidance": {
+            **project_guidance(base, source),
+            "initialization_required": context.get("project_guidance_version") == 1,
+        },
+        "guidance_findings": context.get("guidance_findings", []),
         "developer_task": task or None,
         "interfaces": context.get("partition", {}).get("interfaces"),
         "peer_tasks": context.get("partition", {}).get("tasks", []),
@@ -197,7 +215,7 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
                 None, "attention", "Correction limit reached; no release was deployed: " + reason
             )
         return Transition(
-            "partition" if context.get("parallel_developers", 1) > 1 else "develop", reason=reason
+            "partition" if parallel_developer_limit(context) > 1 else "develop", reason=reason
         )
 
     if stage == "snapshot":
@@ -241,6 +259,24 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
             analysis.acceptance_criteria = [
                 "Resolve prior findings and verify the complete candidate before release."
             ]
+        if context.get("project_guidance_version") == 1:
+            missing = project_guidance(
+                context.get("source", {}), context.get("candidate", context.get("source", {}))
+            )["missing_paths"]
+            if missing:
+                requirement = (
+                    "First establish and follow project guidance in "
+                    + ", ".join(missing)
+                    + ": architecture technologies, file structure and agent instructions."
+                )
+                if not analysis.needs_change:
+                    analysis.title = "Establish project architecture and agent guidance"
+                    analysis.acceptance_criteria = [requirement]
+                else:
+                    analysis.acceptance_criteria[0] = (
+                        requirement + " " + analysis.acceptance_criteria[0]
+                    )
+                analysis.needs_change = True
         context[stage] = analysis.model_dump()
         return (
             Transition("issue")
@@ -258,10 +294,10 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
         ):
             raise ValueError("Branch must reference the cycle's pinned base")
         context[stage] = result
-        return Transition("partition" if context.get("parallel_developers", 1) > 1 else "develop")
+        return Transition("partition" if parallel_developer_limit(context) > 1 else "develop")
     if stage == "partition":
         partition = Partition.model_validate(result)
-        if len(partition.tasks) > context.get("parallel_developers", 1):
+        if len(partition.tasks) > parallel_developer_limit(context):
             raise ValueError("Partition exceeds the operator's developer limit")
         context[stage] = partition.model_dump()
         return Transition("develop")
@@ -306,9 +342,29 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
             return revise(
                 "Candidate checks failed.", findings or ["Required verification is incomplete."]
             )
+        if context.get("project_guidance_version") == 1:
+            missing = project_guidance(context["source"], context["candidate"])["missing_paths"]
+            context["guidance_findings"] = [
+                "Create or restore nonempty project guidance: " + path for path in missing
+            ]
+            if missing:
+                return revise(
+                    "Required project architecture or AGENTS.md is missing.",
+                    context["guidance_findings"],
+                )
         return Transition("review")
     if stage == "review":
         review = Review.model_validate(result)
+        if context.get("project_guidance_version") == 1:
+            missing = project_guidance(context["source"], context["candidate"])["missing_paths"]
+            if missing:
+                context["guidance_findings"] = [
+                    "Create or restore nonempty project guidance: " + path for path in missing
+                ]
+                return revise(
+                    "Required project architecture or AGENTS.md is missing.",
+                    context["guidance_findings"],
+                )
         if review.passed and context.get("release_notes_version") == 1 and not review.release_note:
             raise ValueError("A passing review must describe the verified change for users")
         context[stage] = review.model_dump()
