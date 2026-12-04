@@ -37,13 +37,22 @@ with provider.client(Progress()):
     pass
 ready = Barrier(5)
 def initialize(_):
-    with provider.client(Progress()) as (rpc, _workspace):
+    with provider.client(Progress()) as (rpc, workspace):
+        thread = rpc.call("thread/start", {
+            "ephemeral": True, "cwd": workspace, "model": "gpt-6-astra",
+            "sandbox": "read-only", "approvalPolicy": "never",
+        })
+        assert thread["thread"]["id"]
         ready.wait(timeout=30)
         assert rpc.process.poll() is None
         return True
 with ThreadPoolExecutor(max_workers=5) as pool:
     assert all(pool.map(initialize, range(5)))
-print("PASS five real Codex app-servers under connector limits; no credentials/network")
+for metric in ("pids.peak", "memory.peak"):
+    path = Path("/sys/fs/cgroup") / metric
+    if path.exists():
+        print(metric + "=" + path.read_text().strip())
+print("PASS five real Codex app-servers and development threads; no credentials/network")
 """
 try:
     subprocess.run(

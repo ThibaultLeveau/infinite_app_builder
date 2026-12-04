@@ -1,13 +1,14 @@
 FROM python:3.13-slim
-ARG REVISION=development
-LABEL org.opencontainers.image.title="DevLoop isolated job runner" \
-      org.opencontainers.image.revision=$REVISION
 RUN apt-get update && apt-get install -y --no-install-recommends git nodejs npm chromium fonts-liberation \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 fixture \
     && useradd --uid 10001 --gid fixture --no-create-home fixture \
     && touch /opt/devloop-fixture-marker
 RUN npm install --prefix /opt/browser --ignore-scripts --omit=dev --no-audit --no-fund playwright-core@1.65.2
+# Keep the large toolchain reusable across source/revision-only deployments.
+ARG REVISION=development
+LABEL org.opencontainers.image.title="DevLoop isolated job runner" \
+      org.opencontainers.image.revision=$REVISION
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
 COPY src/devloop/execution/fixture /opt/fixture
 COPY src/devloop/execution/fixture_job.py /opt/job.py
