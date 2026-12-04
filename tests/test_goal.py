@@ -136,6 +136,32 @@ def test_dynamic_tools_bridge_results_and_reject_native_or_foreign_tools():
     assert len(rpc.events) == 32  # Long sessions don't accumulate every protocol event.
 
 
+def test_native_clock_wait_preserves_goal_without_enabling_host_execution():
+    rpc = object.__new__(GoalRPC)
+    rpc.thread_id = "owned"
+    rpc.progress = Progress()
+    rpc.events = deque(maxlen=32)
+    sent = []
+    rpc.send = sent.append
+    for method in ("item/started", "item/completed"):
+        rpc.handle(
+            {
+                "method": method,
+                "params": {
+                    "threadId": "owned",
+                    "item": {"type": "sleep", "id": "clock-wait", "durationMs": 60000},
+                },
+            }
+        )
+    terminal = {"threadId": "owned", "turn": {"status": "completed"}}
+    rpc.handle({"method": "turn/completed", "params": terminal})
+    assert rpc.wait("turn/completed", None) == terminal
+    assert not sent and not rpc.progress.calls  # Waiting never dispatches a project command.
+    for kind in ("commandExecution", "fileChange", "webSearch", "imageView"):
+        with pytest.raises(ConnectionFailure):
+            rpc.handle({"method": "item/started", "params": {"item": {"type": kind}}})
+
+
 def test_release_cannot_accept_a_different_candidate_or_unfinished_goal():
     cycle = SimpleNamespace(context={"candidate": {"index.html": "actual"}}, goal_status="active")
     with pytest.raises(ValueError, match="goal is not complete"):

@@ -77,7 +77,10 @@ artifacts and protocol envelopes have transport bounds, not session budgets.
 Native Goal APIs are `thread/goal/set`, `thread/goal/get` and persistent
 `thread/resume`. `environments: []` prevents native host access. The only project
 tools are PostgreSQL-mediated command/image operations in the sandbox. Model usage
-is accounted by thread. A generic check in a fresh container runs discovered Node
+is accounted by thread. Native `clock.sleep` notifications are accepted as
+interruptible waits while background tests run; they grant no filesystem, network
+or host execution capability and impose no cycle delay. Other native execution
+items remain rejected. A generic check in a fresh container runs discovered Node
 tests and responsive browser checks; Codex remains responsible for feature-specific
 interaction tests and visual inspection before declaring its Goal complete.
 
