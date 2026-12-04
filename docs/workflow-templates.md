@@ -6,7 +6,7 @@ saving. **Development** configures the target and explicitly starts execution.
 
 | Template | Intended result | Repetition policy |
 | --- | --- | --- |
-| Continuous improvement | The next feature or fix that advances the application objective | Reanalyse after each verified deployment, until paused |
+| Continuous improvement | A substantial, discoverable feature that advances the objective, or a justified priority fix | Reanalyse after each verified deployment, until paused |
 | Feature delivery | One complete user-facing feature | Stop after verified delivery |
 | Bug repair | A defect fixed with a regression test | Stop after verified repair |
 | Quality and tests | A meaningful reliability or maintainability improvement | Stop after verified delivery |
@@ -52,12 +52,12 @@ Operator decisions + saved objective and limits + pinned repository revision
   → one to five Codex developers return validated text changes
   → combine changes and generate the authoritative DECISIONS.md
   → isolated JavaScript tests and browser checks
-  → Codex review of source and verification evidence
+  → Codex review of source, verification evidence and user-facing release notes
   → publisher creates a PR from the verified candidate
   → exact-head GitHub checks, reviews and branch protection
   → protected merge → fixed SSH release
   → revision, source digest, local readiness and public HTTPS checks
-  → next bounded cycle, or completion for a single-delivery template
+  → project changelog → next bounded cycle, or completion for a single-delivery template
 ```
 
 Codex uses the connected model through the existing connector. Development
@@ -68,6 +68,23 @@ The page shows the saved model/effort and each cycle's pinned values. Source is 
 prompt context; tools and target execution in the model process are disabled.
 Only deterministic application logic decides whether a stage may advance. The
 publisher's repository-scoped GitHub token never reaches Codex or target code.
+
+For continuous improvement, analysis compares at least three distinct feature
+opportunities when the objective supports them. It weighs user value, novelty,
+feasibility and risk, explains its choice and defines the complete journey: where
+a returning user finds it, how they use it and what proves the outcome. It should
+not default to cosmetic edits or refactoring when a valuable feature is feasible.
+Explicit operator priorities and proven critical defects can take precedence.
+The focused repair, quality and performance recipes retain their own purpose.
+
+Every role receives the latest ten verified releases, separately from the last
+five attempted cycles, plus current budget usage. Developers implement the
+accepted experience and reviewers require feature-specific proof, including visual
+evidence for visual claims. Passing reviews in new cycles must include bounded
+plain-language notes: title, benefit, category and how to try the actual change,
+in the application's language. Notes are published in the project's changelog
+only after deployment succeeds. These prompts guide selection; they cannot
+guarantee that every cycle succeeds or override operator decisions and release policy.
 
 Tests run in a disposable, unprivileged container with no network, host mounts,
 credentials or Docker socket. The fixed verifier runs JavaScript syntax checks,

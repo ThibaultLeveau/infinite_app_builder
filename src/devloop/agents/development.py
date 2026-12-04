@@ -1,6 +1,7 @@
 """Validated live role outputs. Models propose work, never grant permissions."""
 
 import re
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -120,10 +121,33 @@ class Development(Structured):
         return self
 
 
+class ReleaseNote(Structured):
+    """Plain-language description of the verified candidate, not release authority."""
+
+    category: Literal["feature", "improvement", "fix", "maintenance"]
+    title: str = Field(min_length=1, max_length=120)
+    summary: str = Field(min_length=1, max_length=500)
+    how_to_try: str = Field(min_length=1, max_length=400)
+
+    @field_validator("title", "summary", "how_to_try")
+    @classmethod
+    def readable_text(cls, value):
+        value = value.strip()
+        if not value or any(ord(char) < 32 for char in value):
+            raise ValueError("Release notes need nonempty plain text without control characters")
+        return value
+
+
 class Review(Structured):
+    # New provider responses include this field; persisted legacy reviews may omit it.
+    model_config = ConfigDict(
+        json_schema_extra={"required": ["passed", "summary", "findings", "release_note"]}
+    )
+
     passed: bool
     summary: str = Field(min_length=1, max_length=3000)
     findings: list[str] = Field(max_length=20)
+    release_note: ReleaseNote | None = None
 
     @model_validator(mode="after")
     def coherent_verdict(self):

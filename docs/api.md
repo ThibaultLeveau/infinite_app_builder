@@ -432,6 +432,7 @@ and CSRF/API-key rules as workspace writes. There is no provider I/O in a reques
 | Method | Path | Behavior |
 | --- | --- | --- |
 | GET | `/api/v1/projects/{id}/development` | Saved loop plus latest 30 cycles/jobs and bounded evidence |
+| GET | `/api/v1/projects/{id}/changelog` | Paginated verified deliveries with user-facing notes; no provider calls or mutations |
 | PUT | `/api/v1/projects/{id}/development` | Replace deployment configuration while stopped; never starts execution |
 | POST | `/api/v1/projects/{id}/development/actions` | `start`, `pause`, `resume`, `stop`, `reconcile`, or `retry_candidate`; returns 202 |
 
@@ -537,6 +538,50 @@ project and start action. Legacy loop preferences retain `execution_enabled=fals
 because saving them itself never enables work. See [workflow templates](workflow-templates.md)
 and [deployment](deployment.md#static-application-release-recipe) for the fixed
 recipe, isolation and operational requirements.
+
+## Project changelog
+
+`GET /api/v1/projects/{id}/changelog?limit=20&before=42` returns
+`{"entries": [...], "next_before": 18}`. Omit `before` for the latest entries;
+pass the returned `next_before` as the next request's `before` until it is `null`.
+Entries are ordered by descending project cycle number. The cursor is exclusive,
+so new deliveries do not shift an older page. `limit` is 1–50 (default 20);
+`before` is a positive cycle number. Invalid queries return 422, unknown projects
+404, and missing operator access 401. A project with no releases returns an empty
+list and `next_before: null`, even if it has no development configuration.
+
+Each entry contains `cycle_id`, `number`, UTC `released_at`, `category` (`feature`,
+`improvement`, `fix`, `maintenance`, or historical `update`), `title`, `summary`,
+`how_to_try`, `notes_source` (`reviewed` or `legacy`), full Git `revision`, and
+nullable `pull_request_url` / `application_url`. Links use the pinned delivery target;
+the application URL opens its current version. Legacy entries retain their original
+scope title, an explicit generic historical summary and empty `how_to_try`.
+The API excludes source files, provider configuration, test logs and image payloads.
+Text is plain text; clients must escape it when rendering HTML.
+
+Only succeeded deployment cycles with matching verification/publication/deployment
+digests, merge revision, release gates and readiness qualify. Review notes alone,
+merged-but-unverified work, cancelled/idle/failed cycles and fixture simulations do
+not qualify. History records verified deliveries, not a continuous availability
+monitor; it does not import external releases or track when an operator last visited.
+
+Using `base` and protected `headers` from the example above:
+
+```python
+path = f"/api/v1/projects/{project['id']}/changelog?limit=20"
+while path:
+    request = urllib.request.Request(base + path, headers=headers)
+    with urllib.request.urlopen(request, timeout=10) as response:
+        history = json.load(response)
+    for update in history["entries"]:
+        print(update["released_at"], update["title"], update["how_to_try"])
+    cursor = history["next_before"]
+    path = (
+        f"/api/v1/projects/{project['id']}/changelog?limit=20&before={cursor}"
+        if cursor is not None
+        else None
+    )
+```
 
 ## Project decisions and parallel developers
 

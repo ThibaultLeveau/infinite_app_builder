@@ -1136,3 +1136,16 @@ p {
 
 .decision-toggle { display: flex; align-items: center; gap: .6rem; padding: .5rem; font-size: .875rem; min-height: 44px; }
 .decision-toggle input { width: auto; flex: 0 0 auto; }
+
+.project-updates { margin-block: 1.5rem 2rem; }
+.changelog-list { list-style: none; margin: 0; padding: 0; }
+.changelog-list li { padding-block: 1.25rem; border-bottom: 1px solid var(--border); }
+.changelog-list article { max-width: 46rem; overflow-wrap: anywhere; }
+.changelog-list h2, .changelog-list h3 { margin: .4rem 0; font-size: 1.125rem; }
+.changelog-list p { margin-block: .5rem; line-height: 1.7; }
+.release-meta { display: flex; flex-wrap: wrap; gap: .25rem .75rem; color: var(--muted); font-size: .8125rem; }
+.release-links, .changelog-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
+.release-links { margin-top: .75rem; }
+.release-links a, .release-links .button { display: inline-flex; align-items: center; min-height: 44px; font-size: .875rem; }
+.changelog-pagination { margin-top: 1.5rem; }
+.project-updates .section-heading { flex-wrap: wrap; gap: .5rem; }

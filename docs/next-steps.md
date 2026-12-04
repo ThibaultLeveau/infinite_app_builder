@@ -1,5 +1,25 @@
 # Next steps
 
+## Project changelogs and proactive development
+
+[Issue #35](https://github.com/ThibaultLeveau/infinite_app_builder/issues/35) adds
+three recent updates to every project overview and a paginated **Changelog** with
+dates, user-facing benefits, how-to-try steps and application/PR links. Only
+verified successful deployments appear. Earlier deliveries retain their scope
+titles with explicit historical summaries; failed, idle, pending and fixture work
+is excluded. The versioned read API shares the same projection.
+
+Continuous-improvement prompts now seek substantive, discoverable capabilities,
+compare alternatives, preserve the complete selected experience and require proof
+of its user journey. The last ten verified releases reach every role separately
+from recent attempts to avoid repeating shipped work. Operator decisions and
+critical defects take priority. New passing reviews must provide bounded release
+notes; old cycles remain compatible. Notes use existing PostgreSQL cycle JSONB,
+with no migration or service/credential boundary change. Explicitly started
+workflows keep their existing repetition, budgets and release gates; browsing
+history never starts a stopped or paused project. See the issue for actual checks,
+review and deployment evidence; this document is not a live execution log.
+
 ## Explicit reasoning and larger bounded cycles
 
 [Issue #33](https://github.com/ThibaultLeveau/infinite_app_builder/issues/33)

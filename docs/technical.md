@@ -511,6 +511,32 @@ reconcile interrupted writes before resuming. Never downgrade 0008 in production
 it drops execution/release history. Prefer a forward migration or a reviewed full
 backup restoration while all consumers are stopped.
 
+## Project release history
+
+`storage/changelog.py` projects successful development cycles into the bounded
+`workflow/changelog.py` contract shared by HTML and `/api/v1/projects/{id}/changelog`.
+The query scopes the project, checks matching release evidence and selects only
+note/link metadata rather than loading source/candidate JSONB. It fetches at most
+`limit + 1` rows (limit 1–50), with an exclusive cycle-number cursor; the existing
+unique project/number index supports history ordering. No model or provider call
+occurs while reading a project or changelog.
+
+New cycle context pins `release_notes_version=1` and the last ten verified releases
+independently of the last five attempts. A passing review requires a validated
+`release_note` with category, title (120 characters), summary (500) and how-to-try
+text (400). New provider schemas require the nullable field; legacy stored reviews
+may omit it. In-flight legacy cycles remain compatible. Older verified deliveries
+receive an explicit generic summary, not generated retrospective claims. Text is
+escaped by Jinja; links are derived from validated pinned targets.
+
+Notes and bounded release context live in existing cycle JSONB, retain indefinitely
+with the cycle, and are included in normal PostgreSQL backups/restores. There is
+no new entity, migration, browser business state or synchronization job. Replaying
+a stage updates its existing cycle; it cannot duplicate a release entry. Schema
+remains `0009_parallel_decisions`. Read-only history has no effect on workflow
+state, explicit start requirements or release policy. Browser coverage in
+`scripts/browser-changelog.cjs` uses the disposable connection harness.
+
 ## Parallel development and operator decisions
 
 Migration `0009_parallel_decisions` adds immutable `project_decisions` revisions

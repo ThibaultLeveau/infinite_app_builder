@@ -14,6 +14,7 @@ from devloop import __version__
 from devloop.storage.workspace import WorkspaceError
 from devloop.web.api import Service
 from devloop.workflow import contracts as c
+from devloop.workflow.changelog import ProjectChangelog
 from devloop.workflow.templates import TEMPLATES, get_template
 
 router = APIRouter(include_in_schema=False)
@@ -172,6 +173,9 @@ def project_page(project_id: UUID, request: Request, service: Service, folder: U
         "project.html",
         chats=service.chats(project_id, folder),
         selected_folder=folder,
+        changelog=ProjectChangelog(
+            **request.app.state.development.changelog(str(project_id), limit=3)
+        ),
         **project_context(service, project_id),
     )
 

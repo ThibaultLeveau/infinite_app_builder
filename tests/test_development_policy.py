@@ -3,6 +3,61 @@ import pytest
 from devloop.workflow.development import advance, digest, model_context
 
 
+def test_review_notes_require_verified_content_and_preserve_legacy_cycles():
+    from pydantic import ValidationError
+
+    from devloop.agents.development import Review
+
+    context = {
+        "release_notes_version": 1,
+        "candidate_digest": "same",
+        "verify": {"source_digest": "same"},
+    }
+    result = {"passed": True, "summary": "The new interaction is verified", "findings": []}
+    with pytest.raises(ValueError, match="describe the verified change"):
+        advance("review", result, context, iteration=1, max_iterations=2)
+    note = {
+        "category": "feature",
+        "title": "Explore a new garden",
+        "summary": "A second garden adds new mowing challenges.",
+        "how_to_try": "Finish the first garden and choose Next garden.",
+    }
+    assert (
+        advance(
+            "review", {**result, "release_note": note}, context, iteration=1, max_iterations=2
+        ).next_step
+        == "publish"
+    )
+    assert context["review"]["release_note"] == note
+    assert "deploy" not in context  # A review note alone is not delivery evidence.
+    for bad in ("", "  ", "Unverified\nclaims", "x" * 501):
+        with pytest.raises(ValidationError):
+            Review.model_validate({**result, "release_note": {**note, "summary": bad}})
+    assert "release_note" in Review.model_json_schema()["required"]
+    legacy = {key: value for key, value in context.items() if key != "release_notes_version"}
+    assert advance("review", result, legacy, iteration=1, max_iterations=2).next_step == "publish"
+
+
+def test_release_history_reaches_models_without_exposing_connection_configuration():
+    release = {"title": "Explore a new garden", "summary": "A second garden", "number": 1}
+    cycle = {
+        "objective": "Mowing game",
+        "instruction": "Keep the camera",
+        "stage": "analyse",
+        "template_id": "continuous_improvement",
+        "tokens": 1234,
+        "model_calls": 2,
+        "deadline": "2026-01-01T10:00:00+00:00",
+        "config": {"max_tokens": 3000000, "max_model_calls": 20, "credential": "private"},
+        "context": {"recent_releases": [release], "previous_cycles": [{"state": "idle"}]},
+    }
+    actual = model_context(cycle)
+    assert actual["recent_releases"] == [release]
+    assert actual["cycle_budget"]["tokens_used"] == 1234
+    assert actual["cycle_budget"]["max_tokens"] == 3000000
+    assert "credential" not in repr(actual)
+
+
 def test_review_context_preserves_full_base_across_revisions_without_connection_secrets():
     base = {"index.html": "original", "removed.txt": "deleted", "unchanged.txt": "kept"}
     context = {"source": base, "base_sha": "a" * 40, "credential": "private-context"}

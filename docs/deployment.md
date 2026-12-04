@@ -465,6 +465,16 @@ archives them; back up the target releases/configuration separately from DevLoop
 PostgreSQL and credential volumes. Rebuild source from Git only after verifying
 the recorded merge revision and release digest.
 
+## Project changelog upgrade
+
+The project-changelog upgrade (issue #35) requires no migration, service, volume,
+port or proxy change. The normal PostgreSQL backup includes release notes and
+recent-history context in existing cycle JSONB. Schema remains
+`0009_parallel_decisions`. Verify protected project overview/changelog routes and
+`/api/v1/projects/{id}/changelog`, including legacy verified releases. Preserve
+in-flight cycle evidence and the operator's prior loop state during rollout;
+newly scheduled cycles require review notes. Never mark pending releases as shipped.
+
 ## Parallel development and decisions upgrade
 
 Issue #23 adds migration `0009_parallel_decisions`, preserving existing messages,

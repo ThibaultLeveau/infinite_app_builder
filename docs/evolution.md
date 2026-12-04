@@ -103,6 +103,19 @@ An explicit **Continue saved candidate** operation preserves unpublished work
 after exhausted bounds, while retaining historical usage and requiring a fresh
 matching source snapshot, checks and review before release.
 
+## Project changelogs and proactive feature selection — delivered
+
+Each project overview shows its latest three verified releases, with paginated
+history, user-facing notes and application/PR links. Notes are checked during
+review and become visible only after a matching verified deployment. Historical
+deliveries remain accessible with an honest fallback, without importing external
+or simulated releases. New cycles receive the last ten verified deliveries even
+after many unsuccessful attempts. Continuous role briefs compare feature ideas,
+prioritize complete discoverable experiences and require the actual user journey
+to be verified. Existing operator priorities, focused recipes, budgets and release
+policy remain in force. [Issue #35](https://github.com/ThibaultLeveau/infinite_app_builder/issues/35)
+records validation and deployment.
+
 ## Later possibilities
 
 | Area | Intended outcome |

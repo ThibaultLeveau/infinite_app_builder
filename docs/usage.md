@@ -35,6 +35,27 @@ is fixed for that project. Existing projects remain available with their old
 metadata; they are not silently assigned a host or repository. A name must be
 unique across projects, ignoring case. Stale saves are rejected.
 
+## Discover what changed
+
+Open a project to see its three **Latest updates**, or choose **View changelog**
+for the full delivery history. Each new update gives a short explanation of the
+change, its benefit and **Try it** instructions. **Open application** opens the
+current application; **View changes** opens the corresponding pull request.
+Dates are in UTC. **Older updates** pages through history, including without JavaScript.
+
+Only successful, verified application deployments appear. Work in progress, failed
+cycles and simulated fixture runs remain in their workflow views. Earlier deliveries
+show their original scope title and an explicit historical-note fallback; DevLoop
+does not invent retrospective feature descriptions. Projects without deliveries
+show an empty state. External/manual releases are not imported.
+
+With **Continuous improvement** running, agents actively compare possible features,
+choose a meaningful complete experience and make it discoverable. They use your
+objective, priority decisions and recent releases to build on what is already there.
+You do not need to prescribe every task. Critical defects can take priority; budgets,
+tests, review and release checks still apply. Stopped or paused workflows stay that
+way until you explicitly start or resume them in **Development**.
+
 ## Organize with folders
 
 Choose **New folder** on a project and give it a name. Folder names are unique

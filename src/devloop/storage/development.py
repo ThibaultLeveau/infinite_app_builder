@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from devloop.agents.development import Development
+from devloop.storage.changelog import project_changelog
 from devloop.storage.connections_models import Connection
 from devloop.storage.decisions import decision_context
 from devloop.storage.development_models import DevelopmentCycle as Cycle
@@ -198,6 +199,11 @@ class DevelopmentRepository:
                     else ""
                 ),
             }
+
+    def changelog(self, project_id, *, limit=20, before=None):
+        with Session(self.engine) as session:
+            require(session, Project, project_id)
+            return project_changelog(session, project_id, limit=limit, before=before)
 
     @staticmethod
     def cycle_view(session, cycle):
@@ -578,6 +584,10 @@ class DevelopmentRepository:
                     deadline=clock + timedelta(minutes=preferences.max_runtime_minutes),
                     context={
                         **carry,
+                        "release_notes_version": 1,
+                        "recent_releases": project_changelog(session, loop.project_id, limit=10)[
+                            "entries"
+                        ],
                         "operator_decisions": decision_context(session, loop.project_id),
                         "parallel_developers": loop.config.get("parallel_developers", 1),
                         "previous_cycles": [

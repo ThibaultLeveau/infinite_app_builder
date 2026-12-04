@@ -22,8 +22,18 @@ def test_development_contracts_and_read_access_are_protected(tmp_path):
     with TestClient(app) as client:
         assert client.get(f"/api/v1/projects/{identity}/development").status_code == 401
         assert client.get(f"/projects/{identity}/development/progress").status_code == 401
+        assert client.get(f"/api/v1/projects/{identity}/changelog").status_code == 401
+        assert client.get(f"/projects/{identity}/changelog").status_code == 401
         schema = client.get("/api/openapi.json").json()
         assert "get" in schema["paths"]["/api/v1/projects/{project_id}/development"]
+        history = schema["paths"]["/api/v1/projects/{project_id}/changelog"]["get"]
+        assert history["responses"]["200"]["content"]["application/json"]["schema"][
+            "$ref"
+        ].endswith("/ProjectChangelog")
+        assert (
+            next(p for p in history["parameters"] if p["name"] == "limit")["schema"]["maximum"]
+            == 50
+        )
         assert "put" in schema["paths"]["/api/v1/projects/{project_id}/development"]
         assert "post" in schema["paths"]["/api/v1/projects/{project_id}/development/actions"]
         assert (

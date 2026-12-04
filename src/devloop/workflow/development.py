@@ -159,6 +159,14 @@ def model_context(cycle, task=None):
         "review_images": images if cycle["stage"] == "review" else [],
         "review": context.get("review"),
         "previous_cycles": context.get("previous_cycles", []),
+        "recent_releases": context.get("recent_releases", []),
+        "cycle_budget": {
+            "max_tokens": cycle.get("config", {}).get("max_tokens"),
+            "tokens_used": cycle.get("tokens", 0),
+            "max_model_calls": cycle.get("config", {}).get("max_model_calls"),
+            "model_calls_used": cycle.get("model_calls", 0),
+            "deadline": cycle.get("deadline"),
+        },
         "previous_candidate_evidence": context.get("continuation", {}).get("evidence"),
         "open_issues": context.get("open_issues", []),
     }
@@ -278,6 +286,8 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
         return Transition("review")
     if stage == "review":
         review = Review.model_validate(result)
+        if review.passed and context.get("release_notes_version") == 1 and not review.release_note:
+            raise ValueError("A passing review must describe the verified change for users")
         context[stage] = review.model_dump()
         if not review.passed:
             return revise("Review has unresolved findings.")
