@@ -197,5 +197,5 @@ store or model authority over publication.
 Failed verification/review now converges through one whole-candidate correction
 owner (issue #54), with recent bounded repair history and separately retained TAP
 failure blocks. Initial parallel batches remain disjoint. Deterministic policy
-stops repeated identical failing candidates and still owns every release gate;
+rejects unchanged candidates with an explicit diagnostic and still owns every release gate;
 the model gains implementation scope, not tool, credential or release authority.

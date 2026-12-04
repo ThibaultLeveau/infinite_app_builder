@@ -543,8 +543,7 @@ backoff; other templates stop after their single delivery/idle result.
 When `retry_candidate_available` is true in the development snapshot, send
 `{"version": 8, "action": "retry_candidate"}` with the current loop version and
 a new idempotency key. This explicitly requests a new bounded cycle from the
-retained unpublished candidate after its revision/time/model budget is exhausted,
-or after two corrections returned the identical failing candidate.
+retained unpublished candidate after its revision/time/model budget is exhausted.
 It does not extend or reset the old cycle's charges or deadline. HTTP records the
 intent; the worker creates the next cycle with the current saved limits. Pause
 holds this request and stop cancels it. Repeated identical requests replay the

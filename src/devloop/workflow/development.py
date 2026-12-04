@@ -249,11 +249,6 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
     def revise(reason, findings):
         previous = context.get("correction", {})
         candidate_digest = context.get("candidate_digest")
-        repeated = (
-            previous.get("repeated_candidate_count", 0) + 1
-            if candidate_digest and previous.get("candidate_digest") == candidate_digest
-            else 0
-        )
         if previous:
             # Compact historical evidence helps avoid undoing earlier repairs; only
             # the latest verification/review may authorize a release.
@@ -274,7 +269,6 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
             "candidate_digest": candidate_digest,
             "summary": reason,
             "findings": findings,
-            "repeated_candidate_count": repeated,
         }
         # A coupled repair has one owner with authority over the full candidate.
         # Remove stale partition restrictions before queueing its single job.
@@ -284,13 +278,6 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
         if max_iterations is not None and iteration >= max_iterations:
             return Transition(
                 None, "attention", "Correction limit reached; no release was deployed: " + reason
-            )
-        if repeated >= 2:
-            return Transition(
-                None,
-                "attention",
-                "Two corrections returned the same failing candidate; no progress was made. "
-                + reason,
             )
         return Transition("develop", reason=reason)
 

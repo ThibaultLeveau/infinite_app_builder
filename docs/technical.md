@@ -819,11 +819,12 @@ compact prior correction records (attempt, source digest, blockers and attempted
 repair summary). Current verifier capabilities override old infrastructure limits
 quoted in assignments or source docs; real product requirements remain binding.
 Historical findings are context, not fresh passing evidence. New development still
-invalidates old verification and review. Two successive corrections that return the
-identical failing candidate stop for Attention with an explicit no-progress reason;
-changes to the candidate reset this counter. Unlimited cycles retain this guard.
-The existing **Continue saved candidate** action permits a fresh cycle after this
-stop, with the same identity, cleanup and release checks as budget recovery.
+invalidates old verification and review. The existing actual-change validator still
+rejects a proposal identical to the current candidate. Completion now reports an
+explicit unchanged-candidate Attention reason instead of generic invalid evidence;
+no redundant verification or release is queued. The existing reconciliation action
+can retry the same saved stage within its original limits, retaining the candidate
+and correction evidence. Unlimited cycles retain this guard too.
 
 The Node verifier extracts up to 20 failing TAP blocks before reducing its display
 log to 6,000 characters. Each block retains up to 2,400 characters, including the

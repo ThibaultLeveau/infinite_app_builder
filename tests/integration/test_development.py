@@ -1819,39 +1819,50 @@ def test_failed_parallel_batch_becomes_one_repair_owner_across_all_files(context
     assert review["job"]["stage"] == "review"
 
 
-def test_no_progress_stop_can_continue_the_intact_candidate(context):
+def test_unchanged_repair_is_explicit_and_reconciles_without_losing_candidate(context):
     from devloop.storage.models import LoopSettings
 
     engine, repo, project = context
     with Session(engine) as session, session.begin():
-        preferences = session.get(LoopSettings, project)
-        preferences.stop_on_failure = False
-        preferences.max_iterations = 10
+        session.get(LoopSettings, project).stop_on_failure = False
     action(repo, project, "start")
     repo.tick()
     verify = to_stage(repo, "verify")
-    for attempt in range(3):
-        assert finish(
-            repo,
-            verify,
-            {
-                "source_digest": digest(FILES),
-                "passed": False,
-                "checks": [{"name": "Node", "exit_code": 1, "output": "still broken"}],
-            },
-            cleaned=True,
-        )
-        if attempt < 2:
-            repair = repo.claim("codex", "repair")
-            assert finish(repo, repair, {"result": {"summary": "No change", "files": []}})
-            verify = repo.claim("runner", "verify")
+    assert finish(
+        repo,
+        verify,
+        {
+            "source_digest": digest(FILES),
+            "passed": False,
+            "checks": [{"name": "Node", "exit_code": 1, "output": "still broken"}],
+        },
+        cleaned=True,
+    )
+    repair = repo.claim("codex", "repair")
+    assert not finish(repo, repair, {"result": {"summary": "No change", "files": []}})
+    repo = DevelopmentRepository(engine)
     snapshot = repo.snapshot(project)
     assert snapshot["loop"]["state"] == "attention"
-    assert "same failing candidate" in snapshot["loop"]["reason"]
-    assert not snapshot["reconcile_available"]
-    assert repo.snapshot(project)["retry_candidate_available"]
-    action(repo, project, "retry_candidate")
-    repo.tick()
-    claim = repo.claim("github", "fresh-snapshot")
-    assert claim["cycle"]["context"]["candidate"] == FILES
-    assert claim["cycle"]["number"] == 2
+    assert "unchanged candidate" in snapshot["loop"]["reason"]
+    assert snapshot["reconcile_available"]
+    assert repo.claim("runner", "no-identical-recheck") is None
+    assert repo.claim("github", "no-release") is None
+    action(repo, project, "reconcile")
+    retried = repo.claim("codex", "repair-again")
+    assert retried["job"]["id"] == repair["job"]["id"]
+    assert retried["cycle"]["context"]["candidate"] == FILES
+    assert "still broken" in str(retried["cycle"]["context"]["correction"])
+    changed = {**FILES, "index.html": "<main><button>Fixed</button></main>"}
+    assert finish(
+        repo,
+        retried,
+        {
+            "result": {
+                "summary": "Actual repair",
+                "files": [{"path": "index.html", "content": changed["index.html"]}],
+            }
+        },
+    )
+    check = repo.claim("runner", "new-check")
+    assert check["cycle"]["context"]["candidate"] == changed
+    assert "verify" not in check["cycle"]["context"]

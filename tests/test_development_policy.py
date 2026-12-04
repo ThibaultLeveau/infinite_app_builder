@@ -546,29 +546,6 @@ def test_whole_candidate_repairs_keep_all_failures_and_compact_history():
     assert model["correction_history"] == context["correction_history"]
 
 
-def test_identical_failed_candidate_stops_after_two_ineffective_repairs():
-    context = {"candidate_digest": "same", "parallel_developers": 3}
-    result = {
-        "source_digest": "same",
-        "passed": False,
-        "checks": [{"name": "Node", "exit_code": 1, "output": "broken"}],
-    }
-    for attempt in (1, 2):
-        assert (
-            advance("verify", result, context, iteration=attempt, max_iterations=None).next_step
-            == "develop"
-        )
-    stopped = advance("verify", result, context, iteration=3, max_iterations=None)
-    assert stopped.outcome == "attention" and stopped.next_step is None
-    assert "same failing candidate" in stopped.reason
-    assert "publish" not in context and context["verify"]["passed"] is False
-    context["candidate_digest"] = result["source_digest"] = "fixed"
-    assert (
-        advance("verify", result, context, iteration=4, max_iterations=None).next_step == "develop"
-    )
-    assert context["correction"]["repeated_candidate_count"] == 0
-
-
 def test_queued_legacy_correction_partition_drains_without_restricting_repair():
     context = {"parallel_developers": 3, "correction": {"findings": ["UI broken"]}}
     proposal = {

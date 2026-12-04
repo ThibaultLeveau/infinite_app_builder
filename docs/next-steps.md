@@ -10,8 +10,8 @@ restricted edits to tests/docs and repeated an obsolete 30-second watchdog.
 Failed checks now go straight to one owner of the whole candidate. Codex receives
 bounded failure blocks and recent repair history, can repair related production,
 tests and docs together, and uses the current verifier limits. Initial parallel
-work remains bounded and disjoint. Two ineffective corrections of an identical
-failing candidate produce a concrete Attention reason. Verification and release
+work remains bounded and disjoint. An unchanged candidate is rejected with a
+concrete Attention reason and remains available for explicit reconciliation. Verification and release
 gates remain mandatory; this is not a guarantee of success in one model call.
 No migration or architecture boundary changes. The issue records actual tests,
 self-review, deployment and the separately verified Beauf recovery.
