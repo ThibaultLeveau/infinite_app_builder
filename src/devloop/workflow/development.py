@@ -133,8 +133,8 @@ def model_context(cycle, task=None):
         },
         "guidance_findings": context.get("guidance_findings", []),
         "developer_task": task or None,
-        "interfaces": context.get("partition", {}).get("interfaces"),
-        "peer_tasks": context.get("partition", {}).get("tasks", []),
+        "interfaces": context.get("partition", {}).get("interfaces") if task else None,
+        "peer_tasks": context.get("partition", {}).get("tasks", []) if task else [],
         "objective": cycle["objective"],
         "instruction": cycle["instruction"],
         "stage": cycle["stage"],
@@ -187,6 +187,15 @@ def model_context(cycle, task=None):
         "review_images": images if cycle["stage"] == "review" else [],
         "review": context.get("review"),
         "correction": context.get("correction"),
+        "correction_history": context.get("correction_history", []),
+        "repair_ownership": (
+            "Own the complete candidate: repair all current blockers together across application, "
+            "tests and documentation, adding files when needed. Previous partitions "
+            "are historical, not current file restrictions. DECISIONS.md and execution/release "
+            "policy stay protected."
+            if context.get("correction") and not task
+            else None
+        ),
         "deferred_improvements": context.get("deferred_improvements", []),
         "previous_cycles": context.get("previous_cycles", []),
         "recent_releases": context.get("recent_releases", []),
@@ -207,25 +216,83 @@ def model_context(cycle, task=None):
     }
 
 
+def verification_findings(result):
+    """Use extracted failures, not just the beginning of a long successful TAP log."""
+    findings = []
+    remaining = 48000
+    for check in result.get("checks", []):
+        if check.get("exit_code") == 0:
+            continue
+        name = check.get("name", "Check")
+        details = check.get("failures", [])
+        # Keep timeout/evidence errors even if TAP also contains assertion failures.
+        entries = [f"{name}: {check.get('output', '')}"[:6200]]
+        entries.extend(f"{name}: {failure}"[:2600] for failure in details[:20])
+        if check.get("failures_omitted"):
+            entries.append(
+                f"{name}: {check['failures_omitted']} additional failure blocks omitted."
+            )
+        for entry in entries:
+            if len(entry) > remaining:
+                findings.append(
+                    "Further verification details omitted at the 48,000-character bound."
+                )
+                return findings
+            findings.append(entry)
+            remaining -= len(entry)
+    return findings
+
+
 def advance(stage, result, context, *, iteration, max_iterations, stop_on_failure=False):
     """Validate evidence and update a caller-owned context inside its transaction."""
 
     def revise(reason, findings):
+        previous = context.get("correction", {})
+        candidate_digest = context.get("candidate_digest")
+        repeated = (
+            previous.get("repeated_candidate_count", 0) + 1
+            if candidate_digest and previous.get("candidate_digest") == candidate_digest
+            else 0
+        )
+        if previous:
+            # Compact historical evidence helps avoid undoing earlier repairs; only
+            # the latest verification/review may authorize a release.
+            context["correction_history"] = [
+                *context.get("correction_history", []),
+                {
+                    "attempt": previous.get("attempt"),
+                    "stage": previous.get("stage"),
+                    "candidate_digest": previous.get("candidate_digest"),
+                    "summary": previous.get("summary"),
+                    "findings": [finding[:1000] for finding in previous.get("findings", [])[:20]],
+                    "repair_summary": context.get("develop", {}).get("summary", "")[:2000],
+                },
+            ][-3:]
         context["correction"] = {
             "attempt": iteration,
             "stage": stage,
+            "candidate_digest": candidate_digest,
             "summary": reason,
             "findings": findings,
+            "repeated_candidate_count": repeated,
         }
+        # A coupled repair has one owner with authority over the full candidate.
+        # Remove stale partition restrictions before queueing its single job.
+        context.pop("partition", None)
         if stop_on_failure:
             return Transition(None, "attention", "Stopped after a failed check: " + reason)
         if max_iterations is not None and iteration >= max_iterations:
             return Transition(
                 None, "attention", "Correction limit reached; no release was deployed: " + reason
             )
-        return Transition(
-            "partition" if parallel_developer_limit(context) > 1 else "develop", reason=reason
-        )
+        if repeated >= 2:
+            return Transition(
+                None,
+                "attention",
+                "Two corrections returned the same failing candidate; no progress was made. "
+                + reason,
+            )
+        return Transition("develop", reason=reason)
 
     if stage == "snapshot":
         sha(result["base_sha"])
@@ -334,7 +401,21 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
         partition = Partition.model_validate(result)
         if len(partition.tasks) > parallel_developer_limit(context):
             raise ValueError("Partition exceeds the operator's developer limit")
-        context[stage] = partition.model_dump()
+        if context.get("correction"):
+            # A pre-upgrade correction may already have queued partition work.
+            # Drain that call, then give the repair one owner under current policy.
+            context.pop("partition", None)
+            if any(
+                check.get("name") == "Node behavioral tests"
+                and check.get("exit_code") != 0
+                and "failures" not in check
+                for check in context.get("verify", {}).get("checks", [])
+            ):
+                return Transition(
+                    "verify", reason="Refresh legacy failure diagnostics before complete repair."
+                )
+        else:
+            context[stage] = partition.model_dump()
         return Transition("develop")
     if stage == "develop":
         change = Development.model_validate(result)
@@ -369,11 +450,7 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
             or result.get("tests_passed", 0) < 1
             or result.get("browser_passed") is not True
         ):
-            findings = [
-                f"{check.get('name', 'Check')}: {check.get('output', '')}"[:2000]
-                for check in result.get("checks", [])
-                if check.get("exit_code") != 0
-            ][:20]
+            findings = verification_findings(result)
             return revise(
                 "Candidate checks failed.", findings or ["Required verification is incomplete."]
             )

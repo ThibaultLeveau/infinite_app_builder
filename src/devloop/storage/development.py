@@ -121,7 +121,8 @@ def candidate_retry_error(session, loop, cycle, clock):
             and last.state == "succeeded"
         )
     )
-    if not exhausted:
+    stalled = cycle.context.get("correction", {}).get("repeated_candidate_count", 0) >= 2
+    if not exhausted and not stalled:
         return "Reconcile the interrupted stage within its remaining cycle budget."
     candidate = cycle.context.get("candidate")
     if not candidate or digest(candidate) != cycle.context.get("candidate_digest"):
@@ -401,7 +402,7 @@ class DevelopmentRepository:
                     error = reconcile_error(session, loop, current, clock)
                     if error:
                         if candidate_retry_error(session, loop, current, clock) is None:
-                            error = "The cycle budget is exhausted. Continue the saved candidate."
+                            error = "Continue the saved candidate in a fresh cycle."
                         raise WorkspaceError("conflict", error)
                     jobs = list(session.scalars(select(Job).where(Job.cycle_id == current.id)))
                     interrupted = [job for job in jobs if job.state == "attention"]

@@ -1736,3 +1736,122 @@ def test_unlimited_transient_retry_still_obeys_pause_and_usage_accounting(contex
     retry = repo.claim("codex", "resumed")
     assert retry["job"]["id"] == job["id"]
     assert retry["cycle"]["tokens"] == 1000 and retry["cycle"]["deadline"] is None
+
+
+def test_failed_parallel_batch_becomes_one_repair_owner_across_all_files(context):
+    from devloop.storage.models import LoopSettings
+    from devloop.workflow.development import model_context
+
+    engine, repo, project = context
+    with Session(engine) as session, session.begin():
+        session.get(LoopSettings, project).stop_on_failure = False
+    files = parallel_setup(engine, repo, project)
+    for _ in range(3):
+        claim = repo.claim("codex", "developer")
+        assert claim["job"]["stage"] == "develop"
+        assert finish(
+            repo,
+            claim,
+            {
+                "result": {
+                    "summary": "Implement owned files",
+                    "files": [
+                        {"path": path, "content": files[path]}
+                        for path in claim["job"]["task"]["paths"]
+                    ],
+                }
+            },
+        )
+    check = repo.claim("runner", "verify")
+    assert finish(
+        repo,
+        check,
+        {
+            "source_digest": digest(files),
+            "passed": False,
+            "checks": [
+                {
+                    "name": "Node",
+                    "exit_code": 1,
+                    "output": "long log omitted",
+                    "failures": ["not ok 3 - UI and renderer disagree"],
+                }
+            ],
+        },
+        cleaned=True,
+    )
+    # Restart persistence keeps a single unrestricted correction, even though
+    # original developers owned disjoint UI, renderer and test paths.
+    repo = DevelopmentRepository(engine)
+    repair = repo.claim("codex", "repair-owner")
+    assert repair["job"]["stage"] == "develop" and repair["job"]["task"] == {}
+    assert repair["cycle"]["iteration"] == 2
+    assert repo.claim("codex", "unexpected-peer") is None
+    model = model_context(repair["cycle"], repair["job"]["task"])
+    assert model["repair_ownership"] and model["peer_tasks"] == []
+    assert "UI and renderer disagree" in str(model["correction"])
+    modified = {
+        "index.html": "<main><button>Fixed</button></main>",
+        "scene.mjs": "export const scene = 2;",
+        "new.test.mjs": "new regression",
+    }
+    assert finish(
+        repo,
+        repair,
+        {
+            "result": {
+                "summary": "Fix integrated cause",
+                "files": [{"path": path, "content": value} for path, value in modified.items()],
+            }
+        },
+    )
+    verify = repo.claim("runner", "recheck")
+    assert verify["cycle"]["context"]["candidate"] == {**files, **modified}
+    assert "review" not in verify["cycle"]["context"]
+    assert repo.claim("github", "cannot-release") is None
+    assert finish(
+        repo,
+        verify,
+        {**output(verify), "source_digest": digest({**files, **modified})},
+        cleaned=True,
+    )
+    review = repo.claim("codex", "review")
+    assert review["job"]["stage"] == "review"
+
+
+def test_no_progress_stop_can_continue_the_intact_candidate(context):
+    from devloop.storage.models import LoopSettings
+
+    engine, repo, project = context
+    with Session(engine) as session, session.begin():
+        preferences = session.get(LoopSettings, project)
+        preferences.stop_on_failure = False
+        preferences.max_iterations = 10
+    action(repo, project, "start")
+    repo.tick()
+    verify = to_stage(repo, "verify")
+    for attempt in range(3):
+        assert finish(
+            repo,
+            verify,
+            {
+                "source_digest": digest(FILES),
+                "passed": False,
+                "checks": [{"name": "Node", "exit_code": 1, "output": "still broken"}],
+            },
+            cleaned=True,
+        )
+        if attempt < 2:
+            repair = repo.claim("codex", "repair")
+            assert finish(repo, repair, {"result": {"summary": "No change", "files": []}})
+            verify = repo.claim("runner", "verify")
+    snapshot = repo.snapshot(project)
+    assert snapshot["loop"]["state"] == "attention"
+    assert "same failing candidate" in snapshot["loop"]["reason"]
+    assert not snapshot["reconcile_available"]
+    assert repo.snapshot(project)["retry_candidate_available"]
+    action(repo, project, "retry_candidate")
+    repo.tick()
+    claim = repo.claim("github", "fresh-snapshot")
+    assert claim["cycle"]["context"]["candidate"] == FILES
+    assert claim["cycle"]["number"] == 2

@@ -118,7 +118,8 @@ and published Git history, not browser storage.
 - **Reconcile interrupted stage** reuses its saved external checkpoints. An
   ambiguous issue/PR/merge is inspected, never blindly sent again.
 - **Continue saved candidate** is available for eligible unpublished candidates
-  after a cycle exhausts its revision, time or model budget. It starts a new bounded
+  after a cycle exhausts its revision, time or model budget, or two corrections
+  return the identical failing candidate. It starts a new
   cycle with the current saved limits and retains the old costs/findings. The
   repository base, target and operator decisions must match; all release checks
   repeat. Pause defers a pending continuation and Stop cancels it. When reuse is

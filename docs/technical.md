@@ -798,3 +798,44 @@ fix needs priority evidence; review checks those claims against source and decis
 Legacy in-flight scopes and focused maintenance recipes remain compatible. Required
 missing project guidance can still be established before feature work. The metadata
 uses existing JSONB and shares its retention and backups.
+
+
+## Whole-candidate corrections and complete failure diagnostics
+
+Issue #54 routes failed verification/review directly to one developer job. The
+transaction removes the old partition before queueing it, so corrections can edit
+related application, test and documentation paths or add missing files. Initial
+parallel batches retain disjoint ownership and must finish aggregation first;
+already queued legacy developer jobs keep their assignments until their next
+failed check. A queued legacy correction partition discards its proposed file
+restrictions and rechecks old failed Node reports without extracted diagnostics
+before handing off to the whole-candidate owner.
+Generated `DECISIONS.md`, static-file validation, candidate size limits, leases,
+capacity and publication gates remain enforced. The model still has no tools;
+only the isolated runner executes tests.
+
+The correcting model receives current checks, the accepted scope and at most three
+compact prior correction records (attempt, source digest, blockers and attempted
+repair summary). Current verifier capabilities override old infrastructure limits
+quoted in assignments or source docs; real product requirements remain binding.
+Historical findings are context, not fresh passing evidence. New development still
+invalidates old verification and review. Two successive corrections that return the
+identical failing candidate stop for Attention with an explicit no-progress reason;
+changes to the candidate reset this counter. Unlimited cycles retain this guard.
+The existing **Continue saved candidate** action permits a fresh cycle after this
+stop, with the same identity, cleanup and release checks as budget recovery.
+
+The Node verifier extracts up to 20 failing TAP blocks before reducing its display
+log to 6,000 characters. Each block retains up to 2,400 characters, including the
+assertion/location/stack where available; oversized blocks and excess failures are
+explicitly marked as omitted. Capture payloads never enter these diagnostics,
+including after timeouts or invalid visual evidence. Failures are diagnostic only:
+exit codes, test counts, browser checks and source integrity still determine success.
+Workflow repair findings keep these blocks alongside check output up to 48,000
+characters, with an explicit omission marker. Legacy reports without extracted
+failures remain readable; missing historic logs can only be recovered by rechecking
+the saved candidate, never by inventing results.
+
+These fields use existing cycle/job JSONB, indefinite retention and normal protected
+PostgreSQL backups/restoration. No migration, service, credential, tool authority or
+execution boundary changes. Deployment alone does not resume a paused project.

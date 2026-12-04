@@ -1,5 +1,21 @@
 # Next steps
 
+## Complete repairs instead of repeated partial corrections
+
+[Issue #54](https://github.com/ThibaultLeveau/infinite_app_builder/issues/54)
+addresses Beauf Land cycle 15: attempts 4 and 5 reported 61 passing tests and two
+failures whose middle-of-log details were discarded; correction assignments also
+restricted edits to tests/docs and repeated an obsolete 30-second watchdog.
+
+Failed checks now go straight to one owner of the whole candidate. Codex receives
+bounded failure blocks and recent repair history, can repair related production,
+tests and docs together, and uses the current verifier limits. Initial parallel
+work remains bounded and disjoint. Two ineffective corrections of an identical
+failing candidate produce a concrete Attention reason. Verification and release
+gates remain mandatory; this is not a guarantee of success in one model call.
+No migration or architecture boundary changes. The issue records actual tests,
+self-review, deployment and the separately verified Beauf recovery.
+
 ## Feature delivery without project budget interruptions
 
 [Issue #52](https://github.com/ThibaultLeveau/infinite_app_builder/issues/52)
