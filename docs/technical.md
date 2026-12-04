@@ -66,6 +66,13 @@ use UUID idempotency receipts; edits/switches also check the current version.
 Server transactions share the connection setup lock so changing credentials fences
 execution. One active cycle/project and one open job/cycle are unique partial
 indexes. A lease does not limit runtime: progress renews it for as long as work runs.
+The runner checks database ownership at most once per second while transferring
+artifacts, so each pipe chunk does not reread the full candidate. Local shutdown
+is checked on every poll; project Stop is observed within the normal polling cadence.
+Cleanup accepts Docker's case variants for an already absent container, but still
+fails closed on daemon/access failures or a different execution owner. A lost
+container restores completed-command files on the next tool call without restarting
+the broker. Integration checks exercise this with the actual runner, PostgreSQL and Docker.
 
 Static candidates are regular UTF-8 files only, at most 2,000 files, 4 MB/file and
 32 MB total. Paths exclude traversal, hidden metadata, workflows and symlinks.
