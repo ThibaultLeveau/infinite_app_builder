@@ -159,6 +159,7 @@ def model_context(cycle, task=None):
         "review_images": images if cycle["stage"] == "review" else [],
         "review": context.get("review"),
         "previous_cycles": context.get("previous_cycles", []),
+        "previous_candidate_evidence": context.get("continuation", {}).get("evidence"),
         "open_issues": context.get("open_issues", []),
     }
 
@@ -179,6 +180,15 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
         sha(result["base_sha"])
         if not result.get("repository_id") or not result.get("installation_id"):
             raise ValueError("The publisher must establish target identity")
+        previous = context.get("continuation")
+        if previous and any(
+            result.get(key) != previous[key] for key in ("base_sha", "repository_id")
+        ):
+            return Transition(
+                None,
+                "attention",
+                "The saved candidate's repository base changed; no continuation was authorized.",
+            )
         context.update(result)
         return Transition("plan")
     if stage == "plan":
@@ -196,6 +206,16 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
             analysis.title = "Apply current operator decisions"
             analysis.acceptance_criteria = [
                 "The release includes the current operator decisions and respects them."
+            ]
+        if (
+            context.get("continuation")
+            and context.get("candidate") != context.get("source")
+            and not analysis.needs_change
+        ):
+            analysis.needs_change = True
+            analysis.title = "Complete the saved candidate"
+            analysis.acceptance_criteria = [
+                "Resolve prior findings and verify the complete candidate before release."
             ]
         context[stage] = analysis.model_dump()
         return (

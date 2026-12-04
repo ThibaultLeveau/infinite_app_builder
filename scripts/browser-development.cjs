@@ -77,7 +77,29 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     await plain.waitForURL(/saved=1/);
     assert.equal(await plain.getByLabel('Maximum model calls per cycle').inputValue(), '21');
     await noJS.close();
+    await page.goto(url);
+    await page.getByRole('button', {name:'Start workflow', exact:true}).click();
+    const exhausted = spawnSync('uv', ['run', '--locked', 'python', 'tests/fixtures/development-browser.py', project.id, 'exhausted'],
+      {encoding:'utf8', timeout:15000});
+    assert.equal(exhausted.status, 0, exhausted.stderr);
+    for (const width of [1440, 768, 320]) {
+      await page.setViewportSize({width,height:1000});
+      await page.goto(url);
+      const retry = page.getByRole('button', {name:'Continue saved candidate', exact:true});
+      await retry.focus();
+      assert(await retry.evaluate(el => el === document.activeElement && el.getBoundingClientRect().height >= 44));
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({path:`${process.env.DEVLOOP_SCREENSHOTS}/continue-candidate-${width}.png`,fullPage:true,animations:'disabled'});
+    }
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', {name:'Pause workflow', exact:true}).waitFor();
+    response = await (await page.request.get(`${base}/api/v1/projects/${project.id}/development`)).json();
+    assert.equal(response.loop.state, 'running');
+    assert.equal(response.cycles.length, 2, 'The HTTP action records intent; only the worker starts the new cycle');
+    assert.equal(response.cycles[0].context.continuation_requested, true);
+    assert.equal(response.cycles[0].tokens, 1234);
+    await page.getByRole('button', {name:'Stop workflow', exact:true}).click();
     assert.deepEqual(errors, []);
-    console.log('Development configuration, start/pause/resume/stop, durable evidence, keyboard and 320/768/1440px journeys passed, including no-JS save.');
+    console.log('Development configuration, start/pause/resume/stop, retained candidate continuation, durable evidence, keyboard and 320/768/1440px journeys passed, including no-JS save.');
   } finally { await browser.close(); }
 })().catch(error => {console.error(error);process.exitCode=1;});

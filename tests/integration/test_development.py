@@ -579,3 +579,213 @@ def test_parallel_out_of_scope_result_and_token_overrun_cannot_publish(context, 
     assert not finish(repo, retry, {"result": {"summary": "Excess use", "files": []}})
     assert repo.snapshot(project)["cycles"][0]["tokens"] == job["token_limit"] + 1
     assert repo.claim("github", "publisher") is None
+
+
+def exhausted_candidate(engine, repo, project):
+    from devloop.storage.models import LoopSettings
+
+    with Session(engine) as session, session.begin():
+        session.get(LoopSettings, project).max_iterations = 1
+    action(repo, project, "start")
+    repo.tick()
+    plan = to_stage(repo, "plan")
+    job = plan["job"]
+    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=37)
+    assert finish(repo, plan, output(plan))
+    verification = to_stage(repo, "verify")
+    assert finish(
+        repo,
+        verification,
+        {
+            **output(verification),
+            "passed": False,
+            "checks": [
+                {
+                    "name": "Synthetic failure",
+                    "exit_code": 1,
+                    "output": "Repair the synthetic control.",
+                }
+            ],
+        },
+        cleaned=True,
+    )
+    assert repo.snapshot(project)["retry_candidate_available"]
+    return verification["cycle"]["id"]
+
+
+def test_candidate_continuation_is_explicit_durable_idempotent_and_rechecks_full_source(
+    context, tmp_path
+):
+    engine, repo, project = context
+    identity = exhausted_candidate(engine, repo, project)
+    original = repo.snapshot(project)["cycles"][0]
+    token = "synthetic-continuation-" + "x" * 32
+    app = create_app(
+        Settings(
+            _env_file=None,
+            environment="test",
+            docs_dir=tmp_path,
+            database_url=engine.url.render_as_string(hide_password=False),
+            operator_api_token=token,
+            public_base_url="http://testserver",
+        )
+    )
+    path = f"/api/v1/projects/{project}/development"
+    with TestClient(app) as client:
+        assert "Continue saved candidate" in client.get(f"/projects/{project}/development").text
+        data = {"action": "retry_candidate", "version": repo.snapshot(project)["loop"]["version"]}
+        headers = {"X-DevLoop-Api-Key": token, "Idempotency-Key": str(uuid4())}
+        response = client.post(path + "/actions", json=data, headers=headers)
+        assert response.status_code == 202, response.text
+        assert client.post(path + "/actions", json=data, headers=headers).json() == response.json()
+        headers["Idempotency-Key"] = str(uuid4())
+        assert client.post(path + "/actions", json=data, headers=headers).status_code == 409
+        assert len(client.get(path).json()["cycles"]) == 1  # HTTP records intent only.
+    repo = DevelopmentRepository(engine)
+    action(repo, project, "pause")
+    with Session(engine) as session, session.begin():
+        session.get(Cycle, identity).deadline = db_time(session) - timedelta(seconds=1)
+    repo.tick()
+    assert len(repo.snapshot(project)["cycles"]) == 1
+    action(repo, project, "resume")
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(lambda _: repo.tick(), range(3)))
+    snapshot = repo.snapshot(project)
+    current, previous = snapshot["cycles"]
+    assert current["number"] == 2 and current["tokens"] == current["model_calls"] == 0
+    assert previous["tokens"] == original["tokens"] == 37
+    assert previous["model_calls"] == original["model_calls"]
+    assert previous["state"] == "cancelled" and previous["context"]["continued_in_cycle"] == 2
+    assert current["deadline"] > original["deadline"]
+    assert current["context"]["continuation"]["cycle"] == 1
+    assert "candidate" not in current["context"] and "verify" not in current["context"]
+    claim = repo.claim("github", "fresh-base")
+    assert claim["cycle"]["context"]["candidate"] == FILES
+    assert finish(repo, claim, output(claim))
+    develop = to_stage(repo, "develop")
+    assert develop["cycle"]["context"]["candidate"] == FILES
+    assert finish(
+        repo,
+        develop,
+        {
+            "result": {
+                "summary": "Repair",
+                "files": [
+                    {
+                        "path": "index.html",
+                        "content": None,
+                        "edits": [{"before": "Play", "after": "Play again"}],
+                    }
+                ],
+            }
+        },
+    )
+    verify = repo.claim("runner", "new-verification")
+    assert "Play again" in verify["cycle"]["context"]["candidate"]["index.html"]
+    assert "verify" not in verify["cycle"]["context"]
+    assert repo.claim("github", "no-release-before-checks") is None
+    with Session(engine) as session:
+        assert session.get(Cycle, identity).context["candidate"] == FILES
+
+
+@pytest.mark.parametrize(
+    "blocker", ["decision", "digest", "base", "publication", "cleanup", "remaining"]
+)
+def test_candidate_continuation_fences_changed_or_unsafe_work(context, blocker):
+    engine, repo, project = context
+    identity = exhausted_candidate(engine, repo, project)
+    if blocker == "decision":
+        WorkspaceRepository(engine).create_chat(
+            project,
+            {"folder_id": None, "title": "New direction", "message": "Synthetic new priority"},
+            str(uuid4()),
+        )
+    else:
+        with Session(engine) as session, session.begin():
+            cycle = session.get(Cycle, identity)
+            if blocker == "digest":
+                cycle.context = {**cycle.context, "candidate_digest": "wrong"}
+            elif blocker == "base":
+                cycle.context = {**cycle.context, "base_sha": "invalid"}
+            elif blocker == "publication":
+                session.add(
+                    Job(
+                        cycle_id=identity,
+                        sequence=99,
+                        stage="publish",
+                        consumer="github",
+                        state="attention",
+                        checkpoint={"attempted": True},
+                    )
+                )
+            elif blocker == "cleanup":
+                session.scalar(
+                    select(Job).where(Job.cycle_id == identity, Job.stage == "verify")
+                ).state = "reaping"
+            else:
+                cycle.config = {**cycle.config, "max_iterations": 2}
+    assert not repo.snapshot(project)["retry_candidate_available"]
+    with pytest.raises(WorkspaceError):
+        action(repo, project, "retry_candidate")
+    assert len(repo.snapshot(project)["cycles"]) == 1
+
+
+@pytest.mark.parametrize("limit", ["deadline", "tokens", "model_calls"])
+def test_candidate_continuation_uses_new_limits_without_rewriting_exhausted_usage(context, limit):
+    engine, repo, project = context
+    identity = exhausted_candidate(engine, repo, project)
+    with Session(engine) as session, session.begin():
+        cycle = session.get(Cycle, identity)
+        cycle.config = {**cycle.config, "max_iterations": 2}
+        exhausted = (
+            db_time(session) - timedelta(seconds=1)
+            if limit == "deadline"
+            else cycle.config["max_" + limit]
+        )
+        setattr(cycle, limit, exhausted)
+    assert repo.snapshot(project)["retry_candidate_available"]
+    action(repo, project, "retry_candidate")
+    repo.tick()
+    with Session(engine) as session:
+        assert getattr(session.get(Cycle, identity), limit) == exhausted
+    current = repo.snapshot(project)["cycles"][0]
+    assert current["tokens"] == current["model_calls"] == 0
+    assert current["number"] == 2
+
+
+def test_candidate_continuation_revalidates_direction_and_repository_base(context):
+    engine, repo, project = context
+    exhausted_candidate(engine, repo, project)
+    action(repo, project, "retry_candidate")
+    repo.tick()
+    snapshot = repo.claim("github", "changed-base")
+    assert finish(repo, snapshot, {**output(snapshot), "base_sha": "d" * 40})
+    assert repo.snapshot(project)["loop"]["state"] == "attention"
+    assert "base changed" in repo.snapshot(project)["cycles"][0]["reason"]
+    assert repo.claim("codex", "no-stale-candidate") is None
+    assert repo.claim("github", "no-publication") is None
+
+
+@pytest.mark.parametrize("action_after_request", ["stop", "new_decision"])
+def test_pending_candidate_continuation_can_be_cancelled_before_worker_creation(
+    context, action_after_request
+):
+    engine, repo, project = context
+    exhausted_candidate(engine, repo, project)
+    action(repo, project, "retry_candidate")
+    if action_after_request == "stop":
+        action(repo, project, "stop")
+        action(repo, project, "start")
+    else:
+        WorkspaceRepository(engine).create_chat(
+            project,
+            {"folder_id": None, "title": "Changed", "message": "Different synthetic direction"},
+            str(uuid4()),
+        )
+    repo.tick()
+    snapshot = repo.snapshot(project)
+    if action_after_request == "stop":
+        assert len(snapshot["cycles"]) == 2
+        assert "continuation" not in snapshot["cycles"][0]["context"]
+    else:
+        assert len(snapshot["cycles"]) == 1 and snapshot["loop"]["state"] == "attention"

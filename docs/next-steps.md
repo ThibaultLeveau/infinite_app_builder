@@ -5,7 +5,7 @@
 [Issue #23](https://github.com/ThibaultLeveau/infinite_app_builder/issues/23) tracks
 Thibault's request for immediate cycles, up to five concurrent developers, a polished
 third-person 3D Beauf Land and priority decisions from project conversations.
-PRs #24–#27 delivered and deployed the platform implementation, including
+PRs #24–#28 delivered and deployed the platform implementation, including
 migration `0009_parallel_decisions`. See [ADR 008](decisions/008-parallel-decisions.md).
 
 A cycle can assign up to five disjoint file sets to concurrent developers. Their
@@ -20,6 +20,10 @@ cap. Development turns have a ten-minute bound, and long verification reports
 retain early failures and final totals. Cycle budgets and release gates still apply.
 Localized developer repairs can use bounded exact text replacements; the trusted
 workflow reconstructs and checks the complete candidate before verification.
+After a bounded unpublished cycle is exhausted, **Continue saved candidate** can
+request a fresh bounded cycle without discarding its code. The repository base,
+operator decisions and target must still match; previous costs/findings remain
+recorded and all release checks repeat. This requires an explicit operator action.
 
 New conversations and messages can save operator decisions; their append-only
 revisions are stored in PostgreSQL and rendered as `DECISIONS.md` in target

@@ -92,8 +92,13 @@ and published Git history, not browser storage.
   container is confirmed removed. Already completed GitHub writes/deployments are
   not undone by stopping.
 - **Reconcile interrupted stage** reuses its saved external checkpoints. An
-  ambiguous issue/PR/merge is inspected, never blindly sent again. Expired cycles
-  or exhausted budgets require stopping and starting a fresh cycle.
+  ambiguous issue/PR/merge is inspected, never blindly sent again.
+- **Continue saved candidate** is available for eligible unpublished candidates
+  after a cycle exhausts its revision, time or model budget. It starts a new bounded
+  cycle with the current saved limits and retains the old costs/findings. The
+  repository base, target and operator decisions must match; all release checks
+  repeat. Pause defers a pending continuation and Stop cancels it. When reuse is
+  unavailable, Stop then Start begins from the repository's current source.
 - Verification/review failures can return to development within the saved revision
   limit. A release failure, invalid evidence, connection change or lost lease
   requires attention. Fix the cause before reconciling; configuration changes

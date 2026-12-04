@@ -26,6 +26,14 @@ def test_development_contracts_and_read_access_are_protected(tmp_path):
         assert "get" in schema["paths"]["/api/v1/projects/{project_id}/development"]
         assert "put" in schema["paths"]["/api/v1/projects/{project_id}/development"]
         assert "post" in schema["paths"]["/api/v1/projects/{project_id}/development/actions"]
+        assert (
+            "retry_candidate"
+            in schema["components"]["schemas"]["DevelopmentAction"]["properties"]["action"]["enum"]
+        )
+        assert (
+            "retry_candidate_available"
+            in schema["components"]["schemas"]["DevelopmentSnapshot"]["properties"]
+        )
 
 
 @pytest.mark.parametrize(

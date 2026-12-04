@@ -1127,6 +1127,7 @@ p {
 
 /* Durable application cycles use the same quiet workspace rows and focus styles. */
 .development-controls, .development-links { display: flex; flex-wrap: wrap; gap: .75rem; }
+.development-controls + .field-hint { margin-top: .75rem; }
 .development-stages { padding-left: 1.5rem; }
 .development-stages li { padding: .5rem 0; overflow-wrap: anywhere; }
 .development-stages li > span:first-child { display: inline-block; min-width: 6rem; }

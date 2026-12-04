@@ -367,6 +367,17 @@ the connector consumes Codex and fixed SSH stages; the host runner consumes test
 stages. Connection versions and project identity fence stale claims/results.
 No provider call or model invocation runs in HTTP or inside a database transaction.
 
+An explicit `retry_candidate` action can preserve an unpublished candidate after
+cycle limits are exhausted. The pending intent and continuation metadata use the
+existing cycle JSONB, covered by the same indefinite retention and PostgreSQL
+backup/restore policy. No schema migration is required. The worker revalidates
+eligibility, cancels remaining queued jobs and creates exactly one new cycle under
+the existing capacity lock. Old usage/deadline/history remain intact. A fresh
+publisher snapshot must match the pinned repository/base; old verification is
+kept only as historical evidence. Changed decisions/target/configuration, active
+cleanup or publication-stage history reject reuse. Stop clears a pending request;
+pause defers it. All existing verification and release gates run again.
+
 The static test profile uses the same no-network/no-mount/no-secret Docker boundary,
 with 768 MiB memory, one CPU, 256 processes, 16 MiB `/work`, 128 MiB `/tmp`, and
 120 seconds maximum. Fixture limits remain unchanged. Both profiles are probed at

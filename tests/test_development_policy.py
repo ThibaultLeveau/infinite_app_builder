@@ -248,3 +248,25 @@ def test_parallel_partition_rejects_overlapping_or_excessive_assignments():
             iteration=1,
             max_iterations=2,
         )
+
+
+def test_continued_unpublished_changes_cannot_be_discarded_by_idle_analysis():
+    context = {
+        "source": {"index.html": "old"},
+        "candidate": {"index.html": "retained"},
+        "continuation": {"cycle": 1},
+    }
+    result = advance(
+        "analyse",
+        {
+            "needs_change": False,
+            "title": "Idle",
+            "evidence": "No change",
+            "objective_progress": "Pending candidate",
+            "acceptance_criteria": [],
+        },
+        context,
+        iteration=1,
+        max_iterations=2,
+    )
+    assert result.next_step == "issue" and context["analyse"]["needs_change"]

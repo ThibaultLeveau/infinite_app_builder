@@ -69,7 +69,7 @@ class DevelopmentConfig(Input):
 
 class DevelopmentAction(Input):
     version: int = Field(ge=1)
-    action: Literal["start", "pause", "resume", "stop", "reconcile"]
+    action: Literal["start", "pause", "resume", "stop", "reconcile", "retry_candidate"]
 
 
 class DevelopmentLoopView(BaseModel):
@@ -125,3 +125,4 @@ class DevelopmentCycleView(BaseModel):
 class DevelopmentSnapshot(BaseModel):
     loop: DevelopmentLoopView | None
     cycles: list[DevelopmentCycleView]
+    retry_candidate_available: bool = False

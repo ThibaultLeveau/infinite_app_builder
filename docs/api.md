@@ -433,7 +433,7 @@ and CSRF/API-key rules as workspace writes. There is no provider I/O in a reques
 | --- | --- | --- |
 | GET | `/api/v1/projects/{id}/development` | Saved loop plus latest 30 cycles/jobs and bounded evidence |
 | PUT | `/api/v1/projects/{id}/development` | Replace deployment configuration while stopped; never starts execution |
-| POST | `/api/v1/projects/{id}/development/actions` | `start`, `pause`, `resume`, `stop`, or `reconcile`; returns 202 |
+| POST | `/api/v1/projects/{id}/development/actions` | `start`, `pause`, `resume`, `stop`, `reconcile`, or `retry_candidate`; returns 202 |
 
 Example using the `write` helper above, after saving a template/objective and
 verifying all three provider connections:
@@ -487,9 +487,27 @@ checkpoints. PostgreSQL retains those artifacts for reconciliation.
 A pause allows the in-flight stage to finish and blocks new claims. Stop cancels
 work but retains running-container capacity until cleanup. Reconcile inspects the
 saved operation without blindly replaying external writes. Deadline/budget expiry
-requires a fresh cycle after stop. Configuration changes require stopping and
+requires a fresh cycle; eligible unpublished candidates can use `retry_candidate`
+as described below. Otherwise stop and start again. Configuration changes require stopping and
 saving again. The continuous template repeats after successful release or idle
 backoff; other templates stop after their single delivery/idle result.
+
+When `retry_candidate_available` is true in the development snapshot, send
+`{"version": 8, "action": "retry_candidate"}` with the current loop version and
+a new idempotency key. This explicitly requests a new bounded cycle from the
+retained unpublished candidate after its revision/time/model budget is exhausted.
+It does not extend or reset the old cycle's charges or deadline. HTTP records the
+intent; the worker creates the next cycle with the current saved limits. Pause
+holds this request and stop cancels it. Repeated identical requests replay the
+same receipt.
+
+The target/configuration and operator decisions must be unchanged, execution
+cleanup complete, and the cycle must not have reached publication, merge or deployment. A fresh
+publisher snapshot must confirm the same repository and base SHA before any model
+continues. A moved base stops for attention; no automatic rebase or publication
+occurs. Previous failed evidence is historical context, never a passing gate.
+The new candidate repeats development, isolated checks, review and release gates.
+The old cycle retains its reason, usage and artifacts and links to the continuation.
 
 `/api/v1/status` reports `execution_scope=fixture_and_static_targets` and
 `live_execution_enabled=true`: execution still requires an explicitly configured

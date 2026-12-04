@@ -8,11 +8,12 @@ from sqlalchemy.orm import Session
 
 from devloop.settings import Settings
 from devloop.storage.database import make_engine
+from devloop.storage.decisions import decision_context
 from devloop.storage.development_models import DevelopmentCycle as Cycle
 from devloop.storage.development_models import DevelopmentJob as Job
 from devloop.storage.development_models import DevelopmentLoop as Loop
 from devloop.storage.runs import db_time
-from devloop.workflow.development import CONSUMERS
+from devloop.workflow.development import CONSUMERS, digest
 
 settings = Settings(_env_file=None)
 assert settings.environment == "test"
@@ -51,15 +52,47 @@ with Session(engine) as session, session.begin():
             "review": {"passed": True, "summary": "Synthetic review", "findings": []},
         },
     )
+    exhausted = len(sys.argv) > 2 and sys.argv[2] == "exhausted"
+    if exhausted:
+        candidate = {
+            "index.html": "<main>Synthetic retained candidate</main>",
+            "game.test.mjs": "// Synthetic browser-only test fixture",
+        }
+        cycle.state, cycle.stage = "attention", "verify"
+        cycle.reason = "Synthetic revision budget exhausted."
+        cycle.config = {**loop.config, "max_iterations": 1}
+        cycle.context = {
+            "candidate": candidate,
+            "candidate_digest": digest(candidate),
+            "source": {},
+            "base_sha": "b" * 40,
+            "repository_id": loop.config["repository_id"],
+            "operator_decisions": decision_context(session, loop.project_id),
+            "verify": {
+                "passed": False,
+                "checks": [
+                    {
+                        "name": "Synthetic failed check",
+                        "exit_code": 1,
+                        "output": "Synthetic retained failure.",
+                    }
+                ],
+            },
+        }
+        loop.state, loop.reason = "attention", cycle.reason
+        loop.version += 1
     session.add(cycle)
     session.flush()
-    for sequence, (stage, consumer) in enumerate(CONSUMERS.items(), 1):
+    stages = list(CONSUMERS)
+    if exhausted:
+        stages = stages[: stages.index("verify") + 1]
+    for sequence, stage in enumerate(stages, 1):
         session.add(
             Job(
                 cycle_id=cycle.id,
                 sequence=sequence,
                 stage=stage,
-                consumer=consumer,
+                consumer=CONSUMERS[stage],
                 state="succeeded",
                 ready_at=clock,
                 finished_at=clock,
