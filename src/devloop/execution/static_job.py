@@ -42,8 +42,23 @@ def command(args, name, timeout=30, *, evidence=None):
             "exit_code": 1,
             "output": "Invalid visual evidence: " + str(error)[:160],
         }
-    except subprocess.TimeoutExpired:
-        return {"name": name, "exit_code": 124, "output": "Check exceeded its time limit."}
+    except subprocess.TimeoutExpired as error:
+        output = ""
+        for part in (error.stdout, error.stderr):
+            output += (
+                part.decode("utf-8", errors="replace") if isinstance(part, bytes) else (part or "")
+            )
+        # Preserve diagnostics for repair, but never accept partial captures or a timeout.
+        if evidence == "tap":
+            output = "\n".join(
+                "# Incomplete capture omitted." if '"image"' in line else line[:1000]
+                for line in output.splitlines()
+            )
+        return {
+            "name": name,
+            "exit_code": 124,
+            "output": bounded_output("Check exceeded its time limit.\n" + output),
+        }
 
 
 def verify(job):
@@ -93,20 +108,30 @@ def verify(job):
                 "output": "Combined captures exceed 12 images or 512 KiB.",
             }
         )
-    unchanged = all(
-        (Path("/work") / p).is_file()
-        and not (Path("/work") / p).is_symlink()
-        and (Path("/work") / p).read_text(encoding="utf-8") == v
-        for p, v in files.items()
+    changed = [
+        p
+        for p, value in files.items()
+        if not (Path("/work") / p).is_file()
+        or (Path("/work") / p).is_symlink()
+        or (Path("/work") / p).read_bytes() != value.encode("utf-8")
+    ]
+    added = sorted(
+        {str(p.relative_to(Path("/work"))) for p in Path("/work").rglob("*") if p.is_file()}
+        - set(files)
     )
-    unchanged = unchanged and {
-        str(p.relative_to("/work")) for p in Path("/work").rglob("*") if p.is_file()
-    } == set(files)
+    unchanged = not changed and not added
     checks.append(
         {
             "name": "Candidate files unchanged by tests",
             "exit_code": 0 if unchanged else 1,
-            "output": "Compared all candidate files.",
+            "output": "Compared all candidate files."
+            if unchanged
+            else bounded_output(
+                "Changed or missing files: "
+                + ", ".join(changed)
+                + "\nAdded files: "
+                + ", ".join(added)
+            ),
         }
     )
     return {

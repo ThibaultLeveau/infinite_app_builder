@@ -183,3 +183,10 @@ Development token usage is accounting only (issue #48). Cycle deadlines, model-c
 limits, revisions, concurrency, leases and release gates still bound execution.
 Legacy token settings/allocations stay in existing PostgreSQL records without
 enforcement; no new service, storage or trust boundary is introduced.
+
+Release convergence uses the same accepted cycle scope and deterministic gates.
+Review proposals separate actual blockers from optional later improvements; the
+worker carries suggestions only from verified deliveries. Correction evidence
+remains in cycle JSONB during repairs, while the development snapshot projects
+the latest release through the existing changelog query. This adds no scheduler,
+store or model authority over publication.

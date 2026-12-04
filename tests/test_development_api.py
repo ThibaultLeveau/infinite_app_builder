@@ -44,10 +44,10 @@ def test_development_contracts_and_read_access_are_protected(tmp_path):
             "retry_candidate_available"
             in schema["components"]["schemas"]["DevelopmentSnapshot"]["properties"]
         )
-        assert {"reconcile_available", "recovery_reason"} <= set(
+        assert {"latest_release", "reconcile_available", "recovery_reason"} <= set(
             schema["components"]["schemas"]["DevelopmentSnapshot"]["properties"]
         )
-        assert {"token_limit", "model_call_limit"} <= set(
+        assert {"attempt_limit", "token_limit", "model_call_limit"} <= set(
             schema["components"]["schemas"]["DevelopmentCycleView"]["properties"]
         )
 

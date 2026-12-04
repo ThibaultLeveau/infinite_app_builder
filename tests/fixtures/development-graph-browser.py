@@ -41,6 +41,7 @@ if sys.argv[1] == "seed":
         config = {
             **DevelopmentConfig(directory="/srv/synthetic/graph", port=18999).model_dump(),
             "model": "synthetic-browser-only",
+            "max_iterations": 4,
         }
         session.add(
             Loop(
@@ -183,6 +184,32 @@ with Session(engine) as session, session.begin():
                     lease_until=clock + timedelta(days=1),
                 )
             )
+        elif mode == "correction":
+            for job in jobs:
+                job.state, job.finished_at = "succeeded", clock
+            cycle.iteration, cycle.stage = 2, "partition"
+            session.add(
+                Job(
+                    cycle_id=cycle.id,
+                    sequence=13,
+                    stage="partition",
+                    consumer="codex",
+                    batch=2,
+                    state="running",
+                    owner="synthetic-browser-only",
+                    ready_at=clock + timedelta(days=1),
+                    lease_until=clock + timedelta(days=1),
+                )
+            )
+            cycle.context = {
+                **cycle.context,
+                "correction": {
+                    "attempt": 1,
+                    "stage": "verify",
+                    "summary": "Candidate checks failed.",
+                    "findings": ["Node behavioral tests: slow movement journey timed out"],
+                },
+            }
         elif mode == "pause":
             loop.state = "paused"
             loop.version += 1
@@ -192,7 +219,9 @@ with Session(engine) as session, session.begin():
         elif mode == "complete":
             for job in jobs:
                 job.state, job.finished_at = "succeeded", clock
-            for sequence, stage in enumerate(["review", "publish", "merge", "deploy"], 13):
+            for sequence, stage in enumerate(
+                ["review", "publish", "merge", "deploy"], max(job.sequence for job in jobs) + 1
+            ):
                 session.add(
                     Job(
                         cycle_id=cycle.id,
@@ -206,7 +235,17 @@ with Session(engine) as session, session.begin():
             cycle.stage, cycle.state, cycle.finished_at = "deploy", "succeeded", clock
             cycle.context = {
                 **cycle.context,
+                "candidate_digest": "d" * 64,
+                "publish": {"number": 2, "head_sha": "b" * 40, "source_digest": "d" * 64},
+                "merge": {
+                    "merged": True,
+                    "checks_passed": True,
+                    "head_sha": "b" * 40,
+                    "merge_sha": "c" * 40,
+                },
+                "deploy": {"revision": "c" * 40, "source_digest": "d" * 64, "ready": True},
                 "verify": {
+                    "source_digest": "d" * 64,
                     "passed": True,
                     "checks": [
                         {
@@ -218,6 +257,14 @@ with Session(engine) as session, session.begin():
                 },
                 "review": {"passed": True, "summary": "Synthetic review passed.", "findings": []},
             }
+            cycle.context = {
+                key: value for key, value in cycle.context.items() if key != "correction"
+            }
+            for job in jobs:
+                job.batch = cycle.iteration
+            for job in session.new:
+                if isinstance(job, Job):
+                    job.batch = cycle.iteration
             loop.state = "stopped"
             loop.version += 1
         else:

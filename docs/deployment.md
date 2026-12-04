@@ -506,3 +506,15 @@ show no token control, `token_limit: 0` and accurate usage. Preserve existing lo
 states; historical Attention requires explicit reconciliation and still checks
 time, calls, decisions, connection identity and cleanup. Provider quotas and model
 context windows are unaffected.
+
+## Release-progress upgrade
+
+Issue #47 requires no migration, new service, credential or proxy change. Follow
+the normal validated-main deployment and backups; schema remains
+`0009_parallel_decisions`. Verify protected Development and progress-fragment
+routes plus `/api/v1/projects/{id}/development`: `latest_release` must match the
+verified changelog, and correction attempts must not appear as delivered releases.
+Existing cycle/job history, limits and stopped/paused state remain intact. Newly
+claimed roles use the scoped release instructions; historical missing optional
+review fields stay readable. The updated runner preserves bounded failure details
+without accepting timed-out tests or mutated candidates.
