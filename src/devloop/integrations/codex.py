@@ -77,7 +77,7 @@ class RPC:
                 if self.received_bytes > self.max_received_bytes:
                     raise ConnectionFailure("Codex exceeded the bounded protocol response limit.")
         raise ConnectionFailure(
-            "Codex timed out. Retry, or check that device login is enabled in ChatGPT settings."
+            "Codex timed out. Retry the interrupted operation; check account access if it repeats."
         )
 
     def call(self, method, params=None, timeout=30):
@@ -420,7 +420,7 @@ class Codex:
                     "outputSchema": output_type.model_json_schema(),
                 },
             )["turn"]["id"]
-            result = rpc.wait("turn/completed", 300, lambda p: p.get("turn", {}).get("id") == turn)
+            result = rpc.wait("turn/completed", 600, lambda p: p.get("turn", {}).get("id") == turn)
             if result["turn"]["status"] != "completed":
                 raise ConnectionFailure(
                     "The development role did not complete. Check model access and usage."

@@ -80,6 +80,17 @@ started automatically. The live game supports keyboard/touch mowing, completion
 and replay. Review context preserves changes against the original pinned base;
 feature-specific checks run within the existing isolated test recipe.
 
+## Parallel developers and operator decisions — delivered
+
+[ADR 008](decisions/008-parallel-decisions.md) records bounded batches of up to
+five concurrent developers within one pinned static cycle, combined verification
+and serialized publication. Successful cycles can restart without a cooldown.
+Project conversations save versioned operator decisions by default, with a note
+opt-out; PostgreSQL owns the history and generates the target `DECISIONS.md`.
+New decisions take priority over analysis and fence obsolete unpublished work.
+[Issue #23](https://github.com/ThibaultLeveau/infinite_app_builder/issues/23) and
+[next steps](next-steps.md) record real execution and target verification.
+
 ## Later possibilities
 
 | Area | Intended outcome |

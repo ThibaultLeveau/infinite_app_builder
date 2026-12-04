@@ -81,6 +81,13 @@ def image_metadata(values):
     return [{key: value for key, value in item.items() if key != "image"} for item in values]
 
 
+def bounded_output(output):
+    if len(output) <= 6000:
+        return output
+    marker = "\n[Middle of output omitted]\n"
+    return output[:3000] + marker + output[-(3000 - len(marker)) :]
+
+
 def tap_evidence(output):
     """Extract declared captures before truncating text, preserving failure diagnostics."""
     lines, images = [], []
@@ -96,4 +103,4 @@ def tap_evidence(output):
             lines.append("# Visual capture: " + str(value.get("capture", ""))[:100])
         else:
             lines.append(line[:1000])
-    return "\n".join(lines)[-6000:], validate_images(images)
+    return bounded_output("\n".join(lines)), validate_images(images)
