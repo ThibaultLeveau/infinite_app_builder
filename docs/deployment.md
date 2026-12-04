@@ -151,8 +151,9 @@ directories only after verifying no service references them. Do not edit a
 running release. Broker logs are masked and appended to protected
 `.deployment/runner.log`; archive/rotate this file during a stopped service
 window when needed. It is not part of the application database backup.
-An unexpected runner task failure records its exception class, SQLSTATE if present, and code locations
-before recovery. Exception messages, SQL parameters and local values are omitted
+An unexpected runner task failure records its exception classes, SQLSTATE if present, and code locations,
+including chained causes, before recovery. Recoverable tool failures use the same
+redacted diagnostic without restarting the broker. Exception messages, SQL parameters and local values are omitted
 because they may contain credentials or project data. Use these locations to
 diagnose repeated recovery; never enable raw SQL or provider exception logging.
 

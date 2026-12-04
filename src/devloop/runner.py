@@ -7,6 +7,7 @@ import os
 import re
 import signal
 import threading
+import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -24,22 +25,30 @@ from devloop.storage.models import Cycle, Project
 from devloop.storage.projects import ProjectRepository
 
 
+def log_failure(error):
+    # SQL/provider exceptions can contain credentials and complete payloads.
+    # Keep their classes and code locations, never messages or local values.
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        logging.error("Runner task failed (%s)", type(error).__name__)
+        sqlstate = getattr(getattr(error, "orig", None), "sqlstate", None)
+        if isinstance(sqlstate, str) and re.fullmatch(r"[A-Z0-9]{5}", sqlstate):
+            logging.error("Runner database failure code: %s", sqlstate)
+        for frame in traceback.extract_tb(error.__traceback__):
+            logging.error(
+                "Runner failure location: %s:%d %s",
+                Path(frame.filename).name,
+                frame.lineno,
+                frame.name,
+            )
+        error = error.__cause__ or error.__context__
+
+
 def failed_task(futures):
     for future, _ in futures:
         if future.done() and (error := future.exception()):
-            # SQL/provider exceptions can contain credentials and complete payloads.
-            # Keep their class and code locations, never the message or local values.
-            logging.error("Runner task failed (%s)", type(error).__name__)
-            sqlstate = getattr(getattr(error, "orig", None), "sqlstate", None)
-            if isinstance(sqlstate, str) and re.fullmatch(r"[A-Z0-9]{5}", sqlstate):
-                logging.error("Runner database failure code: %s", sqlstate)
-            for frame in traceback.extract_tb(error.__traceback__):
-                logging.error(
-                    "Runner failure location: %s:%d %s",
-                    Path(frame.filename).name,
-                    frame.lineno,
-                    frame.name,
-                )
+            log_failure(error)
             return True
     return False
 
@@ -47,10 +56,16 @@ def failed_task(futures):
 def tool_work(sandbox, repository, claim, owner, stop):
     call, cycle = claim["call"], claim["cycle"]
     identity = cycle["id"]
+    last_progress = 0
 
     def progress():
-        if stop.is_set() or not repository.tool_progress(call["id"], owner):
+        nonlocal last_progress
+        if stop.is_set():
             raise Cancelled()
+        if time.monotonic() - last_progress >= 1:
+            if not repository.tool_progress(call["id"], owner):
+                raise Cancelled()
+            last_progress = time.monotonic()
 
     try:
         progress()
@@ -83,7 +98,8 @@ def tool_work(sandbox, repository, claim, owner, stop):
             owner,
             {"success": False, "text": "Execution stopped. The last completed command is saved."},
         )
-    except Exception:
+    except Exception as error:
+        log_failure(error)
         sandbox.remove(identity)
         repository.finish_tool(
             call["id"],

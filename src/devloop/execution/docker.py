@@ -182,7 +182,9 @@ class Sandbox:
     def remove(self, identity):
         inspected = command("inspect", self.name(identity))
         if inspected.returncode:
-            if "No such" not in inspected.stderr:
+            if "no such object:" not in inspected.stderr.casefold() and (
+                "no such container:" not in inspected.stderr.casefold()
+            ):
                 raise RunnerError("Container cleanup cannot be confirmed")
         else:
             labels = json.loads(inspected.stdout)[0]["Config"].get("Labels", {})
