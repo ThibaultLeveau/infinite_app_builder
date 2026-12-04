@@ -333,9 +333,18 @@ def test_complete_answers_accept_stable_phases_without_using_commentary_or_other
 def test_ambiguous_incomplete_and_oversized_answers_fail_without_exposing_provider_text():
     text = json.dumps({"summary": "Plan", "success_criteria": ["Play"], "constraints": []})
     cases = [
-        ([answer_event(text, "final_answer"), answer_event(text, "final_answer")], "final=2"),
-        ([answer_event(text), answer_event(text)], "unphased=2"),
-        ([answer_event(text, "commentary")], "missing answer"),
+        (
+            [
+                answer_event(text, "final_answer"),
+                answer_event(text.replace("Plan", "Other"), "final_answer"),
+            ],
+            "conflicting role answers",
+        ),
+        (
+            [answer_event(text), answer_event(text.replace("Plan", "Other"))],
+            "conflicting role answers",
+        ),
+        ([answer_event(text, "commentary")], "without a role answer"),
         ([answer_event(text[:20], "partial_answer")], "invalid role output"),
         ([answer_event("private-provider-text" + "x" * 300_000, "final_answer")], "oversized"),
         ([answer_event(None, "final_answer")], "non-text"),
@@ -379,6 +388,23 @@ def test_codex_transient_stream_failure_keeps_usage_without_requesting_sign_in(t
         ({"httpConnectionFailed": {"httpStatusCode": 503}}, True, "temporarily unavailable"),
         ({"httpConnectionFailed": {"httpStatusCode": 401}}, False, "did not complete"),
         ({"httpConnectionFailed": {"httpStatusCode": 429}}, False, "did not complete"),
+        ("serverOverloaded", True, "temporarily unavailable"),
+        ("internalServerError", True, "temporarily unavailable"),
+        ("rateLimitExceeded", True, "temporarily unavailable"),
+        (
+            {"responseStreamConnectionFailed": {"httpStatusCode": None}},
+            True,
+            "temporarily unavailable",
+        ),
+        ({"responseStreamDisconnected": {"httpStatusCode": None}}, True, "temporarily unavailable"),
+        (
+            {"responseTooManyFailedAttempts": {"httpStatusCode": 503}},
+            True,
+            "temporarily unavailable",
+        ),
+        ({"responseTooManyFailedAttempts": {"httpStatusCode": None}}, False, "did not complete"),
+        ({"responseStreamDisconnected": {"httpStatusCode": 401}}, False, "did not complete"),
+        ({"responseStreamConnectionFailed": {"httpStatusCode": 429}}, False, "did not complete"),
         ("unauthorized", False, "Reconnect"),
         ("usageLimitExceeded", False, "usage is exhausted"),
         ("contextWindowExceeded", False, "did not complete"),
@@ -474,3 +500,214 @@ def test_disabled_codex_timeout_accepts_delayed_response_but_still_checks_progre
     assert usage == [21]
     assert None in deadlines  # Development has no per-turn deadline by default.
     assert any(value is not None for value in deadlines)  # Setup RPCs stay bounded.
+
+
+@pytest.mark.parametrize("phase", [None, "partial_answer", "final_answer"])
+def test_answer_delivery_duplicates_and_splits_resolve_to_one_valid_output(phase):
+    value = {"summary": "Synthetic plan", "success_criteria": ["Play"], "constraints": []}
+    text = json.dumps(value)
+    repeated = answer_event(text[:20], phase)
+    repeated["params"]["item"]["id"] = "first-fragment"
+    cases = [
+        [answer_event(text, phase), answer_event(text, phase)],
+        [answer_event(text, phase), answer_event(json.dumps(value, indent=2), phase)],
+        [answer_event(text[:20], phase), answer_event(text[20:], phase)],
+        [repeated, repeated, answer_event(text[20:], phase)],
+        [answer_event("Preparing the requested answer.", phase), answer_event(text, phase)],
+    ]
+    for events in cases:
+        assert structured_output(events, Plan, "thread", "turn") == value
+
+
+def test_invalid_terminal_answer_does_not_fall_back_to_earlier_valid_proposal():
+    from devloop.integrations.codex import CodexResponseFailure
+
+    text = json.dumps({"summary": "Plan", "success_criteria": ["Play"], "constraints": []})
+    with pytest.raises(CodexResponseFailure, match="invalid role output"):
+        structured_output(
+            [answer_event(text, "final_answer"), answer_event("incomplete", "final_answer")],
+            Plan,
+            "thread",
+            "turn",
+        )
+
+
+def test_completed_item_identity_conflict_is_a_protocol_failure():
+    from devloop.integrations.codex import CodexTransientFailure
+
+    first = answer_event('{"summary": "First"}', "final_answer")
+    second = answer_event('{"summary": "Second"}', "final_answer")
+    first["params"]["item"]["id"] = second["params"]["item"]["id"] = "same-item"
+    with pytest.raises(ConnectionFailure, match="conflicting completed item") as caught:
+        structured_output([first, second], Plan, "thread", "turn")
+    assert not isinstance(caught.value, CodexTransientFailure)
+
+
+@pytest.fixture
+def protocol_provider(tmp_path):
+    executable = tmp_path / "synthetic-codex"
+    shutil.copyfile(Path(__file__).parent / "fixtures/codex-protocol.py", executable)
+    executable.chmod(0o700)
+    store = PrivateStore(tmp_path / "credentials")
+    home = store.path("codex-home")
+    home.mkdir()
+    (home / "signed-in").touch()
+    value = {"summary": "Synthetic plan", "success_criteria": ["Play"], "constraints": []}
+    usage = []
+    adapter = Codex(store, str(executable))
+
+    def generate(*, check=lambda: None, **stream):
+        (home / "live-output.json").write_text(
+            json.dumps({"output": value, "tokens": 21, **stream})
+        )
+        return adapter.generate(
+            "plan",
+            "Plan",
+            {},
+            "synthetic-model",
+            100,
+            SimpleNamespace(check=check, model_usage=usage.append),
+        )
+
+    return generate, value, usage, adapter, home
+
+
+def test_protocol_waits_for_matching_completion_and_ignores_foreign_usage(protocol_provider):
+    generate, value, usage, _, _ = protocol_provider
+    notifications = [
+        {
+            "method": "turn/completed",
+            "params": {
+                "threadId": "other-thread",
+                "turn": {
+                    "id": "synthetic-turn",
+                    "status": "failed",
+                },
+            },
+        },
+        {
+            "method": "turn/completed",
+            "params": {
+                "threadId": "synthetic-thread",
+                "turn": {
+                    "id": "other-turn",
+                    "status": "failed",
+                },
+            },
+        },
+        {
+            "method": "thread/tokenUsage/updated",
+            "params": {
+                "threadId": "other-thread",
+                "tokenUsage": {"total": {"totalTokens": 9999}},
+            },
+        },
+        answer_event(
+            "Foreign answer", "final_answer", thread="other-thread", turn="synthetic-turn"
+        ),
+    ]
+    assert generate(notifications=notifications)["result"] == value
+    assert usage == [21]
+
+
+@pytest.mark.parametrize("snapshot_only", [False, True])
+def test_protocol_terminal_snapshot_and_repeated_final_are_idempotent(
+    protocol_provider, snapshot_only
+):
+    generate, value, usage, _, _ = protocol_provider
+    answer = {
+        "id": "answer-0",
+        "type": "agentMessage",
+        "phase": "final_answer",
+        "text": json.dumps(value),
+    }
+    assert (
+        generate(
+            answer_items=[] if snapshot_only else [answer, answer],
+            terminal_items=[answer],
+        )["result"]
+        == value
+    )
+    assert usage == [21]
+
+
+@pytest.mark.parametrize("mode", ["failed", "disconnect_after_answer", "cancel"])
+def test_complete_answer_does_not_authorize_an_unfinished_turn(protocol_provider, mode):
+    import time
+
+    from devloop.integrations.codex import CodexTransientFailure
+    from devloop.integrations.common import Cancelled
+
+    generate, _, usage, _, _ = protocol_provider
+    started = time.monotonic()
+
+    def check():
+        if mode == "cancel" and usage and time.monotonic() - started > 0.1:
+            raise Cancelled()
+
+    if mode == "cancel":
+        with pytest.raises(Cancelled):
+            generate(check=check, completion_delay=0.7)
+    else:
+        with pytest.raises(
+            CodexTransientFailure if mode == "disconnect_after_answer" else ConnectionFailure
+        ):
+            generate(**{mode: True})
+    assert usage == [21]
+
+
+def test_terminal_snapshot_cannot_hide_tool_execution(protocol_provider):
+    generate, _, _, _, _ = protocol_provider
+    with pytest.raises(ConnectionFailure, match="tool action"):
+        generate(terminal_items=[{"id": "forbidden", "type": "commandExecution"}])
+
+
+@pytest.mark.parametrize(
+    "answer", [[], [{"phase": "final_answer", "text": "invalid private output"}]]
+)
+def test_unusable_completed_answers_are_retryable_without_leaking_text(protocol_provider, answer):
+    from devloop.integrations.codex import CodexResponseFailure
+
+    generate, _, usage, _, _ = protocol_provider
+    with pytest.raises(CodexResponseFailure) as caught:
+        generate(answer_items=answer)
+    assert "private output" not in str(caught.value)
+    assert usage == [21]
+
+
+def test_connection_check_requires_the_requested_answer(protocol_provider):
+    _, _, _, adapter, home = protocol_provider
+    job = {"action": "test", "inputs": {}, "config": {"model": "synthetic-model"}}
+    progress = SimpleNamespace(check=lambda: None)
+    assert adapter.run(job, progress)["details"]["response_verified"]
+    (home / "live-output.json").write_text(
+        json.dumps({"answer_items": [{"text": "Unrelated response"}]})
+    )
+    with pytest.raises(ConnectionFailure, match="expected response"):
+        adapter.run(job, progress)
+
+
+@pytest.mark.parametrize("wire", [b"private provider text\n", b"[]\n", b"\xff\n"])
+def test_malformed_protocol_is_sanitized_and_nonretryable(wire):
+    from devloop.integrations.codex import RPC, CodexTransientFailure
+
+    rpc = RPC.__new__(RPC)
+    rpc.buffer = wire
+    rpc.progress = SimpleNamespace(check=lambda: None)
+    with pytest.raises(ConnectionFailure, match="invalid protocol message") as caught:
+        rpc.receive(None)
+    assert not isinstance(caught.value, CodexTransientFailure)
+    assert "private provider text" not in str(caught.value)
+
+
+def test_broken_protocol_write_is_retryable():
+    from devloop.integrations.codex import RPC, CodexTransientFailure
+
+    def write(_):
+        raise BrokenPipeError("private error")
+
+    rpc = RPC.__new__(RPC)
+    rpc.process = SimpleNamespace(stdin=SimpleNamespace(write=write))
+    with pytest.raises(CodexTransientFailure, match="stream stopped") as caught:
+        rpc.send({"id": 1, "method": "turn/start"})
+    assert "private error" not in str(caught.value)

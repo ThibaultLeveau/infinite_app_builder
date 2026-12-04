@@ -217,7 +217,7 @@ def test_codex_real_stdio_protocol_and_failed_turn_is_not_verified(tmp_path, mon
         "response_verified"
     ]
     (store.path("codex-home") / "fail-response").touch()
-    with pytest.raises(ConnectionFailure, match="could not produce"):
+    with pytest.raises(ConnectionFailure, match="did not complete"):
         adapter.run(job("test"), Progress())
     adapter.run(job("disconnect"), Progress())
     assert not store.path("codex-home").exists()

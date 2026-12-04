@@ -48,6 +48,10 @@ class CodexTransientFailure(ConnectionFailure):
     """A bounded inference attempt may be retried after subprocess cleanup."""
 
 
+class CodexResponseFailure(CodexTransientFailure):
+    """A completed tool-free turn had no usable answer; retry within cycle limits."""
+
+
 def turn_failure(turn):
     """Classify structured provider codes only; never expose raw provider text."""
     error = turn.get("error") or {}
@@ -58,55 +62,91 @@ def turn_failure(turn):
         return ConnectionFailure(
             "Codex account usage is exhausted. Check plan usage before resuming."
         )
+    if info in ("serverOverloaded", "internalServerError", "rateLimitExceeded"):
+        return CodexTransientFailure("Codex is temporarily unavailable.")
     if isinstance(info, dict):
-        http = info.get("httpConnectionFailed")
-        if isinstance(http, dict) and http.get("httpStatusCode") in (408, 500, 502, 503, 504):
-            return CodexTransientFailure("Codex is temporarily unavailable.")
+        for kind in (
+            "httpConnectionFailed",
+            "responseStreamConnectionFailed",
+            "responseStreamDisconnected",
+            "responseTooManyFailedAttempts",
+        ):
+            detail = info.get(kind)
+            if not isinstance(detail, dict):
+                continue
+            status = detail.get("httpStatusCode")
+            if status in (408, 500, 502, 503, 504) or (
+                status is None
+                and kind in ("responseStreamConnectionFailed", "responseStreamDisconnected")
+            ):
+                return CodexTransientFailure("Codex is temporarily unavailable.")
     return ConnectionFailure(
-        "The development role did not complete. Inspect the saved stage before resuming."
+        "Codex did not complete its response. Inspect the saved operation before retrying."
     )
 
 
 def structured_output(events, output_type, thread_id, turn_id):
-    """Accept one complete schema-valid answer, never commentary or reasoning."""
-    items = [
+    """Resolve completed answer items, not the number of delivery notifications."""
+    delivered = [
         event["params"]["item"]
         for event in events
         if event.get("method") == "item/completed"
-        and event.get("params", {}).get("threadId") in (None, thread_id)
-        and event.get("params", {}).get("turnId") in (None, turn_id)
+        and event.get("params", {}).get("threadId") == thread_id
+        and event.get("params", {}).get("turnId") == turn_id
         and event.get("params", {}).get("item", {}).get("type") == "agentMessage"
         and event["params"]["item"].get("phase") in (None, "partial_answer", "final_answer")
     ]
+    items, identities = [], {}
+    for item in delivered:
+        identity = item.get("id")
+        if identity is not None:
+            if not isinstance(identity, str) or not identity:
+                raise ConnectionFailure("Codex returned an invalid answer item identity.")
+            content = (item.get("phase"), item.get("text"))
+            if identity in identities:
+                if identities[identity] != content:
+                    raise ConnectionFailure("Codex returned conflicting completed item content.")
+                continue
+            identities[identity] = content
+        items.append(item)
     finals = [item for item in items if item.get("phase") == "final_answer"]
     partials = [item for item in items if item.get("phase") == "partial_answer"]
     legacy = [item for item in items if item.get("phase") is None]
     counts = f"final={len(finals)}, partial={len(partials)}, unphased={len(legacy)}"
     if any(not isinstance(item.get("text"), str) for item in items):
         raise ConnectionFailure("Codex returned non-text answer content; no change was authorized.")
-    if len(finals) == 1:
-        candidates = [finals[0]["text"]]
-        if partials:
-            candidates.append("".join(item["text"] for item in items if item.get("phase")))
-    elif not finals and len(legacy) == 1:
-        candidates = [legacy[0]["text"]]
-        if partials:
-            candidates.append("".join(item["text"] for item in items))
-    elif not finals and partials and not legacy:
-        candidates = ["".join(item["text"] for item in partials)]
-    else:
-        raise ConnectionFailure(f"Codex returned an ambiguous or missing answer ({counts}).")
-    sizes = [len(text.encode()) for text in candidates]
-    for text, size in zip(candidates, sizes, strict=True):
-        if size > 300_000:
-            continue
+    answers = finals or legacy or partials
+    if not answers:
+        raise CodexResponseFailure(f"Codex completed without a role answer ({counts}).")
+
+    def validate(text):
+        if len(text.encode()) > 300_000:
+            raise ConnectionFailure("Codex returned an oversized answer; no change was authorized.")
         try:
             return output_type.model_validate_json(text).model_dump(mode="json")
         except ValueError:
-            pass
-    raise ConnectionFailure(
-        f"Codex returned invalid role output or an oversized answer ({counts}; bytes={sizes}); "
-        "no change was authorized."
+            return None
+
+    # A complete terminal answer can supersede preceding fragments/preamble.
+    # Repeated equivalent answers are harmless, but never choose between two
+    # different schema-valid proposals or fall back from an invalid terminal item.
+    parsed = [validate(item["text"]) for item in answers]
+    valid = [value for value in parsed if value is not None]
+    if valid and any(value != valid[0] for value in valid[1:]):
+        raise CodexResponseFailure(f"Codex returned conflicting role answers ({counts}).")
+    if parsed[-1] is not None:
+        return parsed[-1]
+    fragments = [item for item in items if not finals or item.get("phase") is not None]
+    # Bound before joining; repeated event envelopes retain their separate wire cap.
+    size = sum(len(item["text"].encode()) for item in fragments)
+    if size <= 300_000:
+        output = validate("".join(item["text"] for item in fragments))
+        if output is not None:
+            return output
+    else:
+        raise ConnectionFailure("Codex returned an oversized answer; no change was authorized.")
+    raise CodexResponseFailure(
+        f"Codex returned invalid role output ({counts}; bytes={size}); no change was authorized."
     )
 
 
@@ -119,19 +159,29 @@ class RPC:
         self.max_events = 500
         self.usage = 0
         self.token_budget = None
+        self.thread_id = None
         self.selector = selectors.DefaultSelector()
         self.selector.register(process.stdout, selectors.EVENT_READ)
 
     def send(self, value):
-        self.process.stdin.write(json.dumps(value).encode() + b"\n")
-        self.process.stdin.flush()
+        try:
+            self.process.stdin.write(json.dumps(value).encode() + b"\n")
+            self.process.stdin.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            raise CodexTransientFailure("The Codex response stream stopped unexpectedly.") from None
 
     def receive(self, deadline):
         while deadline is None or time.monotonic() < deadline:
             self.progress.check()
             if b"\n" in self.buffer:
                 line, self.buffer = self.buffer.split(b"\n", 1)
-                return json.loads(line)
+                try:
+                    value = json.loads(line)
+                except ValueError:
+                    raise ConnectionFailure("Codex returned an invalid protocol message.") from None
+                if not isinstance(value, dict):
+                    raise ConnectionFailure("Codex returned an invalid protocol message.")
+                return value
             if self.selector.select(timeout=0.3):
                 data = os.read(self.process.stdout.fileno(), 65536)
                 if not data:
@@ -162,6 +212,11 @@ class RPC:
 
     def handle(self, value):
         if value.get("method") == "thread/tokenUsage/updated":
+            if (
+                self.thread_id is not None
+                and value.get("params", {}).get("threadId") != self.thread_id
+            ):
+                return
             usage = (
                 value.get("params", {}).get("tokenUsage", {}).get("total", {}).get("totalTokens")
             )
@@ -202,6 +257,32 @@ class RPC:
                 if value.get("method") == method and predicate(value.get("params", {})):
                     return self.events.pop(index).get("params", {})
             self.handle(self.receive(deadline))
+
+    def completed_turn(self, thread_id, turn_id, seconds):
+        """Only a matching successful terminal event can authorize an answer."""
+        result = self.wait(
+            "turn/completed",
+            seconds,
+            lambda p: p.get("threadId") == thread_id and p.get("turn", {}).get("id") == turn_id,
+        )
+        self.progress.check()
+        turn = result["turn"]
+        if turn.get("status") != "completed":
+            raise turn_failure(turn)
+        # Terminal snapshots may repeat item/completed or supply missing items.
+        # Reuse tool-policy checks and resolve repeated item IDs during parsing.
+        for item in turn.get("items", []):
+            self.handle(
+                {
+                    "method": "item/completed",
+                    "params": {
+                        "threadId": thread_id,
+                        "turnId": turn_id,
+                        "item": item,
+                    },
+                }
+            )
+        return turn
 
 
 class Codex:
@@ -281,7 +362,10 @@ class Codex:
                 except ProcessLookupError:
                     process.wait()
                 rpc.selector.close()
-                process.stdin.close()
+                try:
+                    process.stdin.close()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # Preserve the classified transport error after child cleanup.
                 process.stdout.close()
 
     def run(self, job, progress):
@@ -384,6 +468,7 @@ class Codex:
                         ),
                     },
                 )["thread"]["id"]
+                rpc.thread_id = thread
                 turn = rpc.call(
                     "turn/start",
                     {
@@ -397,22 +482,19 @@ class Codex:
                         ],
                     },
                 )["turn"]["id"]
-                result = rpc.wait(
-                    "turn/completed", 60, lambda p: p.get("turn", {}).get("id") == turn
-                )
-                if result["turn"]["status"] != "completed":
-                    raise ConnectionFailure(
-                        "Codex could not produce a response. Retry the connection check."
-                    )
+                rpc.completed_turn(thread, turn, 60)
                 messages = [
                     event["params"]["item"].get("text", "")
                     for event in rpc.events
                     if event.get("method") == "item/completed"
+                    and event.get("params", {}).get("threadId") == thread
+                    and event.get("params", {}).get("turnId") == turn
                     and event.get("params", {}).get("item", {}).get("type") == "agentMessage"
+                    and event["params"]["item"].get("phase") in (None, "final_answer")
                 ]
-                if not messages:
+                if not messages or messages[-1].strip() != "DevLoop connection verified.":
                     raise ConnectionFailure(
-                        "Codex completed without a text response. Retry the check."
+                        "Codex did not return the expected response. Retry the connection check."
                     )
                 details["response_verified"] = True
                 # Preserve only evidence, never arbitrary provider text or hidden reasoning.
@@ -516,6 +598,7 @@ class Codex:
                         {"type": "image", "url": capture["image"]},
                     ]
                 )
+            rpc.thread_id = thread
             turn = rpc.call(
                 "turn/start",
                 {
@@ -527,13 +610,7 @@ class Codex:
             )["turn"]["id"]
             # Long reasoning turns keep their work; Progress still enforces the
             # original cycle deadline and token allocation throughout this wait.
-            result = rpc.wait(
-                "turn/completed",
-                timeout_seconds,
-                lambda p: p.get("turn", {}).get("id") == turn,
-            )
-            if result["turn"]["status"] != "completed":
-                raise turn_failure(result["turn"])
+            rpc.completed_turn(thread, turn, timeout_seconds)
             output = structured_output(rpc.events, output_type, thread, turn)
             if rpc.usage <= 0:
                 raise ConnectionFailure(

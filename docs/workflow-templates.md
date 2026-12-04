@@ -162,3 +162,17 @@ the pinned candidate and test results. A hash or a passing generic interaction
 check alone does not establish feature-specific visual correctness. Missing or
 invalid proof cannot skip review. The [technical guide](technical.md) documents
 capture syntax, size limits and retention; API/UI snapshots retain metadata only.
+
+
+### Codex completion and recovery
+
+DevLoop starts a role turn and waits for Codex to finish it. A long reasoning
+turn has no response timeout unless you configured one; cycle limits still apply.
+Repeated final messages or an answer split across messages do not by themselves
+stop the workflow. Only a complete, validated answer from the requested turn can
+advance its stage. Temporary transport failures and unusable completed role answers
+retry automatically twice, after 30 seconds and two minutes, preserving the saved
+candidate and successful peers. All reported tokens and new calls count against
+the original limits. Account, tool-policy and protocol-limit failures still need
+attention. After exhausted retries, use the offered recovery action; the server
+checks whether reconciliation or saved-candidate continuation remains possible.
