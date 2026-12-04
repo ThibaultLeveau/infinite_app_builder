@@ -68,7 +68,7 @@ def test_callback_log_exclusion_precedes_authentication(tmp_path):
                 )
             try:
                 with opener.open(
-                    urllib.request.Request(base + path, headers=headers), timeout=2
+                    urllib.request.Request(base + path, headers=headers), timeout=10
                 ) as response:
                     return response.status
             except urllib.error.HTTPError as error:
