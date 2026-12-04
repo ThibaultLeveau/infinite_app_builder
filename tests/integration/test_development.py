@@ -109,7 +109,7 @@ def action(repo, project, name):
     )
 
 
-def test_large_cycle_budget_keeps_call_bound_and_pinned_reasoning(context):
+def test_unlimited_usage_keeps_pinned_reasoning_and_timeout(context):
     from threading import Event
     from types import SimpleNamespace
 
@@ -141,24 +141,24 @@ def test_large_cycle_budget_keeps_call_bound_and_pinned_reasoning(context):
             },
         )
         assert saved.status_code == 200, saved.text
-        assert saved.json()["config"]["max_tokens"] == 3_000_000
+        assert saved.json()["config"]["max_tokens"] is None
     action(repo, project, "start")
     repo.tick()
     claim = to_stage(repo, "plan")
-    assert claim["job"]["token_limit"] == 1_000_000
+    assert claim["job"]["token_limit"] == 0
 
     def generate(
         role, instructions, context, model, budget, progress, reasoning_effort, timeout_seconds
     ):
         assert model == "synthetic-model" and reasoning_effort == "high"
         assert timeout_seconds == 2700
-        assert budget == 1_000_000
-        progress.model_usage(budget)
+        assert budget is None
+        progress.model_usage(10_000_001)
         return output(claim)
 
     perform(SimpleNamespace(generate=generate), repo, claim, claim["job"]["owner"], Event())
     next_call = to_stage(repo, "analyse")
-    assert next_call["job"]["token_limit"] == 1_000_000
+    assert next_call["job"]["token_limit"] == 0
     assert finish(repo, next_call, output(next_call))
     action(repo, project, "stop")
     payload.update(
@@ -173,9 +173,9 @@ def test_large_cycle_budget_keeps_call_bound_and_pinned_reasoning(context):
     assert cycle["codex_timeout_minutes"] == 45
     assert snapshot["loop"]["config"]["codex_timeout_minutes"] is None
     assert cycle["model"] == "synthetic-model" and cycle["reasoning_effort"] == "high"
-    assert cycle["token_limit"] == 3_000_000 and cycle["tokens"] == 1_000_000
+    assert cycle["token_limit"] == 0 and cycle["tokens"] == 10_000_001
     assert snapshot["loop"]["config"]["reasoning_effort"] == "xhigh"
-    assert snapshot["loop"]["config"]["max_tokens"] == 10_000_000
+    assert snapshot["loop"]["config"]["max_tokens"] is None
 
 
 def finish(repo, claim, result, **kwargs):
@@ -506,7 +506,7 @@ def test_model_usage_checkpoint_reconciliation_and_budget(context):
 
 
 @pytest.mark.parametrize("candidate", [False, True])
-def test_provider_budget_cancellation_reports_usage_and_offers_valid_recovery(context, candidate):
+def test_legacy_token_limits_do_not_cancel_provider_or_hide_usage(context, candidate):
     from threading import Event
     from types import SimpleNamespace
 
@@ -518,72 +518,51 @@ def test_provider_budget_cancellation_reports_usage_and_offers_valid_recovery(co
     claim = to_stage(repo, "review" if candidate else "plan")
     with Session(engine) as session, session.begin():
         cycle = session.get(Cycle, claim["cycle"]["id"])
-        cycle.tokens = cycle.config["max_tokens"] - 5
+        cycle.config = {**cycle.config, "max_tokens": 200000}
+        cycle.tokens = 199995
+        session.get(Job, claim["job"]["id"]).token_limit = 1000
+    # Simulate an already-issued legacy claim reaching the new connector.
+    claim["job"]["token_limit"] = 1000
 
     def generate(*args, reasoning_effort, timeout_seconds):
-        assert timeout_seconds is None
-        assert reasoning_effort == "xhigh"
-        args[-1].model_usage(20)
-        raise AssertionError("Over-budget usage must cancel the provider")
+        assert args[-2] is None
+        args[-1].model_usage(10_000_020)
+        return output(claim)
 
     perform(SimpleNamespace(generate=generate), repo, claim, claim["job"]["owner"], Event())
     snapshot = repo.snapshot(project)
-    current, job = snapshot["cycles"][0], snapshot["cycles"][0]["jobs"][-1]
-    assert current["tokens"] == current["token_limit"] + 15
-    assert job["tokens"] == 20 and job["state"] == "attention"
-    assert current["reason"] == job["reason"] == snapshot["loop"]["reason"]
-    assert "200,015 / 200,000 reported tokens" in current["reason"]
-    assert "access" not in current["reason"] and "Reconcile" not in current["reason"]
-    assert snapshot["retry_candidate_available"] is candidate
-    assert not snapshot["reconcile_available"]
-    with pytest.raises(
-        WorkspaceError, match="Continue the saved candidate" if candidate else "fresh cycle"
-    ):
-        action(repo, project, "reconcile")
-    assert repo.claim("github", "publisher") is None
+    current = snapshot["cycles"][0]
+    job = next(j for j in current["jobs"] if j["id"] == claim["job"]["id"])
+    assert current["tokens"] == 10_200_015
+    assert job["tokens"] == 10_000_020 and job["state"] == "succeeded"
+    assert snapshot["loop"]["state"] == "running"
     assert RunRepository(engine).capacity()["occupied"] == 0
-    client = TestClient(
+    with TestClient(
         create_app(
             Settings(_env_file=None, database_url=engine.url.render_as_string(hide_password=False))
         )
-    )
-    with client:
-        response = client.get(f"/api/v1/projects/{project}/development")
-        assert response.status_code == 200
-        assert response.json()["reconcile_available"] is False
-        assert response.json()["cycles"][0]["token_limit"] == 200000
+    ) as client:
+        response = client.get(f"/api/v1/projects/{project}/development").json()
+        assert response["cycles"][0]["token_limit"] == 0
+        assert all(j["token_limit"] == 0 for j in response["cycles"][0]["jobs"])
         html = client.get(f"/projects/{project}/development/progress").text
-        assert 'value="reconcile"' not in html
-        assert ('value="retry_candidate"' in html) is candidate
-        assert "200,015 / 200,000 reported tokens" in html
+        assert "10,200,015 reported tokens (no limit)" in html
 
 
-def test_parallel_allocation_overrun_keeps_total_budget_and_can_reconcile(context):
-    from threading import Event
-    from types import SimpleNamespace
-
-    from devloop.integrations.development_jobs import perform
-
+def test_parallel_usage_does_not_reserve_or_block_other_claims(context):
     engine, repo, project = context
     parallel_setup(engine, repo, project)
-    claim = repo.claim("codex", "owner")
-    reported = claim["job"]["token_limit"] + 1
-
-    def generate(*args, reasoning_effort, timeout_seconds):
-        assert timeout_seconds is None
-        assert reasoning_effort == "xhigh"
-        args[-1].model_usage(reported)
-
-    perform(SimpleNamespace(generate=generate), repo, claim, "owner", Event())
-    snapshot = repo.snapshot(project)
-    assert "exceeded its token allocation" in snapshot["loop"]["reason"]
-    assert snapshot["cycles"][0]["tokens"] == reported
-    assert snapshot["reconcile_available"] and not snapshot["retry_candidate_available"]
-    action(repo, project, "reconcile")
-    retry = repo.claim("codex", "replacement")
-    assert retry["job"]["reason"] == ""
-    assert retry["job"]["tokens"] == 0
-    assert retry["cycle"]["tokens"] == reported
+    first = repo.claim("codex", "owner")
+    job = first["job"]
+    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=10_000_001)
+    # Repeated cumulative notifications must not double charge.
+    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=10_000_001)
+    second = repo.claim("codex", "peer")
+    assert second and second["job"]["token_limit"] == 0
+    peer = second["job"]
+    assert repo.progress(peer["id"], peer["owner"], peer["generation"], tokens=10_000_002)
+    assert repo.snapshot(project)["cycles"][0]["tokens"] == 20_000_003
+    assert repo.snapshot(project)["loop"]["state"] == "running"
 
 
 @pytest.mark.parametrize("cause", ["shutdown", "connection", "deadline"])
@@ -626,27 +605,24 @@ def test_provider_cancellation_keeps_specific_non_budget_cause(context, cause):
     assert repo.claim("codex", "unexpected") is None
 
 
-def test_exact_token_limit_accepts_current_result_but_blocks_next_call(context):
+def test_high_usage_accepts_current_result_and_next_call(context):
     engine, repo, project = context
     action(repo, project, "start")
     repo.tick()
     claim = to_stage(repo, "plan")
     job = claim["job"]
-    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=job["token_limit"])
+    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=10_000_001)
     assert finish(repo, claim, output(claim))
-    assert repo.claim("codex", "next") is None
-    assert "cycle token budget is exhausted" in repo.snapshot(project)["loop"]["reason"]
+    assert repo.claim("codex", "next") is not None
 
 
-def test_budget_reason_survives_lease_expiry_and_delayed_process_cleanup(context):
+def test_high_usage_does_not_bypass_lease_expiry_and_process_cleanup(context):
     engine, repo, project = context
     action(repo, project, "start")
     repo.tick()
     claim = to_stage(repo, "plan")
     job = claim["job"]
-    assert not repo.progress(
-        job["id"], job["owner"], job["generation"], tokens=job["token_limit"] + 1
-    )
+    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=10_000_001)
     with Session(engine) as session, session.begin():
         session.get(Job, job["id"]).lease_until = db_time(session) - timedelta(seconds=1)
     repo.tick()
@@ -655,8 +631,8 @@ def test_budget_reason_survives_lease_expiry_and_delayed_process_cleanup(context
     repo.codex_cleaned(job["id"], job["owner"], job["generation"])
     snapshot = repo.snapshot(project)
     assert RunRepository(engine).capacity()["occupied"] == 0
-    assert "cycle token budget is exhausted" in snapshot["loop"]["reason"]
-    assert snapshot["cycles"][0]["jobs"][-1]["reason"] == snapshot["loop"]["reason"]
+    assert "lease expired" in snapshot["loop"]["reason"]
+    assert snapshot["cycles"][0]["tokens"] == 10_000_001
 
 
 def test_visual_evidence_persists_but_snapshot_does_not_repeat_binary_data(context):
@@ -861,7 +837,7 @@ def test_three_real_connector_tasks_overlap_and_aggregate_once(context):
                 assert len({j["task"]["title"] for j in active}) == 3
                 assert RunRepository(engine).capacity()["occupied"] == 3
                 assert repo.claim("codex", "fourth") is None
-                assert sum(j["token_limit"] for j in active) <= snap["loop"]["config"]["max_tokens"]
+                assert all(j["token_limit"] == 0 for j in active)
             finally:
                 release.set()
             for future, *_ in futures:
@@ -968,7 +944,7 @@ def test_parallel_capacity_and_stop_hold_slots_until_codex_cleanup(context):
 
 
 @pytest.mark.parametrize("edits", [False, True])
-def test_parallel_out_of_scope_result_and_token_overrun_cannot_publish(context, edits):
+def test_parallel_out_of_scope_and_invalid_results_cannot_publish_after_high_usage(context, edits):
     engine, repo, project = context
     parallel_setup(engine, repo, project)
     claim = repo.claim("codex", "owner")
@@ -989,11 +965,9 @@ def test_parallel_out_of_scope_result_and_token_overrun_cannot_publish(context, 
     action(repo, project, "reconcile")
     retry = repo.claim("codex", "replacement")
     job = retry["job"]
-    assert not repo.progress(
-        job["id"], job["owner"], job["generation"], tokens=job["token_limit"] + 1
-    )
-    assert not finish(repo, retry, {"result": {"summary": "Excess use", "files": []}})
-    assert repo.snapshot(project)["cycles"][0]["tokens"] == job["token_limit"] + 1
+    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=10_000_001)
+    assert not finish(repo, retry, bad)
+    assert repo.snapshot(project)["cycles"][0]["tokens"] == 10_000_001
     assert repo.claim("github", "publisher") is None
 
 
@@ -1029,38 +1003,60 @@ def exhausted_candidate(engine, repo, project):
     return verification["cycle"]["id"]
 
 
-@pytest.mark.parametrize("terminal,overrun", [(False, True), (True, True), (False, False)])
-def test_worker_repairs_proven_legacy_budget_reason_without_restarting_or_rewriting_history(
-    context, terminal, overrun
-):
-    from devloop.storage.development import LEGACY_INTERRUPTION_REASON
+@pytest.mark.parametrize("terminal", [False, True])
+def test_legacy_token_stop_is_preserved_and_can_be_explicitly_reconciled(context, terminal):
     from devloop.storage.development_models import DevelopmentLoop as Loop
 
     engine, repo, project = context
-    identity = exhausted_candidate(engine, repo, project)
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    reason = "The cycle token budget is exhausted (200,100 / 200,000 reported tokens)."
     with Session(engine) as session, session.begin():
-        cycle, loop = session.get(Cycle, identity), session.get(Loop, project)
-        cycle.reason = loop.reason = LEGACY_INTERRUPTION_REASON
-        cycle.tokens = cycle.config["max_tokens"] + (100 if overrun else 0)
-        job = session.scalar(
-            select(Job).where(Job.cycle_id == identity).order_by(Job.sequence.desc())
+        cycle, loop = session.get(Cycle, claim["cycle"]["id"]), session.get(Loop, project)
+        cycle.config = {**cycle.config, "max_tokens": 200000}
+        cycle.tokens = 200100
+        cycle.reason = loop.reason = reason
+        cycle.state, loop.state = (
+            ("cancelled", "stopped") if terminal else ("attention", "attention")
         )
-        job.reason = LEGACY_INTERRUPTION_REASON
-        job.state = "attention"
-        if terminal:
-            cycle.state, loop.state = "cancelled", "stopped"
-        candidate = cycle.context["candidate"]
+        job = session.get(Job, claim["job"]["id"])
+        job.state, job.reason = "attention", reason
     repo.tick()
     snapshot = repo.snapshot(project)
-    if terminal or not overrun:
-        assert snapshot["cycles"][0]["reason"] == LEGACY_INTERRUPTION_REASON
-    else:
-        assert "200,100 / 200,000 reported tokens" in snapshot["loop"]["reason"]
-        assert snapshot["retry_candidate_available"] and not snapshot["reconcile_available"]
+    assert snapshot["cycles"][0]["reason"] == reason
+    assert snapshot["reconcile_available"] is (not terminal)
     repo.tick()
-    assert repo.snapshot(project) == snapshot  # repair is idempotent and queues no work
-    with Session(engine) as session:
-        assert session.get(Cycle, identity).context["candidate"] == candidate
+    assert repo.snapshot(project) == snapshot
+    if not terminal:
+        action(repo, project, "reconcile")
+        retry = repo.claim("codex", "replacement")
+        assert retry and retry["cycle"]["tokens"] == 200100
+
+
+def test_high_usage_still_allows_transient_retry(context):
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    job = claim["job"]
+    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=10_000_001)
+    assert not repo.finish(
+        job["id"],
+        job["owner"],
+        job["generation"],
+        reason="Codex timed out.",
+        cleaned=True,
+        retryable=True,
+    )
+    with Session(engine) as session, session.begin():
+        saved = session.get(Job, job["id"])
+        assert saved.state == "queued"
+        assert saved.checkpoint["codex_retry_history"][0]["tokens"] == 10_000_001
+        saved.ready_at = db_time(session)
+    retry = repo.claim("codex", "replacement")
+    assert retry["job"]["tokens"] == 0
+    assert retry["cycle"]["tokens"] == 10_000_001
 
 
 def test_candidate_continuation_is_explicit_durable_idempotent_and_rechecks_full_source(
@@ -1180,7 +1176,7 @@ def test_candidate_continuation_fences_changed_or_unsafe_work(context, blocker):
     assert len(repo.snapshot(project)["cycles"]) == 1
 
 
-@pytest.mark.parametrize("limit", ["deadline", "tokens", "model_calls"])
+@pytest.mark.parametrize("limit", ["deadline", "model_calls"])
 def test_candidate_continuation_uses_new_limits_without_rewriting_exhausted_usage(context, limit):
     engine, repo, project = context
     identity = exhausted_candidate(engine, repo, project)
@@ -1356,7 +1352,7 @@ def test_codex_queued_retry_obeys_operator_and_lifecycle_fences(context, control
 
 @pytest.mark.parametrize(
     "guard",
-    ["cleanup", "tokens", "calls", "short_deadline", "permanent", "lease", "recorded_failure"],
+    ["cleanup", "calls", "short_deadline", "permanent", "lease", "recorded_failure"],
 )
 def test_codex_retry_never_bypasses_cleanup_budgets_or_nontransient_errors(context, guard):
     engine, repo, project = context
@@ -1367,9 +1363,7 @@ def test_codex_retry_never_bypasses_cleanup_budgets_or_nontransient_errors(conte
     with Session(engine) as session, session.begin():
         cycle = session.get(Cycle, claim["cycle"]["id"])
         saved = session.get(Job, job["id"])
-        if guard == "tokens":
-            cycle.tokens = cycle.config["max_tokens"]
-        elif guard == "calls":
+        if guard == "calls":
             cycle.model_calls = cycle.config["max_model_calls"]
         elif guard == "short_deadline":
             cycle.deadline = db_time(session) + timedelta(seconds=20)

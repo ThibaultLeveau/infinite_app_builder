@@ -380,13 +380,20 @@ the connector consumes Codex and fixed SSH stages; the host runner consumes test
 stages. Connection versions and project identity fence stale claims/results.
 No provider call or model invocation runs in HTTP or inside a database transaction.
 
-Development configuration defaults to 3,000,000 cumulative reported tokens per
-cycle and permits 1,000–10,000,000. Each model invocation still receives at most
-1,000,000 tokens, bounded further by remaining cycle budget and parallel
-reservations. The existing job constraint and connector cap remain unchanged.
+Development has no cycle or per-call token limit. Claims do not reserve tokens;
+usage cannot block peers, acceptance, automatic retries or reconciliation.
 Input (including repeated context) and output usage reported by Codex remain
-charged in full, including the notification that crosses a limit. This counter
-is neither a context-window limit nor a monetary invoice.
+charged in full, cumulatively per invocation and across retries. Duplicate
+cumulative reports are not charged twice; decreasing/invalid reports still fail.
+This counter is neither a context-window limit nor a monetary invoice.
+
+The deprecated API configuration field `max_tokens` accepts null or a nonnegative
+integer for older clients; saves normalize it to null. Existing loop/cycle JSONB
+and historical job allocations stay stored but have no enforcement effect.
+Cycle/job views return `token_limit: 0` (no limit); new claims store zero in the
+existing job column. No migration or backfill is required. Historical evidence and
+existing PostgreSQL backup/restore remain intact. Provider quotas/context windows
+and protocol size bounds remain separate constraints.
 
 The optional `codex_timeout_minutes`, reasoning and cycle budgets are non-secret
 values in the existing loop/cycle JSONB configuration. A save is allowed only while stopped, pins verified
@@ -442,10 +449,10 @@ Development turns have no per-response timeout by default. A project can pin
 `codex_timeout_minutes` (1–1440); missing or null disables it, including legacy
 configurations. The adapter passes an optional deadline to its receive loop,
 which continues checking progress and renewing ownership even without traffic.
-Cycle deadlines, token/call limits and cancellation remain enforced; setup,
+Cycle deadlines, model-call limits and cancellation remain enforced; setup,
 account and control RPCs keep their separate finite timeouts. Protocol
 input/output/events remain bounded. Usage notifications accumulate durably, including
-reconciled invocations; reported limits cancel the turn. No usage report means no
+reconciled invocations; usage does not cancel the turn. No usage report means no
 accepted result. Source/instructions reach Codex; provider configuration and
 credentials do not enter model context or the subprocess environment.
 
@@ -461,7 +468,7 @@ recognized temporary status. Generic 401/429 and account usage exhaustion do not
 become retryable through text matching. Only authored diagnostics cross the boundary; provider error
 text is never persisted. Unknown errors, authorization/quota failures, tool actions,
 malformed protocol messages, contradictory content for the same completed item ID,
-non-text answers, protocol/answer size bounds and budget cancellation are not retryable.
+non-text answers, protocol/answer size bounds and execution cancellation are not retryable.
 A rejected answer never advances the stage; a retry requests a fresh bounded role
 turn from the same saved context. There are no extra hidden model repair calls.
 The app-server may already retry internally; its `error` notifications do not
@@ -473,8 +480,8 @@ cycle state, connections, decisions and limits, then requeues only the affected
 job. The existing `ready_at` enforces backoff without occupying a worker thread or
 capacity slot. The cycle stays running, completed sibling outputs remain saved,
 and all peers must succeed before combined verification. Pause defers claims;
-Stop cancels queued retries. Original deadlines, cycle token budgets and model-call
-limits are never extended; each claim reserves a fresh bounded token allocation. Each new claim counts as another call; all reported
+Stop cancels queued retries. Original deadlines and model-call
+limits are never extended. Each new claim counts as another call; all reported
 tokens stay charged to the cycle while the invocation counter resets. A timeout
 with zero reported tokens does not prove that the provider incurred no usage.
 
@@ -628,24 +635,17 @@ batch advances to combined checks/review/publication. Failed peers cannot revive
 a stopped cycle, and reconciliation retains successful peers and retries failed
 assignments within the original budgets.
 
-Model claims reserve a share of the remaining token budget, excluding running
-reservations. Every usage notification charges the cycle, including an overrun;
-an overrun cancels acceptance. Provider notifications are retrospective, so the
-reported total may exceed the cap before cancellation; no further work is authorized.
-Budget cancellation records the actual cycle or individual-call limit and usage
-before provider cleanup. It is not reported as an access failure. Runtime expiry,
-connection/target changes and service shutdown have separate reasons. A call may
-finish exactly at its limit; the next model claim requires remaining budget.
-Progress rejection keeps the occupied slot until provider cleanup/finish, and
-reported overrun usage remains charged even when the result is rejected.
+Model claims share concurrency capacity without token reservations. Usage remains
+charged even when a result fails another gate. Progress rejection keeps the occupied
+slot until provider cleanup/finish. Runtime expiry, connection/target changes and
+service shutdown retain their specific reasons.
 
 Recovery availability is calculated on the server under the capacity lock, using
-the same eligibility checks as the action. An exhausted cycle offers saved-candidate
-continuation only when eligible; it never offers an impossible reconciliation.
-Without a reusable candidate, stop and start a new bounded cycle. This does not
-raise limits or continue automatically. Worker maintenance corrects the former
-generic interruption reason only for active attention cycles whose recorded usage
-proves token exhaustion; it preserves state, artifacts, charges and terminal history.
+the same eligibility checks as the action. Historical token stops are preserved;
+they can now be explicitly reconciled if time, calls, connections, decisions and
+cleanup permit. Worker maintenance does not rewrite token-stop reasons or restart
+Attention, paused or stopped workflows. Exhausted runtime/call/revision bounds still
+require an eligible saved-candidate continuation or a fresh cycle.
 The connector terminates each Codex process group before confirming cleanup.
 Cancelled/expired tasks retain capacity until confirmed cleanup. Codex subprocesses
 inherit the service-volume lock; a new connector holding it can reconcile old

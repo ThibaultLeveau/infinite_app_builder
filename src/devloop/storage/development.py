@@ -37,26 +37,8 @@ from devloop.workflow.development import (
     digest,
     sha,
 )
-from devloop.workflow.development_contracts import MAX_MODEL_TOKENS
 
 LEASE_SECONDS = 30
-LEGACY_INTERRUPTION_REASON = (
-    "Execution stopped or access changed. Reconcile the saved stage before continuing."
-)
-
-
-def token_budget_reason(cycle, job=None):
-    if cycle.tokens >= cycle.config["max_tokens"]:
-        return (
-            f"The cycle token budget is exhausted ({cycle.tokens:,} / "
-            f"{cycle.config['max_tokens']:,} reported tokens)."
-        )
-    if job and job.token_limit and job.tokens > job.token_limit:
-        return (
-            f"This model call exceeded its token allocation ({job.tokens:,} / "
-            f"{job.token_limit:,} reported tokens). The cycle still has budget remaining."
-        )
-    return None
 
 
 def progress_error(session, cycle, job, loop, clock):
@@ -70,12 +52,6 @@ def progress_error(session, cycle, job, loop, clock):
         return "A provider connection or project target changed; verify execution settings."
     if direction_changed(session, cycle):
         return "Superseded by a newer operator decision."
-    # Reaching the exact allocation is allowed for the current result. New claims
-    # require remaining budget; retrospective usage above the cap cannot advance.
-    if cycle.tokens > cycle.config["max_tokens"] or (
-        job.token_limit and job.tokens > job.token_limit
-    ):
-        return token_budget_reason(cycle, job)
     return None
 
 
@@ -91,8 +67,6 @@ def reconcile_error(session, loop, cycle, clock):
         return "Wait for execution cleanup before reconciling."
     if cycle.deadline <= clock:
         return "The cycle runtime budget was exhausted. Stop and start a fresh cycle."
-    if reason := token_budget_reason(cycle):
-        return reason + " Stop and start a fresh cycle."
     if cycle.model_calls >= cycle.config["max_model_calls"]:
         return "The cycle model-call budget is exhausted. Stop and start a fresh cycle."
     if not any(job.state == "attention" for job in jobs):
@@ -139,7 +113,6 @@ def candidate_retry_error(session, loop, cycle, clock):
     last = max(jobs, key=lambda job: job.sequence, default=None)
     exhausted = (
         cycle.deadline <= clock
-        or cycle.tokens >= cycle.config["max_tokens"]
         or cycle.model_calls >= cycle.config["max_model_calls"]
         or (
             cycle.iteration >= cycle.config["max_iterations"]
@@ -165,7 +138,7 @@ def candidate_retry_error(session, loop, cycle, clock):
         or any(
             cycle.config.get(key) != value
             for key, value in loop.config.items()
-            if key != "parallel_developers"
+            if key not in ("parallel_developers", "max_tokens")
         )
         or direction_changed(session, cycle)
     ):
@@ -228,7 +201,7 @@ class DevelopmentRepository:
     def cycle_view(session, cycle):
         result = record(cycle)
         result["attempt_limit"] = cycle.config.get("max_iterations", 1)
-        result["token_limit"] = cycle.config["max_tokens"]
+        result["token_limit"] = 0  # Compatibility: zero means no enforced token limit.
         result["model_call_limit"] = cycle.config["max_model_calls"]
         result["model"] = cycle.config["model"]
         result["reasoning_effort"] = cycle.config.get("reasoning_effort")
@@ -245,7 +218,7 @@ class DevelopmentRepository:
             result["context"]["verify"] = verification
         result["jobs"] = [
             {
-                key: value
+                key: (0 if key == "token_limit" else value)
                 for key, value in record(job).items()
                 if key not in ("output", "checkpoint")
             }
@@ -256,6 +229,8 @@ class DevelopmentRepository:
         return result
 
     def save_config(self, project_id, data, key):
+        data = {**data, "max_tokens": None}
+
         def action(session):
             lock_capacity(session)
             project = require(session, Project, project_id, lock=True)
@@ -452,29 +427,6 @@ class DevelopmentRepository:
     def tick(self):
         with self.transaction() as session:
             clock = db_time(session)
-            # Repair only a provable legacy misclassification on a stopped-for-
-            # attention cycle. Keep usage, artifacts, terminal history and state.
-            for cycle in session.scalars(
-                select(Cycle).where(
-                    Cycle.state == "attention", Cycle.reason == LEGACY_INTERRUPTION_REASON
-                )
-            ):
-                loop = require(session, Loop, cycle.project_id)
-                if loop.state != "attention" or loop.reason != LEGACY_INTERRUPTION_REASON:
-                    continue
-                for job in session.scalars(
-                    select(Job).where(
-                        Job.cycle_id == cycle.id, Job.reason == LEGACY_INTERRUPTION_REASON
-                    )
-                ):
-                    if cycle.tokens <= cycle.config["max_tokens"] and (
-                        not job.token_limit or job.tokens <= job.token_limit
-                    ):
-                        continue
-                    if reason := token_budget_reason(cycle, job):
-                        job.reason = reason
-                        self.attention(session, cycle, reason)
-                        break
             for job in session.scalars(
                 select(Job).where(Job.state == "running", Job.lease_until <= clock)
             ):
@@ -689,38 +641,15 @@ class DevelopmentRepository:
                     if local >= limits.max_concurrency:
                         continue
                 if job.stage in MODEL_STEPS:
-                    if (
-                        cycle.model_calls >= cycle.config["max_model_calls"]
-                        or cycle.tokens >= cycle.config["max_tokens"]
-                    ):
+                    if cycle.model_calls >= cycle.config["max_model_calls"]:
                         job.state = "attention"
-                        job.reason = token_budget_reason(cycle) or (
+                        job.reason = (
                             "The cycle model-call budget is exhausted "
                             f"({cycle.model_calls} / {cycle.config['max_model_calls']} calls)."
                         )
                         self.attention(session, cycle, job.reason)
                         continue
-                    running = list(
-                        session.scalars(
-                            select(Job).where(
-                                Job.cycle_id == cycle.id,
-                                Job.consumer == "codex",
-                                Job.state == "running",
-                            )
-                        )
-                    )
-                    reserved = sum(max(0, j.token_limit - j.tokens) for j in running)
-                    available = cycle.config["max_tokens"] - cycle.tokens - reserved
-                    queued = session.scalar(
-                        select(func.count())
-                        .select_from(Job)
-                        .where(
-                            Job.cycle_id == cycle.id, Job.consumer == "codex", Job.state == "queued"
-                        )
-                    )
-                    if available <= 0:
-                        continue
-                    job.token_limit = min(MAX_MODEL_TOKENS, max(1, available // max(1, queued)))
+                    job.token_limit = 0
                     cycle.model_calls += 1
                     # Usage is cumulative per invocation. Earlier attempts remain charged
                     # to the cycle; a reconciled invocation starts its own counter at zero.
@@ -797,9 +726,7 @@ class DevelopmentRepository:
                 if not cleaned:
                     raise ValueError("Confirm Codex process cleanup before scheduling a retry")
                 history = job.checkpoint.get("codex_retry_history", [])
-                if cycle.tokens >= cycle.config["max_tokens"]:
-                    failure = token_budget_reason(cycle)
-                elif cycle.model_calls >= cycle.config["max_model_calls"]:
+                if cycle.model_calls >= cycle.config["max_model_calls"]:
                     failure = (
                         "The cycle model-call budget is exhausted; no automatic retry remains."
                     )

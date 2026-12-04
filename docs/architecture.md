@@ -178,6 +178,12 @@ deterministic merge/deployment evidence. Continuous role briefs prioritize compl
 discoverable features and consume recent shipped history without changing the
 recipe's stages, permissions, bounds or explicit start/pause contract.
 
+
+Development token usage is accounting only (issue #48). Cycle deadlines, model-call
+limits, revisions, concurrency, leases and release gates still bound execution.
+Legacy token settings/allocations stay in existing PostgreSQL records without
+enforcement; no new service, storage or trust boundary is introduced.
+
 Release convergence uses the same accepted cycle scope and deterministic gates.
 Review proposals separate actual blockers from optional later improvements; the
 worker carries suggestions only from verified deliveries. Correction evidence

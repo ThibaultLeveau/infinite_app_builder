@@ -194,14 +194,13 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
         generate(effort="xhigh", omit_efforts=True, expected_effort="must-not-start")
     with pytest.raises(ConnectionFailure, match="model is no longer available"):
         generate(model="unavailable-model", expected_effort="must-not-start")
-    with pytest.raises(ConnectionFailure, match="budget"):
-        generate(budget=1_000_001)
+    assert generate(budget=None, tokens=10_000_001)["tokens"] == 10_000_001
+    assert generate(budget=1_000_001)["result"] == valid
     assert (
         generate(answer_items=[{"phase": "partial_answer", "text": json.dumps(valid)}])["result"]
         == valid
     )
-    with pytest.raises(ConnectionFailure, match="budget"):
-        generate(tokens=101)
+    assert generate(tokens=101)["result"] == valid
     assert usage[-1] == 101
     with pytest.raises(ConnectionFailure, match="usage"):
         generate(tokens=0)
@@ -213,8 +212,7 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
     # More than the old event and setup-byte limits, with only one final answer.
     result = generate(deltas=6000)
     assert result["result"] == valid and result["tokens"] == 50
-    with pytest.raises(ConnectionFailure, match="budget"):
-        generate(deltas=6000, tokens=101)
+    assert generate(deltas=6000, tokens=101)["result"] == valid
     assert usage[-1] == 101
     with pytest.raises(ConnectionFailure, match="tool action"):
         generate(deltas=6000, tool=True)
@@ -479,7 +477,7 @@ def test_disabled_codex_timeout_accepts_delayed_response_but_still_checks_progre
     def check():
         if cancel and usage and time.monotonic() - started > 0.1:
             # Progress uses this same cancellation path for stop, lost ownership,
-            # connection changes, cycle deadline and token allocation exhaustion.
+            # connection changes and cycle deadlines.
             raise Cancelled()
 
     def generate():

@@ -12,11 +12,6 @@ from devloop.agents.development import MAX_PARALLEL_DEVELOPERS, parallel_develop
 from devloop.workflow.changelog import ChangelogEntry
 from devloop.workflow.contracts import Input
 
-DEFAULT_CYCLE_TOKENS = 3_000_000
-MAX_CYCLE_TOKENS = 10_000_000
-# A single invocation keeps its existing bound, independently of the cycle total.
-MAX_MODEL_TOKENS = 1_000_000
-
 
 class DevelopmentConfig(Input):
     version: int = Field(default=0, ge=0)
@@ -25,7 +20,12 @@ class DevelopmentConfig(Input):
     public_url: str = Field(default="", max_length=500)
     proxy_socket: str = Field(default="", max_length=100)
     max_model_calls: int = Field(default=20, ge=4, le=100)
-    max_tokens: int = Field(default=DEFAULT_CYCLE_TOKENS, ge=1000, le=MAX_CYCLE_TOKENS)
+    max_tokens: int | None = Field(
+        default=None,
+        ge=0,
+        deprecated=True,
+        description="Ignored compatibility field. Development has no token limit.",
+    )
     reasoning_effort: Literal["low", "medium", "high", "xhigh", "max"] = "xhigh"
     codex_timeout_minutes: int | None = Field(default=None, ge=1, le=1440)
     parallel_developers: int = Field(default=1, ge=1, le=MAX_PARALLEL_DEVELOPERS)
@@ -109,7 +109,7 @@ class DevelopmentJobView(BaseModel):
     batch: int
     task: dict
     tokens: int
-    token_limit: int
+    token_limit: int = Field(description="Compatibility field: zero means no enforced token limit.")
     reason: str
     ready_at: datetime
     lease_until: datetime | None
@@ -131,7 +131,7 @@ class DevelopmentCycleView(BaseModel):
     iteration: int
     attempt_limit: int = 1
     tokens: int
-    token_limit: int
+    token_limit: int = Field(description="Compatibility field: zero means no enforced token limit.")
     model_call_limit: int
     model: str
     reasoning_effort: str | None

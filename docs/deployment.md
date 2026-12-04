@@ -506,6 +506,18 @@ guidance contract. Preserve loop state and original budgets during rollout.
 Deployment never starts an inactive project or silently reconciles Attention.
 
 
+## Token-limit removal
+
+Issue #48 uses the normal validated-main deployment with PostgreSQL and credential
+backups. Schema stays `0009_parallel_decisions`; no migration or backfill occurs.
+Existing JSONB token settings and stored allocations remain historical evidence
+and are ignored by all new execution paths. Claims store zero allocations and
+usage counters continue accumulating. Verify protected development settings/API
+show no token control, `token_limit: 0` and accurate usage. Preserve existing loop
+states; historical Attention requires explicit reconciliation and still checks
+time, calls, decisions, connection identity and cleanup. Provider quotas and model
+context windows are unaffected.
+
 ## Release-progress upgrade
 
 Issue #47 requires no migration, new service, credential or proxy change. Follow

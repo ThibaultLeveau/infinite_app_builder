@@ -116,6 +116,12 @@ to be verified. Existing operator priorities, focused recipes, budgets and relea
 policy remain in force. [Issue #35](https://github.com/ThibaultLeveau/infinite_app_builder/issues/35)
 records validation and deployment.
 
+## Token usage without local caps — delivered
+
+Issue #48 removes cycle/per-call token caps and parallel reservations while
+retaining reported usage and all remaining execution and release gates. Existing
+saved token limits are ignored; historical stops require explicit recovery.
+
 ## Broad autonomous outcomes and required project guidance — delivered
 
 Issue #46 caps effective Codex parallelism at three, favors cohesive end-to-end

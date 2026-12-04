@@ -1,5 +1,17 @@
 # Next steps
 
+## Development token limits removed
+
+[Issue #48](https://github.com/ThibaultLeveau/infinite_app_builder/issues/48) removes
+cycle and individual-call token caps, including legacy saved limits. Usage remains
+visible and cumulative; parallel calls no longer reserve tokens. Automatic retries
+and explicit reconciliation ignore token consumption while retaining deadlines,
+model-call/revision limits, cleanup, concurrency and release gates. Settings omit
+the token control; the API keeps deprecated compatibility fields. No migration,
+service or credential-boundary change. Historical stops remain preserved, and
+paused/stopped/Attention loops are never restarted by rollout. Earlier milestone
+budget descriptions below record the policy at that time, superseded by this change.
+
 ## Broad outcomes and project architecture
 
 [Issue #46](https://github.com/ThibaultLeveau/infinite_app_builder/issues/46)
@@ -81,7 +93,7 @@ closes unexpectedly, or a failed turn reports a recognized temporary HTTP error.
 Codex response timeouts are disabled by default, including for existing project
 configurations. An optional per-project duration (1–1,440 minutes) is available
 in Development and the versioned API, pinned with each cycle. Long reasoning
-turns remain subject to the original cycle deadline, token limits and cancellation.
+turns remain subject to the original cycle deadline, model-call limits and cancellation.
 The interrupted job retries after 30 seconds, then 2 minutes, without asking the
 operator to intervene. Successful peer jobs and the saved candidate remain intact.
 Retries stop after two attempts or earlier when the original cycle limits or

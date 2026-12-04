@@ -450,7 +450,6 @@ configuration = write(
         "public_url": "https://game.example.com",
         "proxy_socket": "",
         "max_model_calls": 20,
-        "max_tokens": 3000000,
         "reasoning_effort": "xhigh",
         "codex_timeout_minutes": None,
         "parallel_developers": 3,
@@ -477,14 +476,14 @@ return 422/409 with an authored error. The directory must be a separate canonica
 child of the connected SSH workspace; DevLoop and hidden paths are forbidden.
 Ports are 1024–65535; public origins are separate HTTPS origins without credentials,
 paths or queries. Optional proxy sockets end in `.sock` and require preprovisioning.
-Model calls are 4–100, reported tokens 1,000–10,000,000 (default 3,000,000),
+Model calls are 4–100; there is no reported-token limit. Settings include
 parallel developers 1–3, cycle delay 0–3,600 seconds,
 and idle delay 5–10,080 minutes. Connection generations, repository identity and
 configured model are captured by the server, not accepted from clients.
 `codex_timeout_minutes` is optional: omitted or `null` disables the per-response
 timeout (the default, including legacy configurations). An integer from 1 to 1440
 enables it in minutes. This applies to every Codex role and is pinned for the
-cycle. Save while stopped; existing explicit cycle deadlines, token/call limits,
+cycle. Save while stopped; existing explicit cycle deadlines, model-call limits,
 lease checks and cancellation remain enforced. The cycle view exposes its
 `codex_timeout_minutes` independently of the current saved settings.
 
@@ -500,11 +499,18 @@ verification and review evidence, but excludes candidate source copies and inter
 checkpoints. PostgreSQL retains those artifacts for reconciliation.
 
 Cycle views expose the pinned `model` and `reasoning_effort` (`null` for legacy
-cycles using the model default), plus `token_limit` and `model_call_limit` alongside reported `tokens`
-and `model_calls`; job views include their individual `token_limit` (zero for
-non-model jobs, at most 1,000,000 per invocation). The cycle limit covers all
-roles, repeated context and retries; it is not the model context window.
-Budget stops identify the exceeded limit and usage in `reason`.
+cycles using the model default), plus `model_call_limit`, reported `tokens` and
+`model_calls`. Cycle and job `token_limit` fields remain for compatibility and
+return **0**, meaning no enforced token limit. Usage includes all roles, repeated
+context and retries and is not the model context window.
+
+`max_tokens` is deprecated and ignored. Older clients may send a nonnegative integer
+or `null`; omit it in new requests. Saves normalize it to `null`. Old stored loop
+configuration may still expose its original number, but it does not limit execution.
+Existing cycle/job allocations and historical stop reasons are retained in storage;
+they do not block reconciliation when the other execution checks pass. No automatic
+restart occurs. Provider quotas, context windows, model-call and runtime limits,
+lease/cancellation checks, and publication gates still apply.
 
 Transient Codex inference failures keep the loop/cycle `running` and return the
 interrupted job to `queued`. Its `ready_at` is the earliest retry time and `reason`
@@ -631,8 +637,7 @@ legacy/new default 1) and `cycle_delay_seconds` (0–3600, new default 0). Examp
   "port": 18930,
   "parallel_developers": 3,
   "cycle_delay_seconds": 0,
-  "max_model_calls": 40,
-  "max_tokens": 500000
+  "max_model_calls": 40
 }
 ```
 
