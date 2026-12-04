@@ -1,5 +1,23 @@
 # Next steps
 
+## Broad outcomes and project architecture
+
+[Issue #46](https://github.com/ThibaultLeveau/infinite_app_builder/issues/46)
+reduces development to at most three concurrent Codex turns. Assignments prefer
+one complete autonomous outcome, including integration and meaningful tests;
+independent outcomes may use up to three developers. The ceiling applies to legacy
+saved limits and queued batches without deleting work or rewriting history.
+
+Each new cycle prioritizes missing project architecture and root `AGENTS.md`.
+The plan documents actual technologies, rationale, file structure, module ownership,
+interfaces and verification. Existing architecture Markdown and scoped `AGENTS.md`
+files guide every role; a missing guide cannot be skipped by an idle analysis or
+a passing model verdict. Foundation work accompanies the selected visible outcome
+when feasible. Existing in-flight releases retain their original guidance contract;
+the next cycle adopts the requirement. Paused/stopped projects stay inactive.
+No service, migration, trust boundary or target stack changes. See the issue for
+actual checks, self-review and rollout evidence.
+
 ## Robust Codex turn completion
 
 [Issue #44](https://github.com/ThibaultLeveau/infinite_app_builder/issues/44)
@@ -120,7 +138,8 @@ third-person 3D Beauf Land and priority decisions from project conversations.
 PRs #24–#29 delivered and deployed the platform implementation, including
 migration `0009_parallel_decisions`. See [ADR 008](decisions/008-parallel-decisions.md).
 
-A cycle can assign up to five disjoint file sets to concurrent developers. Their
+At that milestone a cycle could assign up to five disjoint file sets to concurrent
+developers. Their
 outputs are combined for one verification/review/release sequence. Successful
 continuous-improvement cycles can restart with zero delay; an analysis finding
 no useful change still uses the configured idle recheck. Global and project
@@ -162,8 +181,9 @@ The 15 public files matched the tested candidate byte for byte, including
 the exact digest, timings, publication gates and deployment evidence.
 
 Five real developers completed concurrently during the initial 3D implementation;
-four worked concurrently on the later framing correction. Beauf Land retains
-five developer slots and zero successful-cycle delay. Smaller repairs use fewer
+four worked concurrently on the later framing correction. That delivery configured
+Beauf Land with five developer slots and zero successful-cycle delay; issue #46 now
+caps effective parallelism at three. Smaller repairs use fewer
 jobs when their file ownership cannot usefully be split. Bounded failures and
 idle rechecks still apply; the Development page is the source of live loop state.
 

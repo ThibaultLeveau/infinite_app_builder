@@ -6,8 +6,9 @@ from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
+from devloop.agents.development import MAX_PARALLEL_DEVELOPERS, parallel_developer_limit
 from devloop.workflow.contracts import Input
 
 DEFAULT_CYCLE_TOKENS = 3_000_000
@@ -26,7 +27,7 @@ class DevelopmentConfig(Input):
     max_tokens: int = Field(default=DEFAULT_CYCLE_TOKENS, ge=1000, le=MAX_CYCLE_TOKENS)
     reasoning_effort: Literal["low", "medium", "high", "xhigh", "max"] = "xhigh"
     codex_timeout_minutes: int | None = Field(default=None, ge=1, le=1440)
-    parallel_developers: int = Field(default=1, ge=1, le=5)
+    parallel_developers: int = Field(default=1, ge=1, le=MAX_PARALLEL_DEVELOPERS)
     cycle_delay_seconds: int = Field(default=0, ge=0, le=3600)
     idle_minutes: int = Field(default=30, ge=5, le=10080)
 
@@ -88,6 +89,11 @@ class DevelopmentLoopView(BaseModel):
     cycle_count: int
     next_cycle_at: datetime
     reason: str
+
+    @computed_field
+    @property
+    def effective_parallel_developers(self) -> int:
+        return parallel_developer_limit(self.config)
 
 
 class DevelopmentJobView(BaseModel):

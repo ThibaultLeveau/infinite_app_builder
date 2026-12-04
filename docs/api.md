@@ -453,7 +453,7 @@ configuration = write(
         "max_tokens": 3000000,
         "reasoning_effort": "xhigh",
         "codex_timeout_minutes": None,
-        "parallel_developers": 5,
+        "parallel_developers": 3,
         "cycle_delay_seconds": 0,
         "idle_minutes": 30,
     },
@@ -478,7 +478,7 @@ child of the connected SSH workspace; DevLoop and hidden paths are forbidden.
 Ports are 1024–65535; public origins are separate HTTPS origins without credentials,
 paths or queries. Optional proxy sockets end in `.sock` and require preprovisioning.
 Model calls are 4–100, reported tokens 1,000–10,000,000 (default 3,000,000),
-parallel developers 1–5, cycle delay 0–3,600 seconds,
+parallel developers 1–3, cycle delay 0–3,600 seconds,
 and idle delay 5–10,080 minutes. Connection generations, repository identity and
 configured model are captured by the server, not accepted from clients.
 `codex_timeout_minutes` is optional: omitted or `null` disables the per-response
@@ -621,7 +621,7 @@ request resolves conflicts. Saving does not start execution.
   `DECISIONS.md`. All three routes require operator access; normal CSRF/origin
   requirements apply to browser writes.
 
-Development configuration additionally accepts `parallel_developers` (1–5,
+Development configuration additionally accepts `parallel_developers` (1–3,
 legacy/new default 1) and `cycle_delay_seconds` (0–3600, new default 0). Example:
 
 ```json
@@ -629,7 +629,7 @@ legacy/new default 1) and `cycle_delay_seconds` (0–3600, new default 0). Examp
   "version": 3,
   "directory": "/srv/apps/example-game",
   "port": 18930,
-  "parallel_developers": 5,
+  "parallel_developers": 3,
   "cycle_delay_seconds": 0,
   "max_model_calls": 40,
   "max_tokens": 500000
@@ -643,3 +643,15 @@ with its real state. Decisions are pinned per cycle; a newer revision blocks
 obsolete claims/publication except an already checkpointed merge, which is
 finished/reconciled before the next cycle. No security or release gate is delegated
 to the model or changed by a conversation.
+
+### Effective parallelism and project guidance
+
+Development loop responses include read-only `effective_parallel_developers`
+(1–3), derived from saved configuration and the current ceiling. For example, a
+legacy `config.parallel_developers: 5` remains readable with
+`effective_parallel_developers: 3`; new PUT requests reject values above three.
+Legacy queued assignments complete under the same runtime ceiling. New cycle
+context pins the capped value and `project_guidance_version: 1`;
+`guidance_findings` reports missing required architecture/agent files during
+verification. Source contents remain excluded from public snapshots. These are
+server-enforced policies of the existing start/save operations, not new endpoints.

@@ -59,6 +59,8 @@ def test_development_contracts_and_read_access_are_protected(tmp_path):
         {"directory": "/home/deploy/.ssh"},
         {"directory": "/srv/target/../escape"},
         {"proxy_socket": "/srv/proxy/config.json"},
+        {"parallel_developers": 4},
+        {"parallel_developers": 5},
         {"max_tokens": 0},
         {"max_tokens": 10000001},
         {"reasoning_effort": "ultra"},
@@ -95,7 +97,7 @@ def test_decision_routes_and_exports_keep_operator_gate(tmp_path):
         schema = client.get("/api/openapi.json").json()
         assert {"get", "put"} <= schema["paths"]["/api/v1/projects/{project_id}/decisions"].keys()
         config = schema["components"]["schemas"]["DevelopmentConfig"]["properties"]
-        assert config["parallel_developers"]["maximum"] == 5
+        assert config["parallel_developers"]["maximum"] == 3
         assert config["cycle_delay_seconds"]["minimum"] == 0
         assert config["max_tokens"]["maximum"] == 10000000
         assert config["max_tokens"]["default"] == 3000000

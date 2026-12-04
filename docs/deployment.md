@@ -486,10 +486,21 @@ proxy change is needed. Verify schema 0009, all process revisions and protected
 conversation/decisions/Markdown/development routes. Existing loops retain their
 saved concurrency and delay until explicitly reconfigured while stopped.
 
-The connector supports five concurrent Codex turns plus SSH, with a bounded
+The connector supports three concurrent Codex turns plus SSH, with a bounded
 512-task/thread allowance and the existing 768 MiB memory limit; project/global
-capacity limits must also allow five. After restart it must acquire the protected
+capacity limits must also allow three. After restart it must acquire the protected
 volume lock before reconciling prior Codex ownership. The lock is inherited by
 Codex children, preventing overlapping credential consumers after a parent crash.
 Do not release occupied slots manually to bypass cleanup. Target execution stays
 inside disposable containers; the browser adds software WebGL without a host GPU.
+
+## Outcome scope and guidance upgrade
+
+Issue #46 uses the normal validated-main deployment with PostgreSQL and credential
+backups; schema stays `0009_parallel_decisions`. No service, volume, port or proxy
+change. Verify the three-turn connector/database ceiling and protected development
+settings/API. Stored legacy configurations remain intact; responses expose their
+effective limit. Previously queued batches retain all work and drain at three.
+New cycles require architecture/AGENTS guidance; in-flight cycles keep their old
+guidance contract. Preserve loop state and original budgets during rollout.
+Deployment never starts an inactive project or silently reconciles Attention.
