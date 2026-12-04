@@ -4,9 +4,12 @@ import fcntl
 import hashlib
 import logging
 import os
+import re
 import signal
 import threading
+import traceback
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -19,6 +22,26 @@ from devloop.settings import Settings
 from devloop.storage.database import database_ready, make_engine
 from devloop.storage.models import Cycle, Project
 from devloop.storage.projects import ProjectRepository
+
+
+def failed_task(futures):
+    for future, _ in futures:
+        if future.done() and (error := future.exception()):
+            # SQL/provider exceptions can contain credentials and complete payloads.
+            # Keep their class and code locations, never the message or local values.
+            logging.error("Runner task failed (%s)", type(error).__name__)
+            sqlstate = getattr(getattr(error, "orig", None), "sqlstate", None)
+            if isinstance(sqlstate, str) and re.fullmatch(r"[A-Z0-9]{5}", sqlstate):
+                logging.error("Runner database failure code: %s", sqlstate)
+            for frame in traceback.extract_tb(error.__traceback__):
+                logging.error(
+                    "Runner failure location: %s:%d %s",
+                    Path(frame.filename).name,
+                    frame.lineno,
+                    frame.name,
+                )
+            return True
+    return False
 
 
 def tool_work(sandbox, repository, claim, owner, stop):
@@ -113,7 +136,7 @@ def main():
         repository.recover("runner", owner)
         with ThreadPoolExecutor(max_workers=settings.runner_slots) as pool:
             while not stop.is_set():
-                if any(f.done() and f.exception() for f, _ in futures):
+                if failed_task(futures):
                     stop.set()
                     raise RuntimeError("Runner cleanup requires service recovery")
                 try:
