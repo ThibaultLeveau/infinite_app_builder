@@ -200,6 +200,12 @@ def output(claim):
             "result": {
                 "needs_change": True,
                 "title": "Add mowing",
+                "delivery": {
+                    "kind": "feature",
+                    "user_capability": "Mow a garden",
+                    "discoverable_entry_point": "Play button",
+                    "priority_evidence": "",
+                },
                 "evidence": "No game yet",
                 "objective_progress": "Playable game",
                 "acceptance_criteria": ["Player can mow"],
@@ -1604,3 +1610,129 @@ def test_latest_release_and_suggestions_survive_more_than_thirty_failed_attempts
     repo.tick()
     next_cycle = to_stage(repo, "plan")["cycle"]
     assert next_cycle["context"]["deferred_improvements"] == ["Offer a second garden later"]
+
+
+@pytest.mark.parametrize("state", ["stopped", "running", "paused", "attention"])
+def test_remove_limits_is_project_scoped_idempotent_and_preserves_saved_work(context, state):
+    engine, repo, project = context
+    if state != "stopped":
+        action(repo, project, "start")
+        repo.tick()
+        claim = to_stage(repo, "develop")
+        if state == "attention":
+            job = claim["job"]
+            repo.finish(job["id"], job["owner"], job["generation"], reason="Temporary interruption")
+        elif state == "paused":
+            action(repo, project, "pause")
+    before = repo.snapshot(project)
+    data = {"action": "remove_limits", "version": before["loop"]["version"]}
+    key = str(uuid4())
+    saved = repo.action(project, data, key)
+    assert repo.action(project, data, key) == saved
+    assert saved["state"] == state and saved["config"]["unlimited"] is True
+    assert saved["config"]["codex_timeout_minutes"] is None
+    assert saved["config"]["repository"] == before["loop"]["config"]["repository"]
+    with pytest.raises(WorkspaceError):
+        repo.action(project, data, str(uuid4()))  # Stale version cannot replay a new write.
+    after = repo.snapshot(project)
+    if before["cycles"]:
+        previous, current = before["cycles"][0], after["cycles"][0]
+        for field in ("id", "context", "jobs", "state", "tokens", "model_calls", "iteration"):
+            assert current[field] == previous[field]
+        assert (
+            current["deadline"] is None
+            and current["attempt_limit"] == current["model_call_limit"] == 0
+        )
+        if state == "attention":
+            assert after["reconcile_available"]
+    else:
+        assert after["cycles"] == []  # Changing policy never starts work.
+        action(repo, project, "start")
+        repo.tick()
+        assert repo.snapshot(project)["cycles"][0]["deadline"] is None
+
+
+def test_unlimited_legacy_cycle_runs_past_deadline_calls_and_sql_iteration_ceiling(context):
+    from devloop.storage.models import LoopSettings
+
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "verify")
+    with Session(engine) as session, session.begin():
+        cycle = session.get(Cycle, claim["cycle"]["id"])
+        cycle.deadline = db_time(session) - timedelta(days=1)
+        cycle.model_calls = cycle.config["max_model_calls"] + 100
+        cycle.config = {**cycle.config, "stop_on_failure": False}
+        session.get(LoopSettings, project).stop_on_failure = False
+    action(repo, project, "remove_limits")
+    repo.tick()
+    assert repo.snapshot(project)["loop"]["state"] == "running"
+    assert finish(repo, claim, {**output(claim), "passed": False}, cleaned=True)
+    with Session(engine) as session, session.begin():
+        cycle = session.get(Cycle, claim["cycle"]["id"])
+        cycle.iteration = 101
+    retry = repo.claim("codex", "beyond-budget")
+    assert retry and retry["cycle"]["model_calls"] > 100
+    job = retry["job"]
+    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=9999999)
+    repaired = output(retry)
+    next(file for file in repaired["result"]["files"] if file["path"] == "index.html")[
+        "content"
+    ] += "<!-- repair -->"
+    assert finish(repo, retry, repaired)
+    verification = repo.claim("runner", "verify-again")
+    assert verification and verification["cycle"]["iteration"] == 101
+    assert repo.claim("github", "must-wait") is None
+    action(repo, project, "stop")
+    assert not repo.progress(
+        verification["job"]["id"], "verify-again", verification["job"]["generation"]
+    )
+
+
+def test_unlimited_expired_candidate_reconciles_without_losing_usage_or_peer_outputs(context):
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "develop")
+    with Session(engine) as session, session.begin():
+        cycle = session.get(Cycle, claim["cycle"]["id"])
+        cycle.deadline = db_time(session) - timedelta(seconds=1)
+    repo.tick()  # The legacy bounded policy stops and requires cleanup.
+    job = claim["job"]
+    repo.codex_cleaned(job["id"], job["owner"], job["generation"])
+    assert repo.snapshot(project)["loop"]["state"] == "attention"
+    action(repo, project, "remove_limits")
+    assert repo.snapshot(project)["reconcile_available"]
+    action(repo, project, "reconcile")
+    retry = repo.claim("codex", "resumed")
+    assert retry["job"]["id"] == job["id"]
+    assert retry["cycle"]["id"] == claim["cycle"]["id"]
+    assert retry["cycle"]["context"] == claim["cycle"]["context"]
+    assert finish(repo, retry, output(retry))
+    assert repo.claim("runner", "checks-required")
+
+
+def test_unlimited_transient_retry_still_obeys_pause_and_usage_accounting(context):
+    engine, repo, project = context
+    action(repo, project, "remove_limits")
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    job = claim["job"]
+    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=1000)
+    assert not repo.finish(
+        job["id"],
+        job["owner"],
+        job["generation"],
+        reason="Codex timed out.",
+        cleaned=True,
+        retryable=True,
+    )
+    make_retry_ready(engine, job["id"])
+    action(repo, project, "pause")
+    assert repo.claim("codex", "paused") is None
+    action(repo, project, "resume")
+    retry = repo.claim("codex", "resumed")
+    assert retry["job"]["id"] == job["id"]
+    assert retry["cycle"]["tokens"] == 1000 and retry["cycle"]["deadline"] is None

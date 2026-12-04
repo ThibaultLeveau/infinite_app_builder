@@ -179,8 +179,10 @@ discoverable features and consume recent shipped history without changing the
 recipe's stages, permissions, bounds or explicit start/pause contract.
 
 
-Development token usage is accounting only (issue #48). Cycle deadlines, model-call
-limits, revisions, concurrency, leases and release gates still bound execution.
+Development token usage is accounting only (issue #48). Issue #52 adds explicit
+per-project `unlimited` policy: cycle deadlines, call and correction caps apply
+only to bounded projects. Concurrency, leases, cancellation, isolated-operation
+watchdogs and release gates apply to every project.
 Legacy token settings/allocations stay in existing PostgreSQL records without
 enforcement; no new service, storage or trust boundary is introduced.
 

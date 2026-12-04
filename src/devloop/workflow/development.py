@@ -149,7 +149,12 @@ def model_context(cycle, task=None):
             if base.get(path) != source.get(path)
         },
         "verification_capabilities": {
-            "node": "node --test --test-reporter=tap *.test.mjs in /work; 30-second limit",
+            "policy": (
+                "These are the current infrastructure limits. They supersede older runner "
+                "watchdogs quoted in analysis, prior findings or source documentation. "
+                "Keep actual product performance requirements and behavioral assertions."
+            ),
+            "node": "node --test --test-reporter=tap *.test.mjs in /work; 180-second watchdog",
             "browser": (
                 "Fixed generic browser checks cover loading, local resources, main region, "
                 "keyboard/touch activation, errors and overflow at 320/768/1440px. "
@@ -176,6 +181,7 @@ def model_context(cycle, task=None):
         },
         "plan": context.get("plan"),
         "analysis": context.get("analyse"),
+        "selection_feedback": context.get("selection_feedback"),
         "issue": context.get("issue"),
         "verification": verification or None,
         "review_images": images if cycle["stage"] == "review" else [],
@@ -186,11 +192,15 @@ def model_context(cycle, task=None):
         "recent_releases": context.get("recent_releases", []),
         "cycle_budget": {
             "tokens_used": cycle.get("tokens", 0),
-            "max_model_calls": cycle.get("config", {}).get("max_model_calls"),
+            "max_model_calls": None
+            if cycle.get("config", {}).get("unlimited")
+            else cycle.get("config", {}).get("max_model_calls"),
             "model_calls_used": cycle.get("model_calls", 0),
-            "deadline": cycle.get("deadline"),
+            "deadline": None if cycle.get("config", {}).get("unlimited") else cycle.get("deadline"),
             "attempt": cycle.get("iteration", 1),
-            "max_attempts": cycle.get("config", {}).get("max_iterations"),
+            "max_attempts": None
+            if cycle.get("config", {}).get("unlimited")
+            else cycle.get("config", {}).get("max_iterations"),
         },
         "previous_candidate_evidence": context.get("continuation", {}).get("evidence"),
         "open_issues": context.get("open_issues", []),
@@ -209,7 +219,7 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
         }
         if stop_on_failure:
             return Transition(None, "attention", "Stopped after a failed check: " + reason)
-        if iteration >= max_iterations:
+        if max_iterations is not None and iteration >= max_iterations:
             return Transition(
                 None, "attention", "Correction limit reached; no release was deployed: " + reason
             )
@@ -237,6 +247,32 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
         return Transition("analyse")
     if stage == "analyse":
         analysis = Analysis.model_validate(result)
+        if context.get("feature_focus_version") == 1 and analysis.needs_change:
+            delivery = analysis.delivery
+            error = ""
+            if not delivery:
+                error = "Describe the new user capability and where users discover it in delivery."
+            elif delivery.kind == "maintenance":
+                error = (
+                    "Continuous improvement must deliver a complete feature. Optional polish, "
+                    "refactors and test-only work belong inside that feature or later follow-ups."
+                )
+            elif (
+                delivery.kind in ("operator_request", "critical_fix")
+                and not delivery.priority_evidence.strip()
+            ):
+                error = (
+                    "A non-feature priority requires concrete evidence of an explicit operator "
+                    "request or a critical defect; otherwise select a feature."
+                )
+            if error:
+                context["selection_feedback"] = {
+                    "reason": error,
+                    "rejected_title": analysis.title,
+                    "rejected_delivery": delivery.model_dump() if delivery else None,
+                }
+                return Transition("analyse", reason=error)
+            context.pop("selection_feedback", None)
         decisions = context.get("operator_decisions", {}).get("markdown")
         if (
             decisions

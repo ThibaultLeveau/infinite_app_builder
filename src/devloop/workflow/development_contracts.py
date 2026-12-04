@@ -19,6 +19,13 @@ class DevelopmentConfig(Input):
     port: int = Field(ge=1024, le=65535)
     public_url: str = Field(default="", max_length=500)
     proxy_socket: str = Field(default="", max_length=100)
+    unlimited: bool = Field(
+        default=False,
+        description=(
+            "Explicit project opt-in: no cycle time, model-call or correction limits. "
+            "Usage remains recorded."
+        ),
+    )
     max_model_calls: int = Field(default=20, ge=4, le=100)
     max_tokens: int | None = Field(
         default=None,
@@ -78,7 +85,9 @@ class DevelopmentConfig(Input):
 
 class DevelopmentAction(Input):
     version: int = Field(ge=1)
-    action: Literal["start", "pause", "resume", "stop", "reconcile", "retry_candidate"]
+    action: Literal[
+        "start", "pause", "resume", "stop", "reconcile", "retry_candidate", "remove_limits"
+    ]
 
 
 class DevelopmentLoopView(BaseModel):
@@ -129,15 +138,15 @@ class DevelopmentCycleView(BaseModel):
     template_version: int
     context: dict
     iteration: int
-    attempt_limit: int = 1
+    attempt_limit: int = Field(default=1, description="Zero means no correction limit.")
     tokens: int
     token_limit: int = Field(description="Compatibility field: zero means no enforced token limit.")
-    model_call_limit: int
+    model_call_limit: int = Field(description="Zero means no model-call limit.")
     model: str
     reasoning_effort: str | None
     codex_timeout_minutes: int | None = None
     model_calls: int
-    deadline: datetime
+    deadline: datetime | None = Field(description="Null when cycle time limits are disabled.")
     finished_at: datetime | None
     reason: str
     jobs: list[DevelopmentJobView]

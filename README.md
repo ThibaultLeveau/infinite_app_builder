@@ -23,7 +23,10 @@ the current release.
 the full history explains what changed and how to try it. Continuous-improvement
 agents proactively seek substantial, discoverable features, guided by your objective,
 decisions and recent releases. Start a configured workflow explicitly; it continues
-within its saved limits until paused or a blocker needs attention.
+until paused or a blocker needs attention. Choose **No time or usage limits** in
+Development, or **Remove cycle limits** on an existing workflow, to keep a project
+working without cycle deadlines, model-call or correction caps. Other projects
+retain their saved limits.
 
 **Concurrent fixture workflows are available.** Watch parallel agents, actual
 isolated checks and bounded revisions in a live, inspectable graph. Pause, resume,
@@ -35,7 +38,7 @@ workflows use real providers independently of fixture runs. See [agent workflows
 **Five workflow templates** can be inspected and saved with a project's application
 objective: continuous improvement, feature delivery, bug repair, quality/tests and
 performance. They execute the issue-to-deployment path for explicitly configured static
-applications. Continuous improvement repeats bounded cycles until paused, with an optional zero success delay and up to three developers owning complete outcomes. See [workflow templates](docs/workflow-templates.md).
+applications. Continuous improvement repeats cycles until paused, with an optional zero success delay and up to three developers owning complete outcomes. See [workflow templates](docs/workflow-templates.md).
 
 - [Workspace](https://dev.thibault-leveau.com) · [Hosted guides](https://dev.thibault-leveau.com/documentation/)
 - [Usage](docs/usage.md) · [API](docs/api.md) · [Technical guide](docs/technical.md)

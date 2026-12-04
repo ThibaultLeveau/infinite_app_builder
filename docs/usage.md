@@ -288,3 +288,15 @@ shows **Attention** with the appropriate recovery action. A timeout alone does
 not mean that your account needs reconnecting. Reconnect only when an access
 error asks for it. Earlier Attention cycles are not restarted automatically by
 an application update; use their available recovery control.
+
+
+### Let a project finish without cycle budgets
+
+Development offers **Remove cycle limits** for a configured project, including an
+interrupted one. It preserves the saved work and disables cycle time, call and
+correction limits plus the optional Codex response timeout. Reconcile an interrupted
+stage afterward. New configurations can select **No time or usage limits for this
+project** before saving. Usage remains visible and Pause/Stop keep working. Existing
+bounded projects retain their settings; provider account quotas and release checks
+still apply. Optional polish cannot replace a feature in a new continuous cycle;
+operator decisions and critical defects retain priority.

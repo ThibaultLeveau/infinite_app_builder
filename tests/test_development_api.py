@@ -44,6 +44,19 @@ def test_development_contracts_and_read_access_are_protected(tmp_path):
             "retry_candidate_available"
             in schema["components"]["schemas"]["DevelopmentSnapshot"]["properties"]
         )
+        assert (
+            "remove_limits"
+            in schema["components"]["schemas"]["DevelopmentAction"]["properties"]["action"]["enum"]
+        )
+        assert (
+            schema["components"]["schemas"]["DevelopmentConfig"]["properties"]["unlimited"][
+                "default"
+            ]
+            is False
+        )
+        assert {"type": "null"} in schema["components"]["schemas"]["DevelopmentCycleView"][
+            "properties"
+        ]["deadline"]["anyOf"]
         assert {"latest_release", "reconcile_available", "recovery_reason"} <= set(
             schema["components"]["schemas"]["DevelopmentSnapshot"]["properties"]
         )

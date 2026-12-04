@@ -27,7 +27,7 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     await page.goto(url);
     assert.equal(await page.getByLabel('Reasoning effort', {exact:true}).inputValue(), 'xhigh');
     assert.equal(await page.getByLabel('Maximum reported tokens per cycle').count(), 0);
-    const timeout = page.getByLabel('Codex response timeout');
+    const timeout = page.getByLabel('Codex response timeout (minutes, optional)', {exact:true});
     assert.equal(await timeout.inputValue(), '');
     await page.getByLabel('Application folder on the SSH server').fill(ssh.config.base_path + '/browser-game');
     await page.getByLabel('Local application port').fill('18997');
@@ -116,19 +116,19 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     const noJS = await browser.newContext({javaScriptEnabled:false, viewport:{width:320,height:900}});
     const plain = await noJS.newPage();
     await plain.goto(url);
-    await plain.getByLabel('Codex response timeout').fill('30');
+    await plain.getByLabel('Codex response timeout (minutes, optional)', {exact:true}).fill('30');
     await plain.getByLabel('Maximum model calls per cycle').fill('21');
     await plain.getByLabel('Reasoning effort', {exact:true}).selectOption('high');
     await plain.getByRole('button', {name:'Save deployment settings'}).click();
     await plain.waitForURL(/saved=1/);
     assert.equal(await plain.getByLabel('Maximum model calls per cycle').inputValue(), '21');
     assert.equal(await plain.getByLabel('Reasoning effort', {exact:true}).inputValue(), 'high');
-    assert.equal(await plain.getByLabel('Codex response timeout').inputValue(), '30');
-    await plain.getByLabel('Codex response timeout').fill('');
+    assert.equal(await plain.getByLabel('Codex response timeout (minutes, optional)', {exact:true}).inputValue(), '30');
+    await plain.getByLabel('Codex response timeout (minutes, optional)', {exact:true}).fill('');
     await plain.getByRole('button', {name:'Save deployment settings'}).click();
     await plain.waitForURL(/saved=1/);
     await plain.reload();
-    assert.equal(await plain.getByLabel('Codex response timeout').inputValue(), '');
+    assert.equal(await plain.getByLabel('Codex response timeout (minutes, optional)', {exact:true}).inputValue(), '');
     await noJS.close();
     await page.goto(url);
     await page.getByRole('button', {name:'Start workflow', exact:true}).click();
@@ -172,8 +172,35 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.screenshot({path:`${process.env.DEVLOOP_SCREENSHOTS}/budget-exhausted-${width}.png`,fullPage:true,animations:'disabled'});
     }
+    const removeLimits = page.getByRole('button', {name:'Remove cycle limits', exact:true});
+    await removeLimits.focus();
     await page.keyboard.press('Enter');
+    await page.getByRole('button', {name:'Reconcile interrupted stage', exact:true}).waitFor();
+    response = await (await page.request.get(`${base}/api/v1/projects/${project.id}/development`)).json();
+    assert.equal(response.loop.state, 'attention', 'Removing limits must not silently restart');
+    assert.equal(response.loop.config.unlimited, true);
+    assert.equal(response.cycles[0].deadline, null);
+    assert.equal(response.cycles[0].model_call_limit, 0);
+    assert.equal(response.cycles[0].attempt_limit, 0);
+    assert.equal(response.cycles[0].tokens, 10000015);
+    for (const width of [320, 768, 1440]) {
+      await page.setViewportSize({width,height:1000});
+      await page.goto(url);
+      const reconcile = page.getByRole('button', {name:'Reconcile interrupted stage', exact:true});
+      await reconcile.focus();
+      assert(await reconcile.evaluate(el => el === document.activeElement));
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({path:`${process.env.DEVLOOP_SCREENSHOTS}/unlimited-cycle-${width}.png`,fullPage:true,animations:'disabled'});
+    }
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', {name:'Pause workflow', exact:true}).waitFor();
+    response = await (await page.request.get(`${base}/api/v1/projects/${project.id}/development`)).json();
+    assert.equal(response.cycles[0].state, 'running');
+    assert.equal(response.cycles[0].tokens, 10000015);
+    await page.getByRole('button', {name:'Stop workflow', exact:true}).click();
     await page.getByRole('button', {name:'Start workflow', exact:true}).waitFor();
+    const unlimited = page.getByLabel('No time or usage limits for this project');
+    assert(await unlimited.isChecked());
     assert.deepEqual(errors, []);
     console.log('Development configuration, start/pause/resume/stop, retained candidate continuation, durable evidence, keyboard and 320/768/1440px journeys passed, including no-JS save.');
   } finally { await browser.close(); }

@@ -683,3 +683,42 @@ curl --fail --user "$DEVLOOP_BASIC_AUTH" \
 
 Only verified deployment creates a release entry; successful model jobs, test
 retries, pending merges, idle checks and failed releases do not.
+
+
+## Remove a project's development budgets
+
+`PUT /api/v1/projects/{id}/development` accepts `unlimited: true` while stopped;
+its default is false. This overrides cycle time, model-call and correction limits,
+and disables the optional Codex response timeout for this project. Reported tokens
+and calls remain recorded. Fixture runs keep their own budgets.
+
+For an already configured project, including a running, paused or interrupted
+cycle, use the same authenticated, versioned and idempotent action endpoint:
+
+```bash
+curl --fail-with-body --user "$DEVLOOP_BASIC_AUTH" \
+  -X POST "$DEVLOOP_URL/api/v1/projects/$PROJECT_ID/development/actions" \
+  -H "X-DevLoop-Api-Key: $DEVLOOP_API_KEY" \
+  -H "Idempotency-Key: $(python3 -c 'import uuid; print(uuid.uuid4())')" \
+  -H 'Content-Type: application/json' \
+  -d '{"version": 12, "action": "remove_limits"}'
+```
+
+Read the current version first; stale writes return 409. This returns 202 and the
+updated loop; it changes no workflow state or saved candidate. An interrupted
+cycle still uses `reconcile` with the newly returned version after cleanup, or
+`retry_candidate` when the last successful verification/review exhausted an old
+correction budget. Pause and Stop continue to work. A configuration save alone
+never starts work. Saving `unlimited: false` while stopped restores bounded policy
+for future cycles.
+
+For unlimited cycles, snapshots expose `deadline: null`, `model_call_limit: 0` and
+`attempt_limit: 0` (zero means no enforced limit). `tokens`, `model_calls` and
+`iteration` still report actual usage; stored legacy config is not an effective
+limit. Connection/decision changes, invalid evidence, provider quota failures,
+lease cleanup and deterministic release gates still block advancement.
+
+New continuous analysis records `context.analyse.delivery` with `kind`,
+`user_capability`, `discoverable_entry_point` and `priority_evidence`. Rejected
+maintenance-only proposals appear as `context.selection_feedback` and return to
+analysis before issue creation. Existing cycle responses stay compatible.

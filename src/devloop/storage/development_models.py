@@ -65,7 +65,7 @@ class DevelopmentCycle(Identity, Base):
     __table_args__ = (
         UniqueConstraint("project_id", "number"),
         CheckConstraint("state IN ('running','succeeded','idle','attention','cancelled')"),
-        CheckConstraint("iteration BETWEEN 1 AND 100"),
+        CheckConstraint("iteration >= 1", name="development_cycle_iteration_positive"),
         CheckConstraint("tokens >= 0 AND model_calls >= 0"),
         Index(
             "one_running_cycle",
@@ -89,7 +89,7 @@ class DevelopmentCycle(Identity, Base):
     iteration: Mapped[int] = mapped_column(default=1)
     tokens: Mapped[int] = mapped_column(default=0)
     model_calls: Mapped[int] = mapped_column(default=0)
-    deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reason: Mapped[str] = mapped_column(Text, default="")
 

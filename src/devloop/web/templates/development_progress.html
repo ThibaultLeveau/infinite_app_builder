@@ -9,13 +9,15 @@
   {% elif loop.state == 'running' %}<button id="development-primary" class="button primary" name="action" value="pause">{{ icon('pause', 16) }} Pause workflow</button>
   {% elif loop.state == 'paused' %}<button id="development-primary" class="button primary" name="action" value="resume">{{ icon('resume', 16) }} Resume workflow</button>
   {% elif loop.state == 'attention' %}{% if snapshot.retry_candidate_available %}<button id="development-primary" class="button primary" name="action" value="retry_candidate">Continue saved candidate</button>{% elif snapshot.reconcile_available %}<button id="development-primary" class="button primary" name="action" value="reconcile">Reconcile interrupted stage</button>{% endif %}{% endif %}
+  {% if not loop.config.get('unlimited') %}<button class="button subtle" name="action" value="remove_limits">Remove cycle limits</button>{% endif %}
   {% if loop.state != 'stopped' %}<button id="development-stop" class="button subtle" name="action" value="stop">Stop workflow</button>{% endif %}</form>{% endif %}
   <div class="development-loop-reason">
   {% if loop %}{% if loop.reason %}<p>{{ loop.reason }}</p>{% endif %}
   {% if loop.state == 'stopped' %}<p>Start to create issues and pull requests in <strong>{{ project.repository }}</strong>, merge after checks, and deploy to the saved server folder.</p>{% endif %}
   {% if loop.state == 'running' and snapshot.cycles and snapshot.cycles[0].state in ['idle', 'succeeded'] %}<p>Next cycle scheduled for {{ loop.next_cycle_at.strftime('%d %b %H:%M') }} UTC.</p>{% endif %}
-  {% if loop.state == 'paused' %}<p>An in-flight stage may finish. New stages wait for resume; the cycle deadline still applies.</p>{% endif %}
-  {% if snapshot.retry_candidate_available %}<p>Continue keeps the saved candidate in a new bounded cycle. The repository base and all release checks are verified again.</p>{% endif %}
+  {% if loop.config.get('unlimited') %}<p>No cycle time, model-call, token or correction limits for this project. Usage is recorded; Pause and Stop remain available.</p>{% endif %}
+  {% if loop.state == 'paused' %}<p>An in-flight stage may finish. New stages wait for resume{% if not loop.config.get('unlimited') %}; the cycle deadline still applies{% endif %}.</p>{% endif %}
+  {% if snapshot.retry_candidate_available %}<p>Continue keeps the saved candidate in a new cycle with this project’s current limits. The repository base and all release checks are verified again.</p>{% endif %}
   {% if loop.state == 'attention' and snapshot.recovery_reason %}<p>{{ snapshot.recovery_reason }}</p>{% endif %}
   {% else %}<p>Execution unavailable. Save deployment settings and an objective to prepare this project.</p>{% endif %}
   </div>
@@ -49,7 +51,7 @@
       </a>{% endfor %}
     </div></div>{% endfor %}
   </div>
-  <div class="development-map-footer"><span>{{ icon('info', 15) }} Select a node to explore its work.</span><span>{% if cycle and cycle.iteration > 1 %}Build attempt {{ cycle.iteration }} / {{ cycle.attempt_limit }} · same release, checks repeat{% elif preferences.template_id == 'continuous_improvement' %}{{ icon('loop', 15) }} Repeats after verified delivery while running{% else %}One bounded cycle from scope to delivery{% endif %}</span></div>
+  <div class="development-map-footer"><span>{{ icon('info', 15) }} Select a node to explore its work.</span><span>{% if cycle and cycle.iteration > 1 %}Build attempt {{ cycle.iteration }}{% if cycle.attempt_limit %} / {{ cycle.attempt_limit }}{% endif %} · same release, checks repeat{% elif preferences.template_id == 'continuous_improvement' %}{{ icon('loop', 15) }} Repeats after verified delivery while running{% else %}One cycle from scope to delivery{% endif %}</span></div>
 </section>
 <section class="development-inspector" aria-labelledby="development-inspector-heading">
   <div class="section-heading"><h2 id="development-inspector-heading">Inside the workflow</h2><a href="/projects/{{ project.id }}/development{% if not graph.latest and cycle %}?cycle={{ cycle.number }}{% endif %}" id="development-refresh">Refresh progress</a></div>
@@ -57,6 +59,7 @@
     <div class="development-detail-overview"><span class="development-kicker">{{ node.subtitle }}</span><h3>{{ node.title }}</h3><span class="state-badge state-{{ node.state }}">{{ node.label }}</span>
     {% if node.task %}<p>{{ node.task.instruction }}</p>{% endif %}
     {% if cycle and node.phase == 'plan' %}<p>{{ cycle.context.get('plan', {}).get('summary', cycle.objective) }}</p>{% if cycle.context.get('analyse', {}).get('evidence') %}<p>{{ cycle.context.analyse.evidence }}</p>{% endif %}{% endif %}
+    {% if cycle and node.phase == 'plan' and cycle.context.get('selection_feedback') %}<p class="inline-note">{{ cycle.context.selection_feedback.reason }}</p>{% endif %}
     {% if not cycle %}<p class="muted">The graph will follow real jobs when you start a configured workflow.</p>{% endif %}
     <ol class="development-step-list" aria-label="{{ node.title }} stages">{% for step in node.steps %}<li data-state="{{ step.state }}"><span>{{ step.title }}</span><span>{{ step.label }}</span></li>{% endfor %}</ol>
     </div>
@@ -74,9 +77,9 @@
   </article>{% endfor %}
 </section>
 {% if cycle %}<details id="development-cycle-details" class="development-context"><summary>Cycle details &amp; usage</summary><div>
-<p class="field-hint">{{ cycle.model_calls }} / {{ cycle.model_call_limit }} model calls · {{ '{:,}'.format(cycle.tokens) }} reported tokens (no limit) · build attempt {{ cycle.iteration }} / {{ cycle.attempt_limit }} · deadline {{ cycle.deadline.strftime('%d %b %H:%M') }} UTC</p>
+<p class="field-hint">{{ cycle.model_calls }}{% if cycle.model_call_limit %} / {{ cycle.model_call_limit }}{% endif %} model calls · {{ '{:,}'.format(cycle.tokens) }} reported tokens (no limit) · build attempt {{ cycle.iteration }}{% if cycle.attempt_limit %} / {{ cycle.attempt_limit }}{% endif %} · {% if cycle.deadline %}deadline {{ cycle.deadline.strftime('%d %b %H:%M') }} UTC{% else %}no cycle limits{% endif %}</p>
 <p class="field-hint break-anywhere">{{ cycle.model }} · Reasoning: {{ reasoning_efforts.get(cycle.reasoning_effort, 'Model default') }} · Codex timeout: {{ (cycle.codex_timeout_minutes|string + ' min') if cycle.codex_timeout_minutes else 'Disabled' }}</p>
-{% if cycle.context.get('continuation') %}<p>Continues the saved candidate from cycle {{ cycle.context.continuation.cycle }} with a new budget.</p>{% endif %}
+{% if cycle.context.get('continuation') %}<p>Continues the saved candidate from cycle {{ cycle.context.continuation.cycle }} with the current project policy.</p>{% endif %}
 {% if cycle.context.get('continued_in_cycle') %}<p>Candidate continued in cycle {{ cycle.context.continued_in_cycle }}. This cycle's usage and findings are retained.</p>{% endif %}
 {% if loop %}<p class="field-hint break-anywhere">Saved model: {{ loop.config.model }} · Reasoning: {{ reasoning_efforts.get(loop.config.get('reasoning_effort'), 'Model default') }} · No token limit · Codex timeout: {{ (loop.config.codex_timeout_minutes|string + ' min') if loop.config.get('codex_timeout_minutes') else 'Disabled' }}</p>{% endif %}
 <details id="development-all-jobs"><summary>All jobs &amp; correction attempts</summary><ol class="development-job-history">{% for job in cycle.jobs %}<li id="development-all-job-{{ job.id }}"><div><strong>{{ job.stage|capitalize }}{% if job.task %} · {{ job.task.title }}{% endif %}</strong><span class="state-badge state-{{ job.state }}">{{ job.state|capitalize }}</span></div><p class="field-hint">Build attempt {{ job.batch }} · {{ '{:,}'.format(job.tokens) }} reported tokens</p>{% if job.reason %}<p>{{ job.reason }}</p>{% endif %}</li>{% endfor %}</ol></details>

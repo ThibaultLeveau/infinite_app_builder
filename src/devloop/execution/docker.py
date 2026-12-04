@@ -145,7 +145,7 @@ class DockerRunner:
                 selector.register(proc.stdin, selectors.EVENT_WRITE)
                 while True:
                     clock = time.monotonic()
-                    if stop.is_set() or clock - started > (120 if static else self.timeout):
+                    if stop.is_set() or clock - started > (300 if static else self.timeout):
                         raise RunnerError("Job cancelled or execution time limit reached")
                     if clock - last_renew >= 2:
                         if not renew():

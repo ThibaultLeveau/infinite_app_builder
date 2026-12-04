@@ -1,5 +1,21 @@
 # Next steps
 
+## Feature delivery without project budget interruptions
+
+[Issue #52](https://github.com/ThibaultLeveau/infinite_app_builder/issues/52)
+addresses repeated runtime exhaustion and unshipped outcomes. Projects can explicitly
+remove cycle time, model-call and correction limits without discarding candidates,
+usage or history; other projects remain bounded. Pause, Stop, isolation, provider
+constraints and release checks remain in force. Static verification allows longer
+feature journeys with a 180-second Node watchdog and 300-second container watchdog.
+
+New continuous cycles classify the intended capability and discovery path. Optional
+maintenance proposals return to analysis before issue creation; explicit decisions
+and evidenced critical defects take priority. Existing in-flight scopes stay valid.
+Migration `0010_optional_cycle_limits` preserves historical records. The request is
+a DevLoop engine correction, not a manually implemented target feature. See the
+issue for actual checks, self-review and deployment evidence.
+
 ## Development token limits removed
 
 [Issue #48](https://github.com/ThibaultLeveau/infinite_app_builder/issues/48) removes
