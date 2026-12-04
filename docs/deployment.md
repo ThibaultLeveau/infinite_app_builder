@@ -151,6 +151,10 @@ directories only after verifying no service references them. Do not edit a
 running release. Broker logs are masked and appended to protected
 `.deployment/runner.log`; archive/rotate this file during a stopped service
 window when needed. It is not part of the application database backup.
+An unexpected runner task failure records its exception class, SQLSTATE if present, and code locations
+before recovery. Exception messages, SQL parameters and local values are omitted
+because they may contain credentials or project data. Use these locations to
+diagnose repeated recovery; never enable raw SQL or provider exception logging.
 
 Use `systemctl --user stop devloop-runner.service` to stop the broker. Its signal
 handler terminates its jobs and reconciles slots; forcibly interrupted jobs are
