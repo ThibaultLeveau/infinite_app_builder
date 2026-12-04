@@ -143,3 +143,6 @@
   .development-node { transition: none; }
 }
 .development-cycle-picker [hidden] { display: none; }
+
+.development-map > .field-hint, #development-release-blockers { margin-inline: clamp(1rem, 2vw, 1.5rem); }
+#development-release-blockers > div { max-height: 360px; overflow-y: auto; }

@@ -8,7 +8,6 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from devloop.agents.development import ReleaseNote
-from devloop.workflow.development_contracts import DevelopmentConfig
 
 
 class ChangelogEntry(BaseModel):
@@ -32,6 +31,8 @@ class ProjectChangelog(BaseModel):
 
 def release_entry(row):
     """The storage query supplies only completed, mutually matching release evidence."""
+    from devloop.workflow.development_contracts import DevelopmentConfig
+
     try:
         note = ReleaseNote.model_validate(row["release_note"])
     except ValueError:

@@ -493,3 +493,16 @@ volume lock before reconciling prior Codex ownership. The lock is inherited by
 Codex children, preventing overlapping credential consumers after a parent crash.
 Do not release occupied slots manually to bypass cleanup. Target execution stays
 inside disposable containers; the browser adds software WebGL without a host GPU.
+
+
+## Release-progress upgrade
+
+Issue #47 requires no migration, new service, credential or proxy change. Follow
+the normal validated-main deployment and backups; schema remains
+`0009_parallel_decisions`. Verify protected Development and progress-fragment
+routes plus `/api/v1/projects/{id}/development`: `latest_release` must match the
+verified changelog, and correction attempts must not appear as delivered releases.
+Existing cycle/job history, limits and stopped/paused state remain intact. Newly
+claimed roles use the scoped release instructions; historical missing optional
+review fields stay readable. The updated runner preserves bounded failure details
+without accepting timed-out tests or mutated candidates.

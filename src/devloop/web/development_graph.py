@@ -149,7 +149,41 @@ def development_graph(snapshot: DevelopmentSnapshot, cycle_number: int | None = 
     )
     completed = sum(s["state"] == "succeeded" for s in stages.values())
     total = sum(s["state"] != "skipped" for s in stages.values())
+    correction = cycle.context.get("correction") if cycle else None
+    if cycle and not correction:
+        review = cycle.context.get("review", {})
+        verify = cycle.context.get("verify", {})
+        if review.get("passed") is False:
+            correction = {
+                "summary": "Review has unresolved blockers.",
+                "findings": review.get("findings", []),
+            }
+        elif verify.get("passed") is False:
+            correction = {
+                "summary": "Candidate checks failed.",
+                "findings": [
+                    f"{check.get('name', 'Check')}: {check.get('output', '')}"[:2000]
+                    for check in verify.get("checks", [])
+                    if check.get("exit_code") != 0
+                ][:20],
+            }
+    delivery = "Release in preparation"
+    if cycle:
+        if cycle.state == "succeeded":
+            delivery = "Release deployed"
+        elif cycle.state == "idle":
+            delivery = "No change selected"
+        elif cycle.state == "cancelled":
+            delivery = "Cycle stopped without a release"
+        elif cycle.state == "attention":
+            delivery = "Release needs attention"
+        elif correction:
+            delivery = "Correcting this release"
+        elif cycle.stage in ("publish", "merge", "deploy"):
+            delivery = "Release in progress"
     return dict(
+        delivery=delivery,
+        correction=correction,
         cycle=cycle,
         columns=columns,
         nodes=nodes,

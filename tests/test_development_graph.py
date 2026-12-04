@@ -194,3 +194,13 @@ def test_single_developer_release_completes_without_an_invented_partition():
     assert all(n["state"] == "succeeded" for n in graph["nodes"])
     assert graph["active"] == "release"
     assert saved.model_dump() == before
+
+
+def test_correction_remains_visible_after_candidate_checks_are_invalidated():
+    correction = {"summary": "Candidate checks failed.", "findings": ["Node: timeout"]}
+    graph = development_graph(snapshot(iteration=2, context={"correction": correction}))
+    assert graph["delivery"] == "Correcting this release"
+    assert graph["correction"] == correction
+    assert node(graph, "release")["state"] == "pending"
+    legacy = development_graph(snapshot(context={"review": {"passed": False, "findings": ["Bug"]}}))
+    assert legacy["correction"]["findings"] == ["Bug"]
