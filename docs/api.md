@@ -450,7 +450,8 @@ configuration = write(
         "proxy_socket": "",
         "max_model_calls": 20,
         "max_tokens": 200000,
-        "cycle_delay_seconds": 15,
+        "parallel_developers": 5,
+        "cycle_delay_seconds": 0,
         "idle_minutes": 30,
     },
     str(uuid.uuid4()),
@@ -473,7 +474,7 @@ return 422/409 with an authored error. The directory must be a separate canonica
 child of the connected SSH workspace; DevLoop and hidden paths are forbidden.
 Ports are 1024–65535; public origins are separate HTTPS origins without credentials,
 paths or queries. Optional proxy sockets end in `.sock` and require preprovisioning.
-Model calls are 4–100, reported tokens 1,000–1,000,000, cycle delay 5–3,600 seconds,
+Model calls are 4–100, reported tokens 1,000–1,000,000, parallel developers 1–5, cycle delay 0–3,600 seconds,
 and idle delay 5–10,080 minutes. Connection generations, repository identity and
 configured model are captured by the server, not accepted from clients.
 

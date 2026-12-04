@@ -474,7 +474,8 @@ proxy change is needed. Verify schema 0009, all process revisions and protected
 conversation/decisions/Markdown/development routes. Existing loops retain their
 saved concurrency and delay until explicitly reconfigured while stopped.
 
-The connector supports five concurrent Codex turns plus SSH; project/global
+The connector supports five concurrent Codex turns plus SSH, with a bounded
+256-task/thread allowance and the existing 768 MiB memory limit; project/global
 capacity limits must also allow five. After restart it must acquire the protected
 volume lock before reconciling prior Codex ownership. The lock is inherited by
 Codex children, preventing overlapping credential consumers after a parent crash.

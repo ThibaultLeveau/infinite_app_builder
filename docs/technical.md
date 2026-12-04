@@ -240,8 +240,10 @@ GitHub publisher (ID 2). Foreign keys and status/kind
 constraints enforce the allowed state space; all mutations reuse atomic receipts.
 An advisory transaction lock serializes short connection transitions. Provider
 I/O runs outside those transactions. One credential-volume file lock permits one
-service; two connector threads allow one operation per Codex/SSH provider; one publisher
-thread serializes GitHub setup and publishing. Expired leases
+service. Provider setup allows one operation per Codex/SSH provider and is
+exclusive with that provider’s development tasks. Six connector threads support
+five Codex development turns and one SSH operation. One publisher thread
+serializes GitHub setup and publishing. Expired leases
 become retryable errors, never automatic sign-in or successful evidence.
 
 Login challenges expire after at most 15 minutes; general status responses omit
@@ -465,7 +467,10 @@ it removes decisions and task ownership evidence. Restore a matching release and
 backup with all consumers stopped, or prefer a forward fix.
 
 `parallel_developers` accepts 1–5. The connector has five Codex slots plus one SSH
-slot, inside the existing service and credential volume. Development reads the
+slot, inside the existing service and credential volume. The connector keeps its
+768 MiB memory limit and allows 256 tasks/threads: five pinned app-server processes
+exceed the former 128-task limit. Smoke initializes all five concurrently without
+credentials or network, under the actual configured container limits. Development reads the
 managed account without forcing parallel token refreshes; app-server retains
 normal authentication renewal. See the [account/read contract](https://learn.chatgpt.com/docs/app-server#1-check-auth-state). Provider setup remains
 exclusive with its provider's work. The capacity singleton serializes Codex and
