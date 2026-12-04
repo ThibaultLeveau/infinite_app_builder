@@ -20,8 +20,8 @@ from devloop.integrations.secrets import PrivateStore
 from devloop.settings import Settings
 from devloop.storage.connections import ConnectionRepository
 from devloop.storage.connections_models import Connection, ConnectionJob, ConnectionService
+from devloop.storage.database import db_time
 from devloop.storage.models import Project
-from devloop.storage.runs import db_time
 from devloop.web.app import create_app
 
 pytestmark = pytest.mark.integration
@@ -85,7 +85,7 @@ def test_source_queue_selection_persistence_expiry_fencing_and_creation(tmp_path
         assert len({r.json()["id"] for r in results}) == 1
         project = results[0].json()
         assert project["source"]["ssh"]["host_fingerprint"] == SSH_CONFIG["host_fingerprint"]
-        assert project["source"]["ssh"]["directory"] == "/srv/synthetic"
+        assert project["source"]["ssh"]["directory"] == "/srv/synthetic/app"
         assert project["source"]["repository_id"] == 321
         assert write(client, "/api/v1/projects", {**data, "directory": "/etc"}).status_code == 422
         assert (

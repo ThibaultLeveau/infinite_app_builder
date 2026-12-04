@@ -1,20 +1,9 @@
 {% extends 'base.html' %}
 {% block content %}
 {% if projects %}
-  <div class="page-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h1>Projects</h1><p class="muted">A little focus. A lot of possibility.</p></div><a class="button primary" href="/projects/new">{{ icon('plus', 18) }}New project</a></div>
-  <div class="project-grid">{% for item in projects %}<a class="project-card" href="/projects/{{ item.id }}"><span class="project-symbol">{{ icon('project', 24) }}</span><h2>{{ item.name }}</h2><p>{{ item.description or 'A fresh space for your next idea.' }}</p><span class="project-meta">{{ item.repository or 'No repository selected' }}</span></a>{% endfor %}</div>
+<div class="page-heading"><div><h1>Projets</h1><p class="muted">Un objectif. Des fonctionnalités livrées en continu.</p></div><a class="button primary" href="/projects/new">Nouveau projet</a></div>
+<div class="project-grid">{% for item in projects %}<a class="project-card" href="/projects/{{ item.id }}"><h2>{{ item.name }}</h2><p>{{ item.objective }}</p><span class="project-meta">{{ 'En marche' if item.enabled else 'À l’arrêt' }}</span></a>{% endfor %}</div>
 {% else %}
-  <div class="welcome-state">
-    <div class="welcome-symbol" aria-hidden="true">{{ icon('codex', 40) }}</div>
-    <p class="eyebrow">A SPACE TO MAKE PROGRESS</p><h1>What will you build next?</h1>
-    <p class="welcome-copy">Bring your projects, conversations, and development loops together. One focused workspace.</p>
-    <a class="button primary" href="/projects/new">{{ icon('plus', 18) }}Create your first project</a>
-    <div class="welcome-guide"><a href="/documentation/usage/">{{ icon('book', 18) }}Get to know your workspace</a><span>Start with a project. Make room for an idea.</span></div>
-  </div>
-  <div class="getting-started" aria-label="Workspace guide">
-    <div>{{ icon('folder', 22) }}<h2>A home for every project</h2><p>Keep related conversations together with project folders.</p></div>
-    <div>{{ icon('chat', 22) }}<h2>Context that stays with you</h2><p>Save your ideas in conversations you can return to.</p></div>
-    <div>{{ icon('loop', 22) }}<h2>A rhythm you control</h2><p>Prepare each project’s loop settings for future execution.</p></div>
-  </div>
+<div class="welcome-state"><div class="welcome-symbol" aria-hidden="true">{{ icon('codex', 40) }}</div><h1>Que veux-tu créer ?</h1><p class="welcome-copy">Donne un objectif à ton projet. Codex développe une fonctionnalité, la livre, puis passe à la suivante.</p><a class="button primary" href="/projects/new">Créer un projet</a><p class="field-hint"><a href="/settings">Connexions</a></p></div>
 {% endif %}
 {% endblock %}

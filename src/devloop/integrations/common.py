@@ -11,7 +11,7 @@ import urllib.request
 
 
 class ConnectionFailure(Exception):
-    """Only explicitly authored messages may reach the UI; never provider exceptions."""
+    "Only explicitly authored messages may reach the UI; never provider exceptions."
 
 
 class Cancelled(Exception):
@@ -47,14 +47,14 @@ def github_request(path, token=None, body=None, *, missing_ok=False, method=None
             request, timeout=8
         ) as response:
             data = bytearray()
-            while len(data) <= 2_000_000:
+            while len(data) <= 8_000_000:
                 if time.monotonic() >= deadline:
                     raise ConnectionFailure("GitHub timed out. Retry the connection check.")
-                chunk = response.read1(min(65536, 2_000_001 - len(data)))
+                chunk = response.read1(min(65536, 8_000_001 - len(data)))
                 if not chunk:
                     break
                 data.extend(chunk)
-            if len(data) > 2_000_000:
+            if len(data) > 8_000_000:
                 raise ConnectionFailure("GitHub returned too much data for this bounded operation.")
             return json.loads(data)
     except urllib.error.HTTPError as error:

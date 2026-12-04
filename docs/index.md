@@ -1,41 +1,20 @@
 # Your workspace, explained.
 
-Everything you need to organize projects, keep conversations in context, and
-prepare the tools behind your development workflow.
+DevLoop turns one project objective into a continuous sequence of releases.
+Write what you want to build, select **Marche**, and follow the current feature.
+Select **Arrêt** to stop and preserve the work.
 
-DevLoop is a personal workspace for continuous application development. This
-release delivers **projects, project folders, saved chats, integration profiles,
-five workflow templates, explicitly configured static application development,
-real provider connections, and concurrent fixture workflows with a live graph**.
-Your records and execution evidence persist in PostgreSQL across restarts.
+The only workflow is **plan the next feature → develop with Codex Goal → release**.
+Codex uses extra-high reasoning, ordinary product requests and real editing,
+commands, tests and browser tools inside an isolated container. There is no local
+session deadline, token budget or correction limit. Every iteration finishes with
+one verified public release before the next feature starts.
 
-!!! note "Choose the workflow you intend to run"
-    **Development** generates, tests, publishes, merges and deploys a separately
-    configured static application. Continuous improvement repeats bounded cycles
-    until paused. Saving settings starts no work. **Fixture workflows** use
-    deterministic agents, real isolated checks and simulated publication.
-    Chats still save messages only. Connect GitHub, Codex and SSH in Settings first.
+Start with [Usage](usage.md) and [Connect your tools](integrations.md).
+[Architecture](architecture.md) explains the boundaries;
+[Deployment](deployment.md) covers operation and recovery.
+All project actions also have a [versioned API](api.md).
 
-## Start here
-
-| What you want to do | Guide |
-| --- | --- |
-| Create a project and start a saved conversation | [Use your workspace](usage.md) |
-| Connect GitHub, Codex or Remote SSH | [Connect your tools](integrations.md) |
-| Configure an objective and run a static application workflow | [Workflow templates](workflow-templates.md) |
-| Watch fixture agents and revisions run | [Agent workflows](agent-workflows.md) |
-| Use DevLoop from scripts | [API guide](api.md) |
-| Run and develop the application | [Technical guide](technical.md) |
-| Understand the interface conventions | [Design system](design.md) |
-| Deploy, back up or restore your workspace | [Deployment](deployment.md) |
-
-## Understand the platform
-
-Read the [architecture](architecture.md) for module and trust boundaries, the
-[decisions](decisions/002-workspace.md) for the approved access design, and the
-[roadmap](evolution.md) for the distinction between delivered and planned work.
-The [next steps](next-steps.md) are the handoff for a future implementation session.
-
-[Open your workspace](https://dev.thibault-leveau.com) with the existing development
-credentials. These guides are served behind the same access gate and are also
-available in the [source repository](https://github.com/ThibaultLeveau/infinite_app_builder).
+The reset in [ADR 009](decisions/009-single-goal-loop.md) preserves configured
+connections and removes the previous product/workflow data. Earlier decisions
+and the milestone brief remain historical reference material.

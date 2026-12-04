@@ -16,8 +16,8 @@ from devloop.integrations.secrets import PrivateStore
 from devloop.settings import Settings
 from devloop.storage.connections import ConnectionRepository
 from devloop.storage.connections_models import Connection, ConnectionJob, ConnectionService
+from devloop.storage.database import db_time
 from devloop.storage.models import Mutation
-from devloop.storage.runs import db_time
 from devloop.web.app import create_app
 
 pytestmark = pytest.mark.integration

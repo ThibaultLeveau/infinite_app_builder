@@ -1,4 +1,4 @@
-"""Fixed remote SSH recipe. Only validated static text is written; never execute target code."""
+"Fixed remote SSH recipe. Only validated static text is written; never execute target code."
 
 import fcntl
 import hashlib
@@ -52,8 +52,8 @@ def release(data):
     files = data["files"]
     if (
         not files.get("index.html")
-        or len(files) > 150
-        or sum(len(c.encode()) for c in files.values()) > 1_000_000
+        or len(files) > 2000
+        or sum(len(c.encode()) for c in files.values()) > 32_000_000
         or digest(files) != data["source_digest"]
     ):
         raise ValueError("Candidate digest or size mismatch")
@@ -62,10 +62,26 @@ def release(data):
             len(path) > 200
             or not re.fullmatch(r"[A-Za-z0-9_./-]+", path)
             or any(p in ("", ".", "..") or p.startswith((".", "_devloop")) for p in path.split("/"))
-            or path.split("/")[0] in ("node_modules", "vendor", "_devloop")
+            or path.split("/")[0] in ("node_modules", "__pycache__", "_devloop")
             or path.rsplit(".", 1)[-1].lower()
-            not in {"html", "css", "js", "mjs", "json", "md", "txt", "svg"}
-            or len(content.encode()) > 65536
+            not in {
+                "html",
+                "css",
+                "js",
+                "mjs",
+                "json",
+                "md",
+                "txt",
+                "svg",
+                "cjs",
+                "glsl",
+                "py",
+                "sh",
+                "toml",
+                "yml",
+                "yaml",
+            }
+            or len(content.encode()) > 4_000_000
         ):
             raise ValueError("Only bounded regular static source files may be deployed")
     if not 1024 <= data["port"] <= 65535:
@@ -218,7 +234,7 @@ def release(data):
                             with opener.open(
                                 f"http://127.0.0.1:{data['port']}/", timeout=1
                             ) as page:
-                                if page.read(65537).decode() != files["index.html"]:
+                                if page.read(4_000_001).decode() != files["index.html"]:
                                     raise ValueError(
                                         "Served index differs from the verified release"
                                     )
@@ -254,8 +270,8 @@ def release(data):
 
 if __name__ == "__main__":
     try:
-        raw = sys.stdin.buffer.read(1_600_001)
-        if len(raw) > 1_600_000:
+        raw = sys.stdin.buffer.read(48_000_001)
+        if len(raw) > 48_000_000:
             raise ValueError("Release payload too large")
         print(json.dumps(release(json.loads(raw))))
     except Exception as error:

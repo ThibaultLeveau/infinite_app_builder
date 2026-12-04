@@ -40,7 +40,7 @@ uv run --locked pytest -m integration
 docker exec "$container" pg_dump -U devloop_test -d devloop_test -Fc > "$backup"
 docker exec "$container" createdb -U devloop_test devloop_restore
 docker exec -i "$container" pg_restore -U devloop_test --no-owner --no-acl -d devloop_restore < "$backup"
-for table in projects folders chats messages loop_settings integrations mutations workflow_runs workflow_nodes workflow_edges workflow_attempts workflow_events workflow_publications workflow_capacity workflow_heartbeats connections connection_jobs connection_service github_publications development_loops development_cycles development_jobs project_decisions; do
+for table in projects integrations mutations connections connection_jobs connection_service cycles loop_jobs loop_tool_calls service_heartbeats; do
   original=$(docker exec "$container" psql -U devloop_test -d devloop_test -Atc "SELECT count(*) FROM $table")
   restored=$(docker exec "$container" psql -U devloop_test -d devloop_restore -Atc "SELECT count(*) FROM $table")
   [[ "$original" == "$restored" ]] || { echo "Restore mismatch: $table" >&2; exit 1; }

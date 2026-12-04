@@ -33,12 +33,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from github_fixture import SyntheticGitHub  # noqa: E402
 
 from devloop import publisher  # noqa: E402
-from devloop.integrations.publishing import GitHubPublishing  # noqa: E402
 
 api = SyntheticGitHub()
 if sys.argv[1] == "publisher":
     publisher.GitHub = lambda store, base: GitHub(store, base, api.request)
-    publisher.GitHubPublishing = lambda store: GitHubPublishing(store, api.request)
     publisher.main()
     raise SystemExit(0)
 

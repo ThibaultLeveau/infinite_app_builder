@@ -17,31 +17,27 @@ from devloop import __version__
 from devloop.settings import Settings
 from devloop.storage.connections import ConnectionRepository
 from devloop.storage.database import database_ready, make_engine
-from devloop.storage.development import DevelopmentRepository
-from devloop.storage.publishing import PublicationRepository
-from devloop.storage.runs import RunRepository
-from devloop.storage.workspace import WorkspaceError, WorkspaceRepository
-from devloop.web import api, connections, development, pages, publishing, sources, workflows
+from devloop.storage.projects import ProjectRepository
+from devloop.storage.workspace import WorkspaceError
+from devloop.web import api, connections, pages, sources
 from devloop.web.security import MAX_BODY_BYTES, OperatorAccess
 from devloop.workflow.connections import Connections
-from devloop.workflow.publishing import Publishing
-from devloop.workflow.runs import Workflows
+from devloop.workflow.projects import Workspace
 from devloop.workflow.sources import Sources
-from devloop.workflow.workspace import Workspace
 
 WEB_ROOT = Path(__file__).parent
 
 
 class PlatformStatus(BaseModel):
     name: str = "DevLoop"
-    phase: Literal["workflows"] = "workflows"
+    phase: Literal["single_goal_loop"] = "single_goal_loop"
     mode: Literal["demo"] = "demo"
     scheduling_enabled: bool = True
     execution_enabled: bool = True
-    execution_scope: Literal["fixture_and_static_targets"] = "fixture_and_static_targets"
+    execution_scope: Literal["isolated_static_projects"] = "isolated_static_projects"
     live_execution_enabled: bool = True
     live_connections_enabled: bool = True
-    operator_github_publishing_enabled: bool = True
+    operator_github_publishing_enabled: bool = False
     version: str = __version__
     revision: str
 
@@ -63,26 +59,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="DevLoop workspace API",
         version=__version__,
-        description=(
-            "Projects, folders, saved chats, integration profiles and loop settings. "
-            "Bounded fixture workflows with deterministic agents and isolated checks. "
-            "Real provider connections and operator-reviewed GitHub publishing; "
-            "Explicitly configured static application development through bounded live cycles. "
-            "Mutations require operator access, "
-            "CSRF protection (or an operator API key), and an Idempotency-Key UUID."
-        ),
+        description="One project objective and one continuous plan → Codex Goal "
+        "→ verified release loop. Start/Stop, project settings and "
+        "preserved provider connections. Mutations require operator "
+        "access, CSRF or an operator API key, and an "
+        "Idempotency-Key UUID.",
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
         max_body_size=MAX_BODY_BYTES,
     )
-    app.state.publishing = Publishing(PublicationRepository(engine))
-    app.state.development = DevelopmentRepository(engine)
     app.state.settings = settings
     app.state.engine = engine
-    app.state.workspace = Workspace(WorkspaceRepository(engine))
-    app.state.workflows = Workflows(RunRepository(engine))
+    app.state.workspace = Workspace(ProjectRepository(engine))
     app.state.connections = Connections(ConnectionRepository(engine))
     app.state.sources = Sources(ConnectionRepository(engine))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.host_names)
@@ -147,10 +137,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(api.router)
     app.include_router(pages.router)
-    app.include_router(workflows.router)
     app.include_router(connections.router)
-    app.include_router(publishing.router)
-    app.include_router(development.router)
     app.include_router(sources.router)
 
     @app.get("/health/live", response_model=Health, tags=["Health"])

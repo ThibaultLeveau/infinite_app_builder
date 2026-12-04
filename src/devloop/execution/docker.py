@@ -1,10 +1,9 @@
-"""Host-side container broker; never executes target commands on the host."""
+"Trusted host broker. Every project command is an argument to an isolated container."
 
 import json
 import os
 import selectors
 import subprocess
-import time
 from ipaddress import ip_address
 from uuid import UUID, uuid4
 
@@ -13,53 +12,55 @@ class RunnerError(Exception):
     pass
 
 
+def command(*args):
+    return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=30)
+
+
 def database_address(container_id):
-    """Resolve only this Compose database's private bridge, without publishing a port."""
-    inspected = DockerRunner.command("container", "inspect", container_id)
-    if inspected.returncode:
-        raise RunnerError("The database container is unavailable")
-    config = json.loads(inspected.stdout)[0]
+    result = command("container", "inspect", container_id)
+    if result.returncode:
+        raise RunnerError("Database container unavailable")
+    config = json.loads(result.stdout)[0]
     labels = config["Config"].get("Labels") or {}
     if labels.get("com.docker.compose.service") != "db":
-        raise RunnerError("The configured container is not a Compose database")
-    network_name = labels.get("com.docker.compose.project", "") + "_database"
-    network = config["NetworkSettings"]["Networks"].get(network_name)
-    if not network or not network.get("IPAddress"):
-        raise RunnerError("The project database bridge address is unavailable")
-    address = ip_address(network["IPAddress"])
+        raise RunnerError("Expected the Compose database container")
+    network = config["NetworkSettings"]["Networks"].get(
+        labels.get("com.docker.compose.project", "") + "_database", {}
+    )
+    address = ip_address(network.get("IPAddress", ""))
     if not address.is_private or address.is_loopback or address.is_unspecified:
-        raise RunnerError("The database bridge must use a private address")
+        raise RunnerError("Expected the private database bridge")
     return str(address)
 
 
-class DockerRunner:
-    def __init__(self, image, pool, timeout=60):
-        self.pool, self.timeout = pool, timeout
-        result = self.command("image", "inspect", "--format", "{{.Id}}", image)
+class Sandbox:
+    def __init__(self, image, pool):
+        self.pool = pool
+        result = command("image", "inspect", "--format", "{{.Id}}", image)
         self.image = result.stdout.strip()
         if result.returncode or not self.image.startswith("sha256:"):
-            raise RunnerError("The configured runner image is unavailable")
+            raise RunnerError("Runner image unavailable")
+        self.sessions = set()
 
-    @staticmethod
-    def command(*args):
-        return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=30)
+    def name(self, identity):
+        return "devloop-sandbox-" + str(UUID(identity))
 
-    @staticmethod
-    def name(attempt_id):
-        return "devloop-job-" + str(UUID(attempt_id))
-
-    def create(self, attempt_id, *, static=False):
-        name = self.name(attempt_id)
-        result = self.command(
-            "create",
+    def ensure(self, identity, files, progress):
+        if identity in self.sessions:
+            inspected = command("inspect", "--format", "{{.State.Running}}", self.name(identity))
+            if inspected.returncode == 0 and inspected.stdout.strip() == "true":
+                return
+            self.remove(identity)
+        result = command(
+            "run",
+            "-d",
             "--name",
-            name,
+            self.name(identity),
             "--label",
-            f"devloop.attempt={attempt_id}",
+            f"devloop.sandbox={identity}",
             "--label",
             f"devloop.pool={self.pool}",
             "--init",
-            "--interactive",
             "--network",
             "none",
             "--read-only",
@@ -68,137 +69,162 @@ class DockerRunner:
             "--security-opt",
             "no-new-privileges:true",
             "--pids-limit",
-            "256" if static else "64",
+            "512",
             "--memory",
-            "768m" if static else "128m",
+            "1536m",
             "--memory-swap",
-            "768m" if static else "128m",
+            "1536m",
             "--cpus",
-            "1" if static else "0.5",
+            "2",
             "--user",
             "10001:10001",
             "--tmpfs",
-            "/work:rw,nosuid,nodev,size=16m,uid=10001,gid=10001",
+            "/work:rw,nosuid,nodev,size=256m,uid=10001,gid=10001",
             "--tmpfs",
-            f"/tmp:rw,nosuid,nodev,size={'128m' if static else '16m'},uid=10001,gid=10001",
+            "/tmp:rw,nosuid,nodev,size=256m,uid=10001,gid=10001",
             "--log-driver",
             "none",
             self.image,
         )
         if result.returncode:
-            raise RunnerError("Could not create an isolated job container")
-        return name
-
-    def remove(self, attempt_id):
-        name = self.name(attempt_id)
-        inspected = self.command(
-            "container", "inspect", "--format", '{{index .Config.Labels "devloop.attempt"}}', name
+            raise RunnerError("Cannot create the isolated project container")
+        self.inspect(identity)
+        self.sessions.add(identity)
+        result = self.invoke(
+            identity, "/opt/sandbox_io.py", {"action": "restore", "files": files}, progress
         )
-        if inspected.returncode:
-            if "No such container" in inspected.stderr or "No such object" in inspected.stderr:
-                return True
-            raise RunnerError("Container engine unavailable; capacity remains occupied")
-        if inspected.stdout.strip() != attempt_id:
-            raise RunnerError("Refusing to remove a container with different ownership")
-        removed = self.command("rm", "--force", name)
-        if (
-            removed.returncode
-            and "No such container" not in removed.stderr
-            and "No such object" not in removed.stderr
-        ):
-            raise RunnerError("Container cleanup unconfirmed; capacity remains occupied")
-        return True
+        if not result.get("success"):
+            raise RunnerError("Cannot restore the saved workspace")
 
-    def containers(self):
-        result = self.command(
-            "ps",
-            "--all",
-            "--filter",
-            f"label=devloop.pool={self.pool}",
-            "--format",
-            '{{.Label "devloop.attempt"}}',
-        )
+    def inspect(self, identity):
+        result = command("inspect", self.name(identity))
         if result.returncode:
-            raise RunnerError("Container inventory unavailable")
-        return [str(UUID(value)) for value in result.stdout.splitlines() if value]
+            raise RunnerError("Container isolation cannot be inspected")
+        value = json.loads(result.stdout)[0]
+        host, config = value["HostConfig"], value["Config"]
+        if not (
+            host["NetworkMode"] == "none"
+            and host["ReadonlyRootfs"]
+            and config["User"] == "10001:10001"
+            and host["CapDrop"] == ["ALL"]
+            and any("no-new-privileges" in p for p in host["SecurityOpt"])
+            and not host.get("Privileged")
+            and not host.get("Binds")
+            and not host.get("Devices")
+            and not host.get("PidMode")
+            and not value["Mounts"]
+            and host["Memory"] == 1536 * 1024 * 1024
+            and host["PidsLimit"] == 512
+            and set(host["Tmpfs"]) == {"/work", "/tmp"}
+            and config["Labels"].get("devloop.pool") == self.pool
+        ):
+            raise RunnerError("The project container does not match the isolation contract")
 
-    def execute(self, attempt_id, payload, renew, stop):
-        static = payload.get("role") == "static" or payload.get("static_probe") is True
-        name = self.create(attempt_id, static=static)
-        if not renew() or stop.is_set():
-            raise RunnerError("Execution lease is no longer owned")
+    def invoke(self, identity, script, payload, progress):
+        # script is selected by trusted code, never by target arguments.
+        if script not in ("/opt/sandbox_io.py", "/opt/sandbox_command.py", "/opt/verify.py"):
+            raise ValueError("Unknown sandbox protocol")
         proc = subprocess.Popen(
-            ["docker", "start", "--attach", "--interactive", name],
+            ["docker", "exec", "-i", self.name(identity), "python", "-I", script],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            stderr=subprocess.PIPE,
         )
+        pending = memoryview(json.dumps(payload, ensure_ascii=False).encode())
         output = bytearray()
-        started = last_renew = time.monotonic()
         try:
-            pending = memoryview(json.dumps(payload).encode())
-            if len(pending) > 1_500_000:
-                raise RunnerError("Job input limit reached")
             os.set_blocking(proc.stdin.fileno(), False)
             with selectors.DefaultSelector() as selector:
-                selector.register(proc.stdout, selectors.EVENT_READ)
                 selector.register(proc.stdin, selectors.EVENT_WRITE)
-                while True:
-                    clock = time.monotonic()
-                    if stop.is_set() or clock - started > (300 if static else self.timeout):
-                        raise RunnerError("Job cancelled or execution time limit reached")
-                    if clock - last_renew >= 2:
-                        if not renew():
-                            raise RunnerError("Execution lease is no longer owned")
-                        last_renew = clock
-                    for key, _ in selector.select(0.2):
+                selector.register(proc.stdout, selectors.EVENT_READ)
+                selector.register(proc.stderr, selectors.EVENT_READ)
+                while selector.get_map():
+                    progress()
+                    for key, _ in selector.select(0.25):
                         if key.fileobj is proc.stdin:
-                            written = os.write(proc.stdin.fileno(), pending[:8192])
-                            pending = pending[written:]
+                            try:
+                                written = os.write(proc.stdin.fileno(), pending[:65536])
+                            except BrokenPipeError:
+                                pending = pending[:0]
+                            else:
+                                pending = pending[written:]
                             if not pending:
                                 selector.unregister(proc.stdin)
                                 proc.stdin.close()
-                            continue
-                        chunk = os.read(key.fileobj.fileno(), 8192)
-                        if chunk:
-                            output.extend(chunk)
-                            if len(output) > (1024 * 1024 if static else 128 * 1024):
-                                raise RunnerError("Job output limit reached")
                         else:
-                            proc.wait(timeout=5)
-                            if proc.returncode:
-                                raise RunnerError("Isolated job exited unsuccessfully")
-                            return output.decode()
+                            chunk = os.read(key.fileobj.fileno(), 65536)
+                            if not chunk:
+                                selector.unregister(key.fileobj)
+                            elif key.fileobj is proc.stdout:
+                                output.extend(chunk)
+                                if len(output) > 48_000_000:
+                                    raise RunnerError(
+                                        "Sandbox artifact exceeds the transport bound"
+                                    )
+            proc.wait()
+            try:
+                result = json.loads(output)
+                if not isinstance(result, dict):
+                    raise ValueError()
+                return result
+            except ValueError:
+                raise RunnerError("The sandbox stopped without a valid result") from None
+        except BaseException:
+            self.remove(identity)
+            proc.kill()
+            proc.wait()
+            raise
         finally:
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait(timeout=5)
-            proc.stdout.close()
-            if not proc.stdin.closed:
-                proc.stdin.close()
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if not stream.closed:
+                    stream.close()
 
-    def verify_isolation(self, stop, *, static=False):
+    def remove(self, identity):
+        inspected = command("inspect", self.name(identity))
+        if inspected.returncode:
+            if "No such" not in inspected.stderr:
+                raise RunnerError("Container cleanup cannot be confirmed")
+        else:
+            labels = json.loads(inspected.stdout)[0]["Config"].get("Labels", {})
+            if labels.get("devloop.sandbox") != identity or labels.get("devloop.pool") != self.pool:
+                raise RunnerError("Container belongs to another execution owner")
+            if command("rm", "--force", self.name(identity)).returncode:
+                raise RunnerError("Container cleanup failed")
+        self.sessions.discard(identity)
+
+    def cleanup(self):
+        result = command(
+            "ps",
+            "-a",
+            "--filter",
+            f"label=devloop.pool={self.pool}",
+            "--filter",
+            "label=devloop.sandbox",
+            "--format",
+            '{{.Label "devloop.sandbox"}}',
+        )
+        if result.returncode:
+            raise RunnerError("Cannot inventory owned containers")
+        for identity in result.stdout.splitlines():
+            self.remove(str(UUID(identity)))
+
+    def probe(self):
         identity = str(uuid4())
         try:
-            # Probe the same resource profile used by real target tests as well.
-            result = json.loads(
-                self.execute(
-                    identity, {"role": "probe", "static_probe": static}, lambda: True, stop
-                )
+            self.ensure(identity, {}, lambda: None)
+            result = self.invoke(
+                identity,
+                "/opt/sandbox_command.py",
+                {
+                    "command": "test ! -e /var/run/docker.sock && test ! -e /home/deploy "
+                    "&& test ! -e /var/lib/devloop-connections && test ! -e "
+                    "/var/lib/devloop-github && test ! -w "
+                    '/opt/sandbox_command.py && test -w /work && test "$(id '
+                    '-u)" = 10001'
+                },
+                lambda: None,
             )
-            if result != {"isolated": True}:
-                raise RunnerError("Runner isolation probe failed")
-            inspected = self.command("inspect", self.name(identity))
-            config = json.loads(inspected.stdout)[0]
-            host = config["HostConfig"]
-            if (
-                host["NetworkMode"] != "none"
-                or host.get("Binds")
-                or not host["ReadonlyRootfs"]
-                or host["Privileged"]
-                or host["Memory"] != (768 if static else 128) * 1024 * 1024
-                or host["PidsLimit"] != (256 if static else 64)
-            ):
-                raise RunnerError("Runner container controls were not applied")
+            if not result.get("success"):
+                raise RunnerError("Effective isolation probe failed")
         finally:
             self.remove(identity)

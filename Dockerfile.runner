@@ -1,20 +1,19 @@
 FROM python:3.13-slim
-RUN apt-get update && apt-get install -y --no-install-recommends git nodejs npm chromium fonts-liberation \
+RUN apt-get update && apt-get install -y --no-install-recommends git nodejs npm chromium fonts-liberation ripgrep \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 10001 fixture \
-    && useradd --uid 10001 --gid fixture --no-create-home fixture \
-    && touch /opt/devloop-fixture-marker
-RUN npm install --prefix /opt/browser --ignore-scripts --omit=dev --no-audit --no-fund playwright-core@1.65.2
-# Keep the large toolchain reusable across source/revision-only deployments.
+    && groupadd --gid 10001 devloop \
+    && useradd --uid 10001 --gid devloop --no-create-home devloop
+RUN npm install --prefix /opt/browser --ignore-scripts --omit=dev --no-audit --no-fund playwright-core@1.65.2 three@0.187.0 \
+    && ln -s /opt/browser/node_modules /node_modules
 ARG REVISION=development
-LABEL org.opencontainers.image.title="DevLoop isolated job runner" \
+LABEL org.opencontainers.image.title="DevLoop isolated development workspace" \
       org.opencontainers.image.revision=$REVISION
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
-COPY src/devloop/execution/fixture /opt/fixture
-COPY src/devloop/execution/fixture_job.py /opt/job.py
-COPY src/devloop/execution/static_job.py /opt/static_job.py
-COPY src/devloop/execution/evidence.py /opt/evidence.py
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp NODE_PATH=/opt/browser/node_modules
+COPY src/devloop/execution/sandbox_io.py /opt/sandbox_io.py
+COPY src/devloop/execution/sandbox_command.py /opt/sandbox_command.py
+COPY src/devloop/execution/verify.py /opt/verify.py
 COPY src/devloop/execution/static_browser.cjs /opt/static_browser.cjs
+COPY src/devloop/workflow/loop.py /opt/source_contract.py
 USER 10001:10001
 WORKDIR /work
-ENTRYPOINT ["python", "/opt/job.py"]
+ENTRYPOINT ["sleep", "infinity"]

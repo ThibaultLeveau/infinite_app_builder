@@ -12,16 +12,16 @@ def test_workspace_shell_and_liveness(tmp_path):
     with TestClient(app) as client:
         home = client.get("/")
         assert home.status_code == 200
-        assert "What will you build next?" in home.text
-        assert "All projects" in home.text
+        assert "Que veux-tu créer ?" in home.text
+        assert "Projects" in home.text
         assert "/projects/new" in home.text
         assert "/documentation/next-steps/" in home.text
         assert client.get("/health/live").json() == {"status": "ok", "revision": "test-revision"}
         status = client.get("/api/v1/status").json()
-        assert status["phase"] == "workflows"
+        assert status["phase"] == "single_goal_loop"
         assert status["mode"] == "demo"
         assert status["scheduling_enabled"] is True
-        assert status["execution_scope"] == "fixture_and_static_targets"
+        assert status["execution_scope"] == "isolated_static_projects"
         assert status["live_execution_enabled"] is True
         assert client.get("/static/app.css").status_code == 200
         assert client.get("/static/app.js").status_code == 200

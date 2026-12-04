@@ -8,11 +8,8 @@ These are real provider connections. No token, private key or credential-referen
 name is needed in the normal setup flow. Signing in requires your own account;
 DevLoop does not inherit the credentials used by a developer’s terminal or editor.
 
-**GitHub publishing creates real issues and draft PRs from reviewed text changes.**
-The separate **Development** workflow can generate a static application, verify it
-in isolation, publish and merge through the trusted publisher, then deploy over
-SSH. It requires explicit project configuration and Start. AI replies in saved
-chats remain unavailable; fixture workflows remain explicitly labeled.
+Project execution starts only with **Marche** on an explicitly configured target.
+The single Goal workflow publishes and deploys a verified release each cycle.
 
 ## GitHub
 
@@ -58,8 +55,7 @@ the new permissions. These are separate steps: an installation retains its old
 permissions until the account owner accepts the update. The connector cannot
 approve the update on the owner's behalf. See GitHub's
 [permission approval guide](https://docs.github.com/en/apps/using-github-apps/approving-updated-permissions-for-a-github-app).
-Manual reviewed publishing keeps its previous
-permissions. Runtime checks inspect the actual installation permissions and the
+Runtime checks inspect the actual installation permissions and the
 exact PR commit; a saved connection alone does not establish these permissions.
 
 The flow uses GitHub’s official [App manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
@@ -87,10 +83,10 @@ The service pins Codex CLI/app-server 0.155.0 and uses its supported
 [device-code authentication](https://learn.chatgpt.com/docs/auth) and
 [app-server protocol](https://learn.chatgpt.com/docs/app-server). It never copies
 the operator’s personal auth cache. The test uses an empty temporary workspace,
-disabled tools, a fixed prompt and bounded process lifetime. Development uses
-the same protected connector with validated role outputs and a bounded context
-containing static source. Tools remain disabled; target tests execute only in the
-isolated runner. Token usage and model-call limits are persisted per cycle.
+disabled tools, a fixed prompt and bounded process lifetime. Development uses native persistent Goals at extra-high reasoning. Native host
+tools are disabled with empty thread/turn environments; project commands and
+images are routed to the isolated runner. Token usage is recorded, without local
+time, token, call or correction caps.
 
 ## SSH
 
@@ -150,54 +146,6 @@ access and own its credential volume. Operators can check its container state
 and heartbeat following the [deployment guide](deployment.md#connection-service).
 Do not share raw auth files, callback URLs, one-time codes, or credential backups
 in logs or support tickets. The ordinary status API contains no login challenge.
-
-Older profiles are retained at `/settings/profiles` and through the original
-profile API for compatibility. Their credential-reference fields are not used
-by the new setup. Existing non-secret configuration is carried into the wizard
-without connecting or enabling anything automatically.
-
-## Publish to GitHub
-
-After verifying a separate repository, select **Open GitHub publishing**.
-
-- **New issue:** enter a title and description, choose **Review request**, then
-  **Create issue on GitHub**.
-- **New draft pull request:** enter a title, description, file path and complete
-  replacement text, review the saved contents, then **Create commit and draft PR**.
-  The form handles one file; the API accepts up to 10 files. Each file allows
-  12,000 characters, with 24 KB total UTF-8 content and a 64 KiB HTTP request limit.
-
-The review is persisted before any external write. A completed request links to
-its real GitHub issue or PR. PRs use a fresh `devloop/<request UUID>` branch and
-the verified base commit. Existing files are replaced in full and their regular
-file mode is preserved. This manual publishing flow does not update the default
-branch or merge. No AI code
-generation or code checks run here; existing GitHub Actions may run on normal
-push/PR events. Workflow files, directories, symlinks and submodules are excluded.
-Repositories must already have an initial commit for PRs; issues also work in
-empty repositories. Large/truncated repository trees exceed this bounded editor.
-
-The App has write permissions, but account/repository discovery uses a read-only
-token. Each publishing token is restricted to that one selected repository and
-the permissions its action needs. Write credentials are exclusive to the trusted
-publisher, separate from Codex, SSH and target jobs. Existing read-only setup must
-be reconnected once after this upgrade; no credentials are copied automatically.
-
-### Publishing recovery
-
-If access is stale, verify the repository again. A draft whose connection changed
-must be prepared again; an interrupted request can be reconciled after verifying
-the same repository and installation. If the base branch changed after review,
-prepare a fresh request against the newly verified commit.
-
-**Needs attention** means GitHub success has not been confirmed. Select
-**Reconcile with GitHub** to inspect saved progress and look for the existing
-operation marker. A branch/commit may already exist even if no PR was confirmed.
-Do not create a replacement request until you have checked GitHub: an issue or PR
-whose POST response was lost is never blindly sent again. If GitHub still cannot
-confirm it (or the marker/object was manually removed), the request stays in
-attention for manual inspection. Successful recovery can finish remaining safe
-steps. Disconnection stops further calls but cannot undo a write already in flight.
 
 ## Repository creation permission
 

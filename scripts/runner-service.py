@@ -34,7 +34,6 @@ def main():
         "DEVLOOP_RUNNER_IMAGE": args.image,
         "DEVLOOP_REVISION": args.revision,
         "DEVLOOP_RUNNER_SLOTS": "4",
-        "DEVLOOP_JOB_TIMEOUT_SECONDS": "60",
     }
     environment = destination / "runner.env"
     descriptor = os.open(environment, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -47,7 +46,7 @@ def main():
     os.chmod(environment, 0o600)
     unit = f"""# Managed by DevLoop scripts/runner-service.py
 [Unit]
-Description=DevLoop isolated fixture runner broker
+Description=DevLoop isolated project runner broker
 After=network.target
 
 [Service]

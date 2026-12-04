@@ -6,7 +6,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from sqlalchemy.orm import Session
 
 from devloop.storage.connections_models import Connection, ConnectionJob
-from devloop.storage.runs import db_time
+from devloop.storage.database import db_time
 
 SSH_CONFIG = {
     "host": "synthetic.example.invalid",
@@ -20,7 +20,9 @@ SSH_CONFIG = {
 def payload(stable=False):
     return {
         "repository": "synthetic/target",
-        "directory": "/srv/synthetic",
+        "objective": "Create a synthetic playable garden",
+        "target": {"port": 18999, "public_url": "https://synthetic.example.invalid"},
+        "directory": "/srv/synthetic/app",
         **{
             f"{kind}_job_id": str(
                 uuid5(NAMESPACE_URL, "devloop-smoke-source-" + kind) if stable else uuid4()
@@ -49,7 +51,7 @@ def seed(engine, stable=False):
                     "installation_id": 789,
                 }
                 if kind == "github"
-                else {"target": SSH_CONFIG, "selectable": ["/srv/synthetic"]}
+                else {"target": SSH_CONFIG, "selectable": ["/srv/synthetic/app"]}
             )
             job = session.get(ConnectionJob, values[f"{kind}_job_id"])
             if job is None:

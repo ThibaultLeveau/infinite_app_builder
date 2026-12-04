@@ -1,4 +1,4 @@
-"""Initialize three pinned Codex processes with actual service limits, no credentials."""
+"""Check native Goal persistence and isolated dynamic tools in the pinned Codex binary."""
 
 import json
 import subprocess
@@ -19,41 +19,38 @@ metadata = subprocess.check_output(
 image, memory, pids, cpus = metadata
 name = "devloop-codex-capacity-" + uuid4().hex
 script = r"""
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Barrier
-
+from devloop.agents.loop import TOOLS
 from devloop.integrations.codex import Codex
+from devloop.integrations.codex_loop import GoalRPC
 from devloop.integrations.secrets import PrivateStore
 
 class Progress:
-    def check(self):
-        pass
+    def check(self): pass
+    def update(self, **values): pass
 
 provider = Codex(PrivateStore(Path("/var/lib/devloop-connections")))
-# A verified account has an initialized state database before development begins.
-# Initialize only that empty local database; no sign-in or provider call is made.
-with provider.client(Progress()):
-    pass
-ready = Barrier(3)
-def initialize(_):
-    with provider.client(Progress()) as (rpc, workspace):
-        thread = rpc.call("thread/start", {
-            "ephemeral": True, "cwd": workspace, "model": "gpt-6-astra",
-            "sandbox": "read-only", "approvalPolicy": "never",
-        })
-        assert thread["thread"]["id"]
-        ready.wait(timeout=30)
-        assert rpc.process.poll() is None
-        return True
-with ThreadPoolExecutor(max_workers=3) as pool:
-    assert all(pool.map(initialize, range(3)))
-for metric in ("pids.peak", "memory.peak"):
-    path = Path("/sys/fs/cgroup") / metric
-    if path.exists():
-        print(metric + "=" + path.read_text().strip())
-print("PASS three real Codex app-servers and development threads; no credentials/network")
+with provider.client(Progress(), goal=True, rpc_type=GoalRPC) as (rpc, workspace):
+    params = {"ephemeral": False, "environments": [], "cwd": workspace,
+              "model": "gpt-6-astra", "sandbox": "read-only", "approvalPolicy": "never",
+              "dynamicTools": TOOLS, "config":{"model_reasoning_effort":"xhigh"}}
+    thread = rpc.call("thread/start", params)["thread"]["id"]
+    rpc.thread_id = thread
+    rpc.call("thread/goal/set", {"threadId":thread, "objective":"Synthetic protocol check",
+                                 "status":"active"})
+    goal = rpc.call("thread/goal/get", {"threadId":thread})["goal"]
+    assert goal["status"] == "active" and goal.get("tokenBudget") is None
+    rpc.call("thread/goal/set", {"threadId":thread,"status":"complete"})
+with provider.client(Progress(), goal=True, rpc_type=GoalRPC) as (rpc, workspace):
+    result = rpc.call("thread/resume", {"threadId":thread, "excludeTurns":True})
+    assert result["thread"]["id"] == thread
+    rpc.thread_id = thread
+    goal = rpc.call("thread/goal/get", {"threadId":thread})["goal"]
+    assert goal["status"] == "complete" and goal.get("tokenBudget") is None
+print("PASS pinned Codex: persistent Goal, xhigh config, dynamic tools, no host environment")
+print("No credentials, provider inference or target publication used")
 """
+
 try:
     subprocess.run(
         [

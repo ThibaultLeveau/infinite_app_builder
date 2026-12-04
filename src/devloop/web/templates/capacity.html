@@ -1,6 +1,0 @@
-{% extends 'base.html' %}{% from 'forms.html' import hidden, field %}
-{% block title %}Workflow capacity{% endblock %}{% block main_class %}narrow{% endblock %}
-{% block breadcrumb %}<a href="/settings">Settings</a><span class="separator">/</span><span class="current-location">Concurrency</span>{% endblock %}
-{% block content %}<div class="page-heading"><div><p class="eyebrow">CONCURRENCY</p><h1>Room to work in parallel.</h1><p class="muted">One global limit, enforced across every project and worker.</p></div></div>
-<form method="post">{{ hidden(csrf,request_key) }}<input type="hidden" name="version" value="{{ values.get('version') }}">{{ field('maximum','Maximum occupied execution slots',values,type='number',min=1,max=16,required=true,help='Lowering the limit lets existing jobs finish. Expired jobs keep their slots until cleanup is confirmed. The runner must also have enough configured slots.') }}<div class="form-actions"><a class="button subtle" href="/settings">Back to settings</a><button class="button primary" type="submit">Save concurrency limit</button></div></form>
-{% endblock %}

@@ -24,7 +24,6 @@ nav:
   - Design system: design.md
   - Architecture: architecture.md
   - Agent workflows: agent-workflows.md
-  - Workflow templates: workflow-templates.md
   - Deployment: deployment.md
   - Roadmap: evolution.md
   - Next prompt: next-steps.md
@@ -37,6 +36,7 @@ nav:
       - '006 · Project sources': decisions/006-project-sources.md
       - '007 · Continuous development': decisions/007-continuous-development.md
       - '008 · Parallel work and decisions': decisions/008-parallel-decisions.md
+      - '009 · Single Goal loop': decisions/009-single-goal-loop.md
   - Reference:
       - Milestone 1 brief: reference/milestone-1-brief.md
 validation:

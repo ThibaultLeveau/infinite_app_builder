@@ -1,4 +1,4 @@
-"""Connector-owned fixed static deployment. Model output is data, never a command."""
+"Connector-owned fixed static deployment. Model output is data, never a command."
 
 import base64
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 from devloop.execution import static_release, static_server
 from devloop.integrations.common import ConnectionFailure, NoRedirect
 from devloop.integrations.ssh import SSH
-from devloop.workflow.development import digest, sha
+from devloop.workflow.loop import digest, sha
 
 
 class SSHDevelopment:
@@ -53,7 +53,9 @@ class SSHDevelopment:
                 remote,
                 timeout=60,
                 progress=progress,
-                input_data=json.dumps({**payload, "action": action, **cp}).encode(),
+                input_data=json.dumps(
+                    {**payload, "action": action, **cp}, ensure_ascii=False
+                ).encode(),
             )
             if code:
                 raise ConnectionFailure(
@@ -84,7 +86,7 @@ class SSHDevelopment:
                 with opener.open(url + "/_devloop/health", timeout=8) as response:
                     health = json.loads(response.read(2048))
                 with opener.open(url + "/", timeout=8) as response:
-                    content = response.read(65537).decode()
+                    content = response.read(4_000_001).decode()
                 if (
                     health.get("revision") != revision
                     or health.get("source_digest") != context["candidate_digest"]

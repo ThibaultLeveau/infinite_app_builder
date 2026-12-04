@@ -2,7 +2,9 @@
 # Full UI journeys against isolated PostgreSQL and explicitly synthetic providers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-: "${PLAYWRIGHT_MODULE:?Set PLAYWRIGHT_MODULE to the installed Playwright module}"
+if [[ -z "${DEVLOOP_BROWSER_IMAGE:-}" ]]; then
+  : "${PLAYWRIGHT_MODULE:?Set PLAYWRIGHT_MODULE or DEVLOOP_BROWSER_IMAGE}"
+fi
 container="devloop-browser-$$"
 network="${container}_database"
 task_browser_root=$(mktemp -d /tmp/devloop-9-browser-XXXXXX)
@@ -46,13 +48,24 @@ for attempt in $(seq 1 30); do
   sleep 1
 done
 [[ -s "$DEVLOOP_BROWSER_FIXTURE" ]] || { echo "Synthetic connector did not become ready" >&2; exit 1; }
-node scripts/browser-connections.cjs
-node scripts/browser-project-sources.cjs
-node scripts/browser-check.cjs
-node scripts/browser-templates.cjs
-node scripts/browser-development.cjs
-node scripts/browser-changelog.cjs
-
-node scripts/browser-decisions.cjs
-node scripts/browser-navigation.cjs
-node scripts/browser-development-graph.cjs
+browser_check() {
+  if [[ -n "${DEVLOOP_BROWSER_IMAGE:-}" ]]; then
+    screenshot_dir="${DEVLOOP_SCREENSHOTS:-/tmp/devloop-56-browser}"
+    mkdir -p "$screenshot_dir"
+    docker run --rm --init --network host --read-only --tmpfs /tmp:size=256m,mode=1777 \
+      --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+      --mount "type=bind,src=$PWD/scripts,dst=/scripts,readonly" \
+      --mount "type=bind,src=$DEVLOOP_BROWSER_FIXTURE,dst=/fixture.json,readonly" \
+      --mount "type=bind,src=$screenshot_dir,dst=/screenshots" \
+      -e DEVLOOP_BROWSER_URL -e DEVLOOP_BROWSER_ALLOW_TEST_DATA \
+      -e PLAYWRIGHT_MODULE=/opt/browser/node_modules/playwright-core \
+      -e CHROMIUM_EXECUTABLE=/usr/bin/chromium -e DEVLOOP_BROWSER_FIXTURE=/fixture.json \
+      -e DEVLOOP_SCREENSHOTS=/screenshots --entrypoint node "$DEVLOOP_BROWSER_IMAGE" \
+      "/scripts/$1"
+  else
+    node "scripts/$1"
+  fi
+}
+browser_check browser-connections.cjs
+browser_check browser-project-sources.cjs
+browser_check browser-check.cjs
