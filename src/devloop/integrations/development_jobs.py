@@ -45,6 +45,7 @@ def perform(provider, repository, claim, owner, stop):
                 cycle["config"]["model"],
                 job["token_limit"],
                 progress,
+                reasoning_effort=cycle["config"].get("reasoning_effort"),
             )
         else:
             result = provider.run(claim, progress)

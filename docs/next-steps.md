@@ -1,5 +1,18 @@
 # Next steps
 
+## Explicit reasoning and larger bounded cycles
+
+[Issue #33](https://github.com/ThibaultLeveau/infinite_app_builder/issues/33)
+raises the default cycle token budget to 3,000,000, configurable up to 10,000,000.
+The 1,000,000-token per-call cap, cumulative charging and parallel reservations
+remain enforced. Development settings now pin an explicit reasoning effort for
+every role, defaulting to Extra high (`xhigh`) on new saves. The connected Codex
+model is preserved; Beauf Land already selected `gpt-6-astra`. Unsupported model
+or effort selections stop explicitly, without falling back. Saved and historical
+cycle settings are visible in HTML/API. Existing cycles retain their original
+limits, usage and model-default behavior. Stopping and saving prepares the next
+cycle; it does not start target work. No schema migration or new boundary.
+
 ## Development interruption diagnostics
 
 [Issue #31](https://github.com/ThibaultLeveau/infinite_app_builder/issues/31) fixes

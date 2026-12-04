@@ -60,7 +60,11 @@ Operator decisions + saved objective and limits + pinned repository revision
   → next bounded cycle, or completion for a single-delivery template
 ```
 
-Codex uses the connected model through the existing connector. Source is untrusted
+Codex uses the connected model through the existing connector. Development
+settings select a reasoning effort for every role, defaulting to **Extra high**
+(`xhigh`) on new saves. GPT-6 Astra supports this selection; other models must
+advertise support in the connected catalog or the stage stops with an explanation.
+The page shows the saved model/effort and each cycle's pinned values. Source is untrusted
 prompt context; tools and target execution in the model process are disabled.
 Only deterministic application logic decides whether a stage may advance. The
 publisher's repository-scoped GitHub token never reaches Codex or target code.
@@ -106,6 +110,13 @@ and published Git history, not browser storage.
 - No useful change produces idle/backoff. Continuous improvement repeats bounded
   cycles; it is not one unlimited model invocation. Other templates finish after
   one verified delivery (or an idle finding).
+
+The cycle token budget defaults to **3,000,000** and can be set from 1,000 to
+10,000,000. Keep this finite guard against repeated repairs or runaway cycles.
+It covers all roles and retries, including context sent again for each turn; it
+is separate from the model context window. Individual calls remain capped at
+1,000,000 tokens and share the remaining cycle budget. Extra high reasoning can
+use more time and tokens, so monitor actual cycles when choosing a budget.
 
 Reported tokens are accumulated from Codex usage notifications, including retries;
 these are not a monetary invoice. A call is cancelled when a reported limit is
