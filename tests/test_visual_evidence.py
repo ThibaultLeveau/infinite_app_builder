@@ -48,6 +48,30 @@ def test_french_capture_labels_are_preserved_and_invalid_diagnostics_are_actiona
     assert result["output"] == "Invalid visual evidence: Invalid capture name"
 
 
+def test_long_reports_preserve_first_failure_final_totals_and_separate_images(monkeypatch):
+    from types import SimpleNamespace
+
+    from devloop.execution.static_job import command
+
+    output = "TAP version 13\nnot ok 1 - browser startup\n  error: shader compilation failed\n"
+    output += "# " + json.dumps(CAPTURE) + "\n"
+    output += "ok - later successful check\n" * 400
+    output += "# tests 401\n# pass 400\n# fail 1\n"
+    monkeypatch.setattr(
+        "devloop.execution.static_job.subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(stdout=output, stderr="", returncode=1),
+    )
+    result = command(["synthetic"], "Long failing report", evidence="tap")
+    assert result["exit_code"] == 1
+    assert len(result["output"]) <= 6000
+    assert "not ok 1 - browser startup" in result["output"]
+    assert "shader compilation failed" in result["output"]
+    assert "[Middle of output omitted]" in result["output"]
+    assert result["output"].endswith("# pass 400\n# fail 1")
+    assert PNG not in result["output"]
+    assert result["images"][0]["image"] == CAPTURE["image"]
+
+
 @pytest.mark.parametrize(
     "url",
     [

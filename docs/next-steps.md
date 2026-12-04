@@ -1,16 +1,31 @@
 # Next steps
 
-## In progress: parallel development and operator decisions
+## Parallel development and operator decisions
 
 [Issue #23](https://github.com/ThibaultLeveau/infinite_app_builder/issues/23) tracks
 Thibault's request for immediate cycles, up to five concurrent developers, a polished
 third-person 3D Beauf Land and priority decisions from project conversations.
-Implementation retains the approved services/static recipe: parallel file assignments
-within one pinned cycle, combined verification and serialized release; durable
-operator decision revisions generate `DECISIONS.md` and fence obsolete work.
-See [ADR 008](decisions/008-parallel-decisions.md). Real deployment and 3D game
-verification remain required; follow issue evidence rather than treating this
-implementation note as completion.
+PRs #24 and #25 delivered and deployed the platform implementation, including
+migration `0009_parallel_decisions`. See [ADR 008](decisions/008-parallel-decisions.md).
+
+A cycle can assign up to five disjoint file sets to concurrent developers. Their
+outputs are combined for one verification/review/release sequence. Successful
+continuous-improvement cycles can restart with zero delay; an analysis finding
+no useful change still uses the configured idle recheck. Global and project
+capacity limits, token reservations and release gates remain enforced. Five real
+Codex developer turns were observed concurrently and completed after validating
+the connector's 512-task limit under live generation.
+
+New conversations and messages can save operator decisions; their append-only
+revisions are stored in PostgreSQL and rendered as `DECISIONS.md` in target
+candidates. The latest operator direction takes precedence over analysis.
+Decision changes fence unpublished obsolete work; a release whose merge has
+already started completes reconciliation before the next direction is applied.
+Notes can opt out of decisions, and saved chats do not invent assistant replies.
+
+Real 3D game verification remains pending; issue evidence and the Development
+page record the active cycle and its findings. Platform configuration alone is
+not completion of the requested game change.
 
 ## Delivered: five templates and continuous improvement
 

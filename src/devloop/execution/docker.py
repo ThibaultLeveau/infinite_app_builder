@@ -68,7 +68,7 @@ class DockerRunner:
             "--security-opt",
             "no-new-privileges:true",
             "--pids-limit",
-            "128" if static else "64",
+            "256" if static else "64",
             "--memory",
             "768m" if static else "128m",
             "--memory-swap",
@@ -197,7 +197,7 @@ class DockerRunner:
                 or not host["ReadonlyRootfs"]
                 or host["Privileged"]
                 or host["Memory"] != (768 if static else 128) * 1024 * 1024
-                or host["PidsLimit"] != (128 if static else 64)
+                or host["PidsLimit"] != (256 if static else 64)
             ):
                 raise RunnerError("Runner container controls were not applied")
         finally:

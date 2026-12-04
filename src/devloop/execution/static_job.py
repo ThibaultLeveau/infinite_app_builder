@@ -8,9 +8,9 @@ import subprocess
 from pathlib import Path
 
 if __package__:
-    from .evidence import image_metadata, tap_evidence, validate_images
+    from .evidence import bounded_output, image_metadata, tap_evidence, validate_images
 else:
-    from evidence import image_metadata, tap_evidence, validate_images
+    from evidence import bounded_output, image_metadata, tap_evidence, validate_images
 
 
 def digest(files):
@@ -33,7 +33,7 @@ def command(args, name, timeout=30, *, evidence=None):
         return {
             "name": name,
             "exit_code": result.returncode,
-            "output": output[-6000:],
+            "output": bounded_output(output),
             "images": images,
         }
     except (ValueError, KeyError, TypeError, struct.error) as error:

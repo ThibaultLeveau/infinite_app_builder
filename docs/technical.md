@@ -368,7 +368,7 @@ stages. Connection versions and project identity fence stale claims/results.
 No provider call or model invocation runs in HTTP or inside a database transaction.
 
 The static test profile uses the same no-network/no-mount/no-secret Docker boundary,
-with 768 MiB memory, one CPU, 128 processes, 16 MiB `/work`, 128 MiB `/tmp`, and
+with 768 MiB memory, one CPU, 256 processes, 16 MiB `/work`, 128 MiB `/tmp`, and
 120 seconds maximum. Fixture limits remain unchanged. Both profiles are probed at
 runner startup. Input is bounded to 1.5 MB and written non-blockingly while renewing
 ownership; static-job output is bounded to 1 MiB (fixture output remains 128 KiB).
@@ -378,7 +378,7 @@ cannot select host commands, Docker options or publication policy.
 
 Codex app-server 0.155.0 uses ephemeral read-only threads, tools disabled, the
 verified configured model and `turn/start.outputSchema`. Only a single validated
-final role answer is accepted. Turns have a five-minute deadline and bounded
+final role answer is accepted. Development turns have a ten-minute deadline and bounded
 protocol input/output/events. Usage notifications accumulate durably, including
 reconciled invocations; reported limits cancel the turn. No usage report means no
 accepted result. Source/instructions reach Codex; provider configuration and
@@ -409,8 +409,10 @@ accepted. Prefer readable focused clips; allow room for the three generic captur
 Capture labels accept up to 100 Unicode characters, including French accents;
 empty labels and control characters are rejected. Validation failures retain
 their bounded reason so development can correct the evidence.
-Image diagnostics are extracted before the 6,000-character text tail is retained,
-so base64 cannot displace test failures. Invalid/oversized evidence fails the check.
+Image diagnostics are extracted before text is bounded to 6,000 characters,
+so base64 cannot displace test failures. Long reports retain their beginning and
+end with an explicit omission marker, preserving an early failure and final totals
+instead of only later successes. Invalid/oversized evidence fails the check.
 
 The combined evidence is limited to 12 images, 128 KiB each and 512 KiB decoded
 total, 2048 pixels per edge and three million pixels per image. MIME, base64 and
