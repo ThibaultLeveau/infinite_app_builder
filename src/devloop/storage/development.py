@@ -79,6 +79,10 @@ class DevelopmentRepository:
             for key, value in result["context"].items()
             if key not in ("source", "candidate", "develop", "previous_cycles")
         }
+        if "verify" in result["context"]:
+            verification = dict(result["context"]["verify"])
+            verification.pop("images", None)
+            result["context"]["verify"] = verification
         result["jobs"] = [
             {
                 key: value

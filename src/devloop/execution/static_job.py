@@ -3,22 +3,41 @@
 import hashlib
 import json
 import re
+import struct
 import subprocess
 from pathlib import Path
+
+if __package__:
+    from .evidence import image_metadata, tap_evidence, validate_images
+else:
+    from evidence import image_metadata, tap_evidence, validate_images
 
 
 def digest(files):
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
-def command(args, name, timeout=30):
+def command(args, name, timeout=30, *, evidence=None):
     try:
         result = subprocess.run(args, cwd="/work", capture_output=True, text=True, timeout=timeout)
+        output = result.stdout + result.stderr
+        images = []
+        if evidence == "tap":
+            output, images = tap_evidence(output)
+        elif evidence == "browser" and result.returncode == 0:
+            if len(output) > 1_000_000:
+                raise ValueError("Browser evidence exceeds its bound")
+            details = json.loads(output)
+            images = validate_images(details["images"])
+            output = details["summary"]
         return {
             "name": name,
             "exit_code": result.returncode,
-            "output": (result.stdout + result.stderr)[-6000:],
+            "output": output[-6000:],
+            "images": images,
         }
+    except (ValueError, KeyError, TypeError, struct.error):
+        return {"name": name, "exit_code": 1, "output": "Invalid or oversized visual evidence."}
     except subprocess.TimeoutExpired:
         return {"name": name, "exit_code": 124, "output": "Check exceeded its time limit."}
 
@@ -48,21 +67,28 @@ def verify(job):
     tests = sorted(name for name in files if name.endswith(".test.mjs"))
     if not tests:
         raise ValueError("Behavioral tests are required")
-    test = command(["node", "--test", "--test-reporter=tap", *tests], "Node behavioral tests")
+    test = command(
+        ["node", "--test", "--test-reporter=tap", *tests], "Node behavioral tests", evidence="tap"
+    )
     checks.append(test)
     passed = re.findall(r"^# pass (\d+)$", test["output"], re.MULTILINE)
     count = int(passed[-1]) if passed and test["exit_code"] == 0 else 0
-    browser = command(["node", "/opt/static_browser.cjs"], "Browser and keyboard journeys", 45)
+    browser = command(
+        ["node", "/opt/static_browser.cjs"], "Browser and keyboard journeys", 45, evidence="browser"
+    )
     # Browser evidence is structured separately, never executed by the host.
-    screenshots = []
-    if browser["exit_code"] == 0:
-        try:
-            evidence = json.loads(browser["output"])
-            screenshots = evidence["screenshots"]
-            browser["output"] = evidence["summary"]
-        except (ValueError, KeyError):
-            browser["exit_code"] = 1
     checks.append(browser)
+    try:
+        images = validate_images([image for check in checks for image in check.pop("images", [])])
+    except ValueError:
+        images = []
+        checks.append(
+            {
+                "name": "Visual evidence bounds",
+                "exit_code": 1,
+                "output": "Combined captures exceed 12 images or 512 KiB.",
+            }
+        )
     unchanged = all(
         (Path("/work") / p).is_file()
         and not (Path("/work") / p).is_symlink()
@@ -85,5 +111,6 @@ def verify(job):
         "browser_passed": browser["exit_code"] == 0,
         "passed": count > 0 and all(c["exit_code"] == 0 for c in checks),
         "checks": checks,
-        "screenshots": screenshots,
+        "images": images,
+        "screenshots": image_metadata(images),
     }

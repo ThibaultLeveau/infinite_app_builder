@@ -38,8 +38,12 @@ The next cycle started automatically and selected four-direction gardener/mower
 orientation. Its review exposed missing base context; model roles now receive
 all original changed-file contents against the pinned base, including changes
 from earlier attempts. They also receive the existing isolated test capabilities
-and their limits. Missing evidence remains a review finding and cannot authorize
-release. Consult [issue #16](https://github.com/ThibaultLeveau/infinite_app_builder/issues/16)
+and their limits. Actual generic and feature screenshots now reach review as
+bounded image inputs; binary payloads are omitted from operator snapshots. The
+second cycle's original attempts exhausted their budget while visual evidence
+was unavailable; that history and its unmerged branch are preserved. Missing
+evidence remains a review finding and cannot authorize release. Subsequent cycles
+start from the last deployed source and retain their own fresh, explicit bounds. Consult [issue #16](https://github.com/ThibaultLeveau/infinite_app_builder/issues/16)
 and the project's Development page for subsequent cycle, release and maintenance
 state; this guide is not a live execution log.
 

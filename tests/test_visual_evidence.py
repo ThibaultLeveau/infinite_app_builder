@@ -1,0 +1,78 @@
+import base64
+import json
+import struct
+
+import pytest
+
+from devloop.execution.evidence import image_metadata, tap_evidence, validate_images
+
+PNG = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+    "AAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=="
+)
+CAPTURE = {"capture": "synthetic", "image": "data:image/png;base64," + PNG}
+
+
+def test_images_leave_tap_before_truncation_and_keep_failure_evidence():
+    text = "not ok 1 - regression\n  error: actual differs\n# " + json.dumps(CAPTURE)
+    text += "\n# tests 1\n# pass 0\n# fail 1\n"
+    output, images = tap_evidence(text)
+    assert "regression" in output and "actual differs" in output and "# fail 1" in output
+    assert PNG not in output
+    assert images[0]["image"] == CAPTURE["image"]
+    assert images[0]["width"] == images[0]["height"] == 1
+    assert "image" not in image_metadata(images)[0]
+    assert validate_images(images) == images
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/image.png",
+        "file:///secret",
+        "data:image/svg+xml;base64,abc",
+        "data:image/png;base64,!",
+        "data:image/png;base64,YQ==",
+    ],
+)
+def test_external_urls_unsupported_types_and_invalid_images_are_rejected(url):
+    with pytest.raises(ValueError):
+        validate_images([{**CAPTURE, "image": url}])
+
+
+def test_capture_count_bytes_dimensions_and_total_are_bounded():
+    with pytest.raises(ValueError, match="12 images"):
+        validate_images([CAPTURE] * 13)
+    with pytest.raises(ValueError, match="128 KiB"):
+        validate_images([{**CAPTURE, "image": "x" * 180000}])
+    data = base64.b64decode(PNG)
+    data = data[:16] + struct.pack(">II", 100000, 100000) + data[24:]
+    with pytest.raises(ValueError, match="dimensions"):
+        validate_images(
+            [{**CAPTURE, "image": "data:image/png;base64," + base64.b64encode(data).decode()}]
+        )
+    large = base64.b64decode(PNG) + b"x" * 110000
+    item = {**CAPTURE, "image": "data:image/png;base64," + base64.b64encode(large).decode()}
+    with pytest.raises(ValueError, match="512 KiB"):
+        validate_images([item] * 5)
+    with pytest.raises(ValueError, match="diagnostic"):
+        tap_evidence('# {"image":"' + "x" * 180000 + '"}')
+
+
+def test_review_image_context_is_not_repeated_in_text_or_sent_to_other_roles():
+    from devloop.workflow.development import model_context
+
+    cycle = {
+        "objective": "Synthetic",
+        "instruction": "",
+        "template_id": "quality_tests",
+        "stage": "review",
+        "context": {"verify": {"images": [CAPTURE], "passed": True}},
+    }
+    model = model_context(cycle)
+    assert model["review_images"] == [CAPTURE]
+    assert "image" not in model["verification"]["screenshots"][0]
+    assert "images" not in model["verification"]
+    cycle["stage"] = "develop"
+    assert model_context(cycle)["review_images"] == []
+    assert cycle["context"]["verify"]["images"] == [CAPTURE]

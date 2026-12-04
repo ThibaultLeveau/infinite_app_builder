@@ -258,6 +258,29 @@ def test_model_usage_checkpoint_reconciliation_and_budget(context):
         action(repo, project, "reconcile")
 
 
+def test_visual_evidence_persists_but_snapshot_does_not_repeat_binary_data(context):
+    from test_visual_evidence import CAPTURE
+
+    from devloop.execution.evidence import image_metadata, validate_images
+
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "verify")
+    result = output(claim)
+    result["images"] = validate_images([CAPTURE])
+    result["screenshots"] = image_metadata(result["images"])
+    assert finish(repo, claim, result, cleaned=True)
+    with Session(engine) as session:
+        saved = session.get(Cycle, claim["cycle"]["id"])
+        assert saved.context["verify"]["images"] == result["images"]
+    public = repo.snapshot(project)["cycles"][0]["context"]["verify"]
+    assert "images" not in public and public["screenshots"] == result["screenshots"]
+    review = repo.claim("codex", "visual-review")
+    assert review["cycle"]["context"]["verify"]["images"] == result["images"]
+    finish(repo, review, output(review))
+
+
 def test_connection_change_fences_claim_and_stopping_removes_runner(context):
     engine, repo, project = context
     action(repo, project, "start")

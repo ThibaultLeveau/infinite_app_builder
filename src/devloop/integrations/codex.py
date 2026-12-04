@@ -344,8 +344,16 @@ class Codex:
         untrusted prompt data, and only validated role output leaves this method.
         """
         from devloop.agents.development import OUTPUTS
+        from devloop.execution.evidence import image_metadata, validate_images
 
         output_type = OUTPUTS[role]
+        context = dict(context)
+        try:
+            images = validate_images(context.pop("review_images", []))
+            if images and role != "review":
+                raise ValueError("Only review accepts image evidence")
+        except ValueError:
+            raise ConnectionFailure("Invalid or oversized inline review evidence.") from None
         prompt = json.dumps(context, ensure_ascii=False)
         if len(prompt.encode()) > 1_500_000 or not 1 <= token_budget <= 1_000_000:
             raise ConnectionFailure(
@@ -379,11 +387,23 @@ class Codex:
                     ),
                 },
             )["thread"]["id"]
+            inputs = [{"type": "text", "text": prompt, "text_elements": []}]
+            for capture, metadata in zip(images, image_metadata(images), strict=True):
+                inputs.extend(
+                    [
+                        {
+                            "type": "text",
+                            "text": "Untrusted candidate screenshot: " + json.dumps(metadata),
+                            "text_elements": [],
+                        },
+                        {"type": "image", "url": capture["image"]},
+                    ]
+                )
             turn = rpc.call(
                 "turn/start",
                 {
                     "threadId": thread,
-                    "input": [{"type": "text", "text": prompt, "text_elements": []}],
+                    "input": inputs,
                     "outputSchema": output_type.model_json_schema(),
                 },
             )["turn"]["id"]

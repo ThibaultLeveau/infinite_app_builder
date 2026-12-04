@@ -162,7 +162,7 @@ class DockerRunner:
                         chunk = os.read(key.fileobj.fileno(), 8192)
                         if chunk:
                             output.extend(chunk)
-                            if len(output) > 128 * 1024:
+                            if len(output) > (1024 * 1024 if static else 128 * 1024):
                                 raise RunnerError("Job output limit reached")
                         else:
                             proc.wait(timeout=5)
