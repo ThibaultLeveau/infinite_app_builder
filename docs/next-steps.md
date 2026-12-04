@@ -5,8 +5,10 @@
 [Issue #38](https://github.com/ThibaultLeveau/infinite_app_builder/issues/38) keeps
 an active development cycle running when a Codex response times out, its stream
 closes unexpectedly, or a failed turn reports a recognized temporary HTTP error.
-Long reasoning turns can finish within twenty minutes rather than ten, still
-subject to the original cycle deadline and token limits.
+Codex response timeouts are disabled by default, including for existing project
+configurations. An optional per-project duration (1–1,440 minutes) is available
+in Development and the versioned API, pinned with each cycle. Long reasoning
+turns remain subject to the original cycle deadline, token limits and cancellation.
 The interrupted job retries after 30 seconds, then 2 minutes, without asking the
 operator to intervene. Successful peer jobs and the saved candidate remain intact.
 Retries stop after two attempts or earlier when the original cycle limits or

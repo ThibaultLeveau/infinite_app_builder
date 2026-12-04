@@ -244,8 +244,12 @@ idle backoff and failure reconciliation still take time.
 
 ### Temporary Codex interruptions
 
-Codex can take up to twenty minutes to prepare a response, within the cycle's
-existing limits. A delayed or interrupted response normally recovers without your help.
+Codex responses have no individual timeout by default, including for existing
+projects. To set one, stop the workflow and enter **Codex response timeout** in
+Development → Deployment settings (1–1,440 minutes). Leave it blank to disable
+it again, then save. New cycles use the saved setting; saving does not start work.
+The overall cycle deadline, token/call budgets and Stop control still apply.
+A temporary interruption normally recovers without your help.
 Development shows **Queued** with an automatic-retry message and preserves the
 work already completed. It retries the affected role after 30 seconds, then
 2 minutes, within the cycle's existing limits. You can leave the workflow running;

@@ -15,7 +15,6 @@ from urllib.parse import urlsplit
 from devloop.integrations.common import ConnectionFailure, connected
 
 CODEX_VERSION = "0.155.0"
-DEVELOPMENT_TURN_SECONDS = 20 * 60
 DISABLED_FEATURES = (
     "shell_tool",
     "shell_snapshot",
@@ -128,7 +127,7 @@ class RPC:
         self.process.stdin.flush()
 
     def receive(self, deadline):
-        while time.monotonic() < deadline:
+        while deadline is None or time.monotonic() < deadline:
             self.progress.check()
             if b"\n" in self.buffer:
                 line, self.buffer = self.buffer.split(b"\n", 1)
@@ -197,7 +196,7 @@ class RPC:
         self.events.append(value)
 
     def wait(self, method, seconds, predicate=lambda _: True):
-        deadline = time.monotonic() + seconds
+        deadline = None if seconds is None else time.monotonic() + seconds
         while True:
             for index, value in enumerate(self.events):
                 if value.get("method") == method and predicate(value.get("params", {})):
@@ -420,7 +419,15 @@ class Codex:
             return connected(details, config={"model": selected})
 
     def generate(
-        self, role, instructions, context, model, token_budget, progress, reasoning_effort=None
+        self,
+        role,
+        instructions,
+        context,
+        model,
+        token_budget,
+        progress,
+        reasoning_effort=None,
+        timeout_seconds=None,
     ):
         """One tool-free structured turn using this connector's dedicated account.
 
@@ -522,7 +529,7 @@ class Codex:
             # original cycle deadline and token allocation throughout this wait.
             result = rpc.wait(
                 "turn/completed",
-                DEVELOPMENT_TURN_SECONDS,
+                timeout_seconds,
                 lambda p: p.get("turn", {}).get("id") == turn,
             )
             if result["turn"]["status"] != "completed":

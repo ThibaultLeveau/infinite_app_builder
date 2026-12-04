@@ -42,9 +42,10 @@ connector_pid=$!
 uv run --locked python tests/fixtures/connection-browser.py publisher > "$task_browser_root/publisher.log" 2>&1 &
 publisher_pid=$!
 for attempt in $(seq 1 30); do
-  if curl -fsS "$DEVLOOP_PUBLIC_BASE_URL/api/v1/connections" | python3 -c 'import json,sys; assert json.load(sys.stdin)["service_available"]' 2>/dev/null; then break; fi
+  if [[ -s "$DEVLOOP_BROWSER_FIXTURE" ]] && curl -fsS "$DEVLOOP_PUBLIC_BASE_URL/api/v1/connections" | python3 -c 'import json,sys; assert json.load(sys.stdin)["service_available"]' 2>/dev/null; then break; fi
   sleep 1
 done
+[[ -s "$DEVLOOP_BROWSER_FIXTURE" ]] || { echo "Synthetic connector did not become ready" >&2; exit 1; }
 node scripts/browser-connections.cjs
 node scripts/browser-project-sources.cjs
 node scripts/browser-check.cjs

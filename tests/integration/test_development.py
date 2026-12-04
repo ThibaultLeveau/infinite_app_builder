@@ -126,6 +126,7 @@ def test_large_cycle_budget_keeps_call_bound_and_pinned_reasoning(context):
             directory="/srv/synthetic/game",
             port=18999,
             reasoning_effort="high",
+            codex_timeout_minutes=45,
         ).model_dump()
         saved = client.put(
             f"/api/v1/projects/{project}/development",
@@ -142,8 +143,11 @@ def test_large_cycle_budget_keeps_call_bound_and_pinned_reasoning(context):
     claim = to_stage(repo, "plan")
     assert claim["job"]["token_limit"] == 1_000_000
 
-    def generate(role, instructions, context, model, budget, progress, reasoning_effort):
+    def generate(
+        role, instructions, context, model, budget, progress, reasoning_effort, timeout_seconds
+    ):
         assert model == "synthetic-model" and reasoning_effort == "high"
+        assert timeout_seconds == 2700
         assert budget == 1_000_000
         progress.model_usage(budget)
         return output(claim)
@@ -157,10 +161,13 @@ def test_large_cycle_budget_keeps_call_bound_and_pinned_reasoning(context):
         version=repo.snapshot(project)["loop"]["version"],
         max_tokens=10_000_000,
         reasoning_effort="xhigh",
+        codex_timeout_minutes=None,
     )
     repo.save_config(project, payload, str(uuid4()))
     snapshot = repo.snapshot(project)
     cycle = snapshot["cycles"][0]
+    assert cycle["codex_timeout_minutes"] == 45
+    assert snapshot["loop"]["config"]["codex_timeout_minutes"] is None
     assert cycle["model"] == "synthetic-model" and cycle["reasoning_effort"] == "high"
     assert cycle["token_limit"] == 3_000_000 and cycle["tokens"] == 1_000_000
     assert snapshot["loop"]["config"]["reasoning_effort"] == "xhigh"
@@ -501,7 +508,8 @@ def test_provider_budget_cancellation_reports_usage_and_offers_valid_recovery(co
         cycle = session.get(Cycle, claim["cycle"]["id"])
         cycle.tokens = cycle.config["max_tokens"] - 5
 
-    def generate(*args, reasoning_effort):
+    def generate(*args, reasoning_effort, timeout_seconds):
+        assert timeout_seconds is None
         assert reasoning_effort == "xhigh"
         args[-1].model_usage(20)
         raise AssertionError("Over-budget usage must cancel the provider")
@@ -549,7 +557,8 @@ def test_parallel_allocation_overrun_keeps_total_budget_and_can_reconcile(contex
     claim = repo.claim("codex", "owner")
     reported = claim["job"]["token_limit"] + 1
 
-    def generate(*args, reasoning_effort):
+    def generate(*args, reasoning_effort, timeout_seconds):
+        assert timeout_seconds is None
         assert reasoning_effort == "xhigh"
         args[-1].model_usage(reported)
 
@@ -578,7 +587,8 @@ def test_provider_cancellation_keeps_specific_non_budget_cause(context, cause):
     claim = to_stage(repo, "plan")
     stop = Event()
 
-    def generate(*args, reasoning_effort):
+    def generate(*args, reasoning_effort, timeout_seconds):
+        assert timeout_seconds is None
         assert reasoning_effort == "xhigh"
         if cause == "shutdown":
             stop.set()
@@ -780,7 +790,10 @@ def test_five_real_connector_tasks_overlap_and_aggregate_once(context):
     ready, release = Event(), Event()
     started = []
 
-    def generate(role, instructions, context, model, budget, progress, reasoning_effort):
+    def generate(
+        role, instructions, context, model, budget, progress, reasoning_effort, timeout_seconds
+    ):
+        assert timeout_seconds is None
         assert reasoning_effort == "xhigh"
         started.append(context["developer_task"]["paths"][0])
         if len(started) == 5:
@@ -1391,3 +1404,30 @@ def test_automatic_codex_retry_cannot_repeat_external_writes(context, stage):
     with Session(engine) as session:
         assert "codex_retry_history" not in session.get(Job, job["id"]).checkpoint
     assert repo.claim(job["consumer"], "replacement") is None
+
+
+def test_legacy_config_without_codex_timeout_executes_with_timeout_disabled(context):
+    from threading import Event
+    from types import SimpleNamespace
+
+    from devloop.integrations.development_jobs import perform
+    from devloop.storage.development_models import DevelopmentLoop as Loop
+
+    engine, repo, project = context
+    with Session(engine) as session, session.begin():
+        loop = session.get(Loop, project)
+        loop.config = {k: v for k, v in loop.config.items() if k != "codex_timeout_minutes"}
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    assert "codex_timeout_minutes" not in claim["cycle"]["config"]
+
+    def generate(*args, **kwargs):
+        assert kwargs["timeout_seconds"] is None
+        args[-1].model_usage(21)
+        return output(claim)
+
+    perform(SimpleNamespace(generate=generate), repo, claim, claim["job"]["owner"], Event())
+    cycle = repo.snapshot(project)["cycles"][0]
+    assert cycle["codex_timeout_minutes"] is None
+    assert next(j for j in cycle["jobs"] if j["stage"] == "plan")["state"] == "succeeded"

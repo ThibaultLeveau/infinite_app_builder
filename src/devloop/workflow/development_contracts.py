@@ -25,6 +25,7 @@ class DevelopmentConfig(Input):
     max_model_calls: int = Field(default=20, ge=4, le=100)
     max_tokens: int = Field(default=DEFAULT_CYCLE_TOKENS, ge=1000, le=MAX_CYCLE_TOKENS)
     reasoning_effort: Literal["low", "medium", "high", "xhigh", "max"] = "xhigh"
+    codex_timeout_minutes: int | None = Field(default=None, ge=1, le=1440)
     parallel_developers: int = Field(default=1, ge=1, le=5)
     cycle_delay_seconds: int = Field(default=0, ge=0, le=3600)
     idle_minutes: int = Field(default=30, ge=5, le=10080)
@@ -126,6 +127,7 @@ class DevelopmentCycleView(BaseModel):
     model_call_limit: int
     model: str
     reasoning_effort: str | None
+    codex_timeout_minutes: int | None = None
     model_calls: int
     deadline: datetime
     finished_at: datetime | None

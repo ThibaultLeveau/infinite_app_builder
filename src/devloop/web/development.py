@@ -136,7 +136,10 @@ def progress(project_id: UUID, request: Request):
 def save(project_id: UUID, request: Request, form: Submission):
     key = form.pop("_key")
     try:
-        configure(project_id, DevelopmentConfig(**form), key, request)
+        data = {**form}
+        if data.get("codex_timeout_minutes") == "":
+            data["codex_timeout_minutes"] = None
+        configure(project_id, DevelopmentConfig(**data), key, request)
         return RedirectResponse(f"/projects/{project_id}/development?saved=1", status_code=303)
     except (ValidationError, WorkspaceError) as error:
         return render(
@@ -147,7 +150,7 @@ def save(project_id: UUID, request: Request, form: Submission):
             values=form,
             error=error.message
             if isinstance(error, WorkspaceError)
-            else "Check the target path, HTTPS origin, port and cycle limits.",
+            else "Check the target path, HTTPS origin, port, Codex timeout and cycle limits.",
         )
 
 

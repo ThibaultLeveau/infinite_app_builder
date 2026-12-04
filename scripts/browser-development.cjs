@@ -27,6 +27,8 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     await page.goto(url);
     assert.equal(await page.getByLabel('Reasoning effort', {exact:true}).inputValue(), 'xhigh');
     assert.equal(await page.getByLabel('Maximum reported tokens per cycle').inputValue(), '3000000');
+    const timeout = page.getByLabel('Codex response timeout');
+    assert.equal(await timeout.inputValue(), '');
     await page.getByLabel('Application folder on the SSH server').fill(ssh.config.base_path + '/browser-game');
     await page.getByLabel('Local application port').fill('18997');
     await page.getByLabel('Simultaneous developers').fill('5');
@@ -40,6 +42,8 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
       await page.keyboard.press('ArrowUp');
       await page.keyboard.press('ArrowDown');
       assert.equal(await effort.inputValue(), 'xhigh');
+      await timeout.focus();
+      assert(await timeout.evaluate(el => el === document.activeElement));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.screenshot({path:`${process.env.DEVLOOP_SCREENSHOTS}/development-settings-${width}.png`,fullPage:true,animations:'disabled'});
     }
@@ -47,6 +51,24 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     await page.getByRole('button', {name:'Save deployment settings'}).click();
     assert.equal((await saved).status(), 303, await page.locator('body').innerText());
     await page.waitForURL(/saved=1/);
+    assert.equal(await timeout.inputValue(), '');
+    await timeout.fill('45');
+    await page.getByRole('button', {name:'Save deployment settings'}).click();
+    await page.waitForURL(/saved=1/);
+    await page.reload();
+    assert.equal(await timeout.inputValue(), '45');
+    // Bypass browser validation once to verify server errors preserve the input.
+    await timeout.fill('0');
+    await page.locator('form').filter({has:timeout}).evaluate(el => el.noValidate = true);
+    const invalid = page.waitForResponse(r => r.url() === url && r.request().method() === 'POST');
+    await page.getByRole('button', {name:'Save deployment settings'}).click();
+    assert.equal((await invalid).status(), 422);
+    assert.equal(await timeout.inputValue(), '0');
+    await timeout.fill('');
+    await page.getByRole('button', {name:'Save deployment settings'}).click();
+    await page.waitForURL(/saved=1/);
+    await page.reload();
+    assert.equal(await timeout.inputValue(), '');
     await page.getByRole('button', {name:'Start workflow', exact:true}).click();
     await page.getByRole('button', {name:'Pause workflow', exact:true}).waitFor();
     let response = await (await page.request.get(`${base}/api/v1/projects/${project.id}/development`)).json();
@@ -54,6 +76,8 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     assert.equal(response.loop.config.parallel_developers, 5);
     assert.equal(response.loop.config.reasoning_effort, 'xhigh');
     assert.equal(response.loop.config.max_tokens, 3000000);
+    assert.equal(response.loop.config.codex_timeout_minutes, null);
+    assert((await page.locator('#development-progress').innerText()).includes('Codex timeout: Disabled'));
     assert.equal(response.loop.config.cycle_delay_seconds, 0);
     assert.equal(response.cycles.length, 0, 'HTTP must not schedule provider work');
     const fixture = spawnSync('uv', ['run', '--locked', 'python', 'tests/fixtures/development-browser.py', project.id],
@@ -87,12 +111,19 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     const noJS = await browser.newContext({javaScriptEnabled:false, viewport:{width:320,height:900}});
     const plain = await noJS.newPage();
     await plain.goto(url);
+    await plain.getByLabel('Codex response timeout').fill('30');
     await plain.getByLabel('Maximum model calls per cycle').fill('21');
     await plain.getByLabel('Reasoning effort', {exact:true}).selectOption('high');
     await plain.getByRole('button', {name:'Save deployment settings'}).click();
     await plain.waitForURL(/saved=1/);
     assert.equal(await plain.getByLabel('Maximum model calls per cycle').inputValue(), '21');
     assert.equal(await plain.getByLabel('Reasoning effort', {exact:true}).inputValue(), 'high');
+    assert.equal(await plain.getByLabel('Codex response timeout').inputValue(), '30');
+    await plain.getByLabel('Codex response timeout').fill('');
+    await plain.getByRole('button', {name:'Save deployment settings'}).click();
+    await plain.waitForURL(/saved=1/);
+    await plain.reload();
+    assert.equal(await plain.getByLabel('Codex response timeout').inputValue(), '');
     await noJS.close();
     await page.goto(url);
     await page.getByRole('button', {name:'Start workflow', exact:true}).click();
