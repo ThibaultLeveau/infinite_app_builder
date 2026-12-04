@@ -95,6 +95,7 @@ class DevelopmentJobView(BaseModel):
     batch: int
     task: dict
     tokens: int
+    token_limit: int
     reason: str
     ready_at: datetime
     lease_until: datetime | None
@@ -115,6 +116,8 @@ class DevelopmentCycleView(BaseModel):
     context: dict
     iteration: int
     tokens: int
+    token_limit: int
+    model_call_limit: int
     model_calls: int
     deadline: datetime
     finished_at: datetime | None
@@ -126,3 +129,5 @@ class DevelopmentSnapshot(BaseModel):
     loop: DevelopmentLoopView | None
     cycles: list[DevelopmentCycleView]
     retry_candidate_available: bool = False
+    reconcile_available: bool = False
+    recovery_reason: str = ""

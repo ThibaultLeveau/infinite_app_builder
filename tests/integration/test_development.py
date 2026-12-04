@@ -264,6 +264,154 @@ def test_model_usage_checkpoint_reconciliation_and_budget(context):
         action(repo, project, "reconcile")
 
 
+@pytest.mark.parametrize("candidate", [False, True])
+def test_provider_budget_cancellation_reports_usage_and_offers_valid_recovery(context, candidate):
+    from threading import Event
+    from types import SimpleNamespace
+
+    from devloop.integrations.development_jobs import perform
+
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "review" if candidate else "plan")
+    with Session(engine) as session, session.begin():
+        cycle = session.get(Cycle, claim["cycle"]["id"])
+        cycle.tokens = cycle.config["max_tokens"] - 5
+
+    def generate(*args):
+        args[-1].model_usage(20)
+        raise AssertionError("Over-budget usage must cancel the provider")
+
+    perform(SimpleNamespace(generate=generate), repo, claim, claim["job"]["owner"], Event())
+    snapshot = repo.snapshot(project)
+    current, job = snapshot["cycles"][0], snapshot["cycles"][0]["jobs"][-1]
+    assert current["tokens"] == current["token_limit"] + 15
+    assert job["tokens"] == 20 and job["state"] == "attention"
+    assert current["reason"] == job["reason"] == snapshot["loop"]["reason"]
+    assert "200,015 / 200,000 reported tokens" in current["reason"]
+    assert "access" not in current["reason"] and "Reconcile" not in current["reason"]
+    assert snapshot["retry_candidate_available"] is candidate
+    assert not snapshot["reconcile_available"]
+    with pytest.raises(
+        WorkspaceError, match="Continue the saved candidate" if candidate else "fresh cycle"
+    ):
+        action(repo, project, "reconcile")
+    assert repo.claim("github", "publisher") is None
+    assert RunRepository(engine).capacity()["occupied"] == 0
+    client = TestClient(
+        create_app(
+            Settings(_env_file=None, database_url=engine.url.render_as_string(hide_password=False))
+        )
+    )
+    with client:
+        response = client.get(f"/api/v1/projects/{project}/development")
+        assert response.status_code == 200
+        assert response.json()["reconcile_available"] is False
+        assert response.json()["cycles"][0]["token_limit"] == 200000
+        html = client.get(f"/projects/{project}/development/progress").text
+        assert 'value="reconcile"' not in html
+        assert ('value="retry_candidate"' in html) is candidate
+        assert "200,015 / 200,000 reported tokens" in html
+
+
+def test_parallel_allocation_overrun_keeps_total_budget_and_can_reconcile(context):
+    from threading import Event
+    from types import SimpleNamespace
+
+    from devloop.integrations.development_jobs import perform
+
+    engine, repo, project = context
+    parallel_setup(engine, repo, project)
+    claim = repo.claim("codex", "owner")
+    reported = claim["job"]["token_limit"] + 1
+
+    def generate(*args):
+        args[-1].model_usage(reported)
+
+    perform(SimpleNamespace(generate=generate), repo, claim, "owner", Event())
+    snapshot = repo.snapshot(project)
+    assert "exceeded its token allocation" in snapshot["loop"]["reason"]
+    assert snapshot["cycles"][0]["tokens"] == reported
+    assert snapshot["reconcile_available"] and not snapshot["retry_candidate_available"]
+    action(repo, project, "reconcile")
+    retry = repo.claim("codex", "replacement")
+    assert retry["job"]["reason"] == ""
+    assert retry["job"]["tokens"] == 0
+    assert retry["cycle"]["tokens"] == reported
+
+
+@pytest.mark.parametrize("cause", ["shutdown", "connection", "deadline"])
+def test_provider_cancellation_keeps_specific_non_budget_cause(context, cause):
+    from threading import Event
+    from types import SimpleNamespace
+
+    from devloop.integrations.development_jobs import perform
+
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    stop = Event()
+
+    def generate(*args):
+        if cause == "shutdown":
+            stop.set()
+        else:
+            with Session(engine) as session, session.begin():
+                if cause == "connection":
+                    session.get(Connection, "codex").version += 1
+                else:
+                    session.get(Cycle, claim["cycle"]["id"]).deadline = db_time(
+                        session
+                    ) - timedelta(seconds=1)
+        args[-1].renew()
+
+    perform(SimpleNamespace(generate=generate), repo, claim, claim["job"]["owner"], stop)
+    snapshot = repo.snapshot(project)
+    expected = {
+        "shutdown": "execution service stopped",
+        "connection": "connection or project target changed",
+        "deadline": "runtime budget",
+    }
+    assert expected[cause] in snapshot["loop"]["reason"]
+    assert snapshot["reconcile_available"] is (cause == "shutdown")
+    assert repo.claim("codex", "unexpected") is None
+
+
+def test_exact_token_limit_accepts_current_result_but_blocks_next_call(context):
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    job = claim["job"]
+    assert repo.progress(job["id"], job["owner"], job["generation"], tokens=job["token_limit"])
+    assert finish(repo, claim, output(claim))
+    assert repo.claim("codex", "next") is None
+    assert "cycle token budget is exhausted" in repo.snapshot(project)["loop"]["reason"]
+
+
+def test_budget_reason_survives_lease_expiry_and_delayed_process_cleanup(context):
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    claim = to_stage(repo, "plan")
+    job = claim["job"]
+    assert not repo.progress(
+        job["id"], job["owner"], job["generation"], tokens=job["token_limit"] + 1
+    )
+    with Session(engine) as session, session.begin():
+        session.get(Job, job["id"]).lease_until = db_time(session) - timedelta(seconds=1)
+    repo.tick()
+    assert RunRepository(engine).capacity()["occupied"] == 1
+    assert not repo.snapshot(project)["reconcile_available"]
+    repo.codex_cleaned(job["id"], job["owner"], job["generation"])
+    snapshot = repo.snapshot(project)
+    assert RunRepository(engine).capacity()["occupied"] == 0
+    assert "cycle token budget is exhausted" in snapshot["loop"]["reason"]
+    assert snapshot["cycles"][0]["jobs"][-1]["reason"] == snapshot["loop"]["reason"]
+
+
 def test_visual_evidence_persists_but_snapshot_does_not_repeat_binary_data(context):
     from test_visual_evidence import CAPTURE
 
@@ -611,6 +759,40 @@ def exhausted_candidate(engine, repo, project):
     )
     assert repo.snapshot(project)["retry_candidate_available"]
     return verification["cycle"]["id"]
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+def test_worker_repairs_proven_legacy_budget_reason_without_restarting_or_rewriting_history(
+    context, terminal
+):
+    from devloop.storage.development import LEGACY_INTERRUPTION_REASON
+    from devloop.storage.development_models import DevelopmentLoop as Loop
+
+    engine, repo, project = context
+    identity = exhausted_candidate(engine, repo, project)
+    with Session(engine) as session, session.begin():
+        cycle, loop = session.get(Cycle, identity), session.get(Loop, project)
+        cycle.reason = loop.reason = LEGACY_INTERRUPTION_REASON
+        cycle.tokens = cycle.config["max_tokens"] + 100
+        job = session.scalar(
+            select(Job).where(Job.cycle_id == identity).order_by(Job.sequence.desc())
+        )
+        job.reason = LEGACY_INTERRUPTION_REASON
+        job.state = "attention"
+        if terminal:
+            cycle.state, loop.state = "cancelled", "stopped"
+        candidate = cycle.context["candidate"]
+    repo.tick()
+    snapshot = repo.snapshot(project)
+    if terminal:
+        assert snapshot["cycles"][0]["reason"] == LEGACY_INTERRUPTION_REASON
+    else:
+        assert "200,100 / 200,000 reported tokens" in snapshot["loop"]["reason"]
+        assert snapshot["retry_candidate_available"] and not snapshot["reconcile_available"]
+    repo.tick()
+    assert repo.snapshot(project) == snapshot  # repair is idempotent and queues no work
+    with Session(engine) as session:
+        assert session.get(Cycle, identity).context["candidate"] == candidate
 
 
 def test_candidate_continuation_is_explicit_durable_idempotent_and_rechecks_full_source(

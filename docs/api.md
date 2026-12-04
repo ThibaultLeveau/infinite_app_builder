@@ -484,6 +484,19 @@ include `queued` and `reaping`. Returned context contains issue/PR/release links
 verification and review evidence, but excludes candidate source copies and internal
 checkpoints. PostgreSQL retains those artifacts for reconciliation.
 
+Cycle views expose `token_limit` and `model_call_limit` alongside reported `tokens`
+and `model_calls`; job views include their individual `token_limit` (zero for
+non-model jobs). Budget stops identify the exceeded limit and usage in `reason`.
+Snapshots expose `reconcile_available`, `retry_candidate_available` and
+`recovery_reason`. Only offer an action when its availability flag is true; flags
+are advisory snapshots, and each mutation revalidates current state. When neither
+action is available, `recovery_reason` explains cleanup, access changes or the need
+to stop and start a fresh cycle. An expired/exhausted cycle cannot reconcile even
+if it still has an interrupted job. For example, read the snapshot and send
+`{"version": 8, "action": "reconcile"}` with a fresh idempotency key only when
+`reconcile_available` is true. Individual parallel-call allocations can be
+exhausted while the cycle still has budget for explicit reconciliation.
+
 A pause allows the in-flight stage to finish and blocks new claims. Stop cancels
 work but retains running-container capacity until cleanup. Reconcile inspects the
 saved operation without blindly replaying external writes. Deadline/budget expiry

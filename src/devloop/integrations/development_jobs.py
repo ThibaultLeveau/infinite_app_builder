@@ -50,7 +50,13 @@ def perform(provider, repository, claim, owner, stop):
             result = provider.run(claim, progress)
         progress.renew()
     except Cancelled:
-        reason = "Execution stopped or access changed. Reconcile the saved stage before continuing."
+        # The repository retains the exact fence reason (including reported usage).
+        # Service shutdown has no repository fence and needs its own diagnosis.
+        reason = (
+            "The execution service stopped. Reconcile the interrupted stage when available."
+            if stop.is_set()
+            else "Stage authorization ended; inspect the saved cycle and job state."
+        )
     except ConnectionFailure as error:
         reason = str(error)
     except Exception:

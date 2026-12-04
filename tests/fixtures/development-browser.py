@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from devloop.settings import Settings
 from devloop.storage.database import make_engine
 from devloop.storage.decisions import decision_context
+from devloop.storage.development import token_budget_reason
 from devloop.storage.development_models import DevelopmentCycle as Cycle
 from devloop.storage.development_models import DevelopmentJob as Job
 from devloop.storage.development_models import DevelopmentLoop as Loop
@@ -53,6 +54,7 @@ with Session(engine) as session, session.begin():
         },
     )
     exhausted = len(sys.argv) > 2 and sys.argv[2] == "exhausted"
+    budget_empty = len(sys.argv) > 2 and sys.argv[2] == "budget-empty"
     if exhausted:
         candidate = {
             "index.html": "<main>Synthetic retained candidate</main>",
@@ -81,11 +83,20 @@ with Session(engine) as session, session.begin():
         }
         loop.state, loop.reason = "attention", cycle.reason
         loop.version += 1
+    if budget_empty:
+        cycle.state, cycle.stage = "attention", "plan"
+        cycle.tokens = cycle.config["max_tokens"] + 15
+        cycle.reason = token_budget_reason(cycle)
+        cycle.context = {"operator_decisions": decision_context(session, loop.project_id)}
+        loop.state, loop.reason = "attention", cycle.reason
+        loop.version += 1
     session.add(cycle)
     session.flush()
     stages = list(CONSUMERS)
     if exhausted:
         stages = stages[: stages.index("verify") + 1]
+    if budget_empty:
+        stages = ["snapshot", "plan"]
     for sequence, stage in enumerate(stages, 1):
         session.add(
             Job(
@@ -93,7 +104,7 @@ with Session(engine) as session, session.begin():
                 sequence=sequence,
                 stage=stage,
                 consumer=CONSUMERS[stage],
-                state="succeeded",
+                state="attention" if budget_empty and stage == "plan" else "succeeded",
                 ready_at=clock,
                 finished_at=clock,
             )

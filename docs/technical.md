@@ -523,6 +523,20 @@ Model claims reserve a share of the remaining token budget, excluding running
 reservations. Every usage notification charges the cycle, including an overrun;
 an overrun cancels acceptance. Provider notifications are retrospective, so the
 reported total may exceed the cap before cancellation; no further work is authorized.
+Budget cancellation records the actual cycle or individual-call limit and usage
+before provider cleanup. It is not reported as an access failure. Runtime expiry,
+connection/target changes and service shutdown have separate reasons. A call may
+finish exactly at its limit; the next model claim requires remaining budget.
+Progress rejection keeps the occupied slot until provider cleanup/finish, and
+reported overrun usage remains charged even when the result is rejected.
+
+Recovery availability is calculated on the server under the capacity lock, using
+the same eligibility checks as the action. An exhausted cycle offers saved-candidate
+continuation only when eligible; it never offers an impossible reconciliation.
+Without a reusable candidate, stop and start a new bounded cycle. This does not
+raise limits or continue automatically. Worker maintenance corrects the former
+generic interruption reason only for active attention cycles whose recorded usage
+proves token exhaustion; it preserves state, artifacts, charges and terminal history.
 The connector terminates each Codex process group before confirming cleanup.
 Cancelled/expired tasks retain capacity until confirmed cleanup. Codex subprocesses
 inherit the service-volume lock; a new connector holding it can reconcile old

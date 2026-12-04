@@ -99,6 +99,27 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     assert.equal(response.cycles[0].context.continuation_requested, true);
     assert.equal(response.cycles[0].tokens, 1234);
     await page.getByRole('button', {name:'Stop workflow', exact:true}).click();
+    await page.getByRole('button', {name:'Start workflow', exact:true}).click();
+    const budget = spawnSync('uv', ['run', '--locked', 'python', 'tests/fixtures/development-browser.py', project.id, 'budget-empty'],
+      {encoding:'utf8', timeout:15000});
+    assert.equal(budget.status, 0, budget.stderr);
+    for (const width of [1440, 768, 320]) {
+      await page.setViewportSize({width,height:1000});
+      await page.goto(url);
+      assert.equal(await page.getByRole('button', {name:'Reconcile interrupted stage', exact:true}).count(), 0);
+      assert.equal(await page.getByRole('button', {name:'Continue saved candidate', exact:true}).count(), 0);
+      const progress = await page.locator('#loop-status-heading').locator('..').locator('..').innerText();
+      assert(progress.includes('Stop and start a fresh cycle.'));
+      assert(!progress.includes('Operator decisions changed.'));
+      assert((await page.locator('body').innerText()).includes('200,015 / 200,000 reported tokens'));
+      const stop = page.getByRole('button', {name:'Stop workflow', exact:true});
+      await stop.focus();
+      assert(await stop.evaluate(el => el === document.activeElement));
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({path:`${process.env.DEVLOOP_SCREENSHOTS}/budget-exhausted-${width}.png`,fullPage:true,animations:'disabled'});
+    }
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', {name:'Start workflow', exact:true}).waitFor();
     assert.deepEqual(errors, []);
     console.log('Development configuration, start/pause/resume/stop, retained candidate continuation, durable evidence, keyboard and 320/768/1440px journeys passed, including no-JS save.');
   } finally { await browser.close(); }

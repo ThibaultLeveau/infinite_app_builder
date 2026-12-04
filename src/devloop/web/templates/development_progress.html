@@ -8,10 +8,11 @@
 {% if loop.state == 'stopped' %}<button class="button primary" name="action" value="start">Start workflow</button>
 {% elif loop.state == 'running' %}<button class="button primary" name="action" value="pause">Pause workflow</button>
 {% elif loop.state == 'paused' %}<button class="button primary" name="action" value="resume">Resume workflow</button>
-{% elif loop.state == 'attention' %}{% if snapshot.retry_candidate_available %}<button class="button primary" name="action" value="retry_candidate">Continue saved candidate</button>{% else %}<button class="button primary" name="action" value="reconcile">Reconcile interrupted stage</button>{% endif %}{% endif %}
+{% elif loop.state == 'attention' %}{% if snapshot.retry_candidate_available %}<button class="button primary" name="action" value="retry_candidate">Continue saved candidate</button>{% elif snapshot.reconcile_available %}<button class="button primary" name="action" value="reconcile">Reconcile interrupted stage</button>{% endif %}{% endif %}
 {% if loop.state != 'stopped' %}<button class="button subtle" name="action" value="stop">Stop workflow</button>{% endif %}</form>
 {% if loop.state == 'paused' %}<p class="field-hint">An in-flight stage may finish. New stages wait for resume; the cycle deadline still applies.</p>{% endif %}
 {% if snapshot.retry_candidate_available %}<p class="field-hint">Continue starts a new cycle with the saved limits and retained code. The repository base is checked again; previous usage and findings remain in history. All release checks run again.</p>{% endif %}
+{% if loop.state == 'attention' and snapshot.recovery_reason %}<p class="field-hint">{{ snapshot.recovery_reason }}</p>{% endif %}
 {% else %}<p>Execution unavailable. Save deployment settings and an objective to prepare this project.</p>{% endif %}
 </section>
 {% for cycle in snapshot.cycles %}
@@ -19,7 +20,7 @@
 <p>{{ cycle.context.get('analyse', {}).get('title', cycle.objective) }}</p>
 {% if cycle.context.get('continuation') %}<p class="field-hint">Continues the saved candidate from cycle {{ cycle.context.continuation.cycle }} with a new budget.</p>{% endif %}
 {% if cycle.context.get('continued_in_cycle') %}<p class="field-hint">Candidate continued in cycle {{ cycle.context.continued_in_cycle }}. This cycle's usage and findings are retained.</p>{% endif %}
-<p class="field-hint">{{ cycle.model_calls }} model calls · {{ cycle.tokens }} reported tokens · revision {{ cycle.iteration }} · deadline {{ cycle.deadline.strftime('%H:%M') }} UTC</p>
+<p class="field-hint">{{ cycle.model_calls }} / {{ cycle.model_call_limit }} model calls · {{ '{:,}'.format(cycle.tokens) }} / {{ '{:,}'.format(cycle.token_limit) }} reported tokens · revision {{ cycle.iteration }} · deadline {{ cycle.deadline.strftime('%H:%M') }} UTC</p>
 {% if cycle.reason %}<p>{{ cycle.reason }}</p>{% endif %}
 <ol class="development-stages" aria-label="Cycle {{ cycle.number }} stages">{% for job in cycle.jobs %}<li><span>{{ job.stage|capitalize }}{% if job.task %} · {{ job.task.title }}{% endif %}</span><span class="state-badge state-{{ job.state }}">{{ job.state|capitalize }}</span>{% if job.reason %}<p>{{ job.reason }}</p>{% endif %}</li>{% endfor %}</ol>
 <div class="development-links">{% for key, label in [('issue', 'GitHub issue'), ('publish', 'Pull request'), ('deploy', 'Open application')] %}{% set url = cycle.context.get(key, {}).get('url') %}{% if url %}<a href="{{ url }}" rel="noopener noreferrer" target="_blank">{{ label }}</a>{% endif %}{% endfor %}</div>
