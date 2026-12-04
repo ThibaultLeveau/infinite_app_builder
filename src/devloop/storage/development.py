@@ -24,7 +24,7 @@ from devloop.storage.workspace import (
     record,
     require,
 )
-from devloop.workflow.development import CONSUMERS, MODEL_STEPS, advance
+from devloop.workflow.development import CONSUMERS, MODEL_STEPS, advance, digest, sha
 
 LEASE_SECONDS = 30
 
@@ -56,6 +56,47 @@ def direction_changed(session, cycle):
     return not any(job.checkpoint.get("merge_attempted") for job in merging)
 
 
+def candidate_retry_error(session, loop, cycle, clock):
+    """One eligibility rule for controls, the operator action and worker revalidation."""
+    if not cycle or cycle.state != "attention" or cycle.stage not in MODEL_STEPS | {"verify"}:
+        return "Only an unpublished development candidate can continue in a new cycle."
+    jobs = list(session.scalars(select(Job).where(Job.cycle_id == cycle.id)))
+    if any(job.state in ("running", "reaping") for job in jobs):
+        return "Wait for execution cleanup before continuing the candidate."
+    if any(job.stage in ("publish", "merge", "deploy") for job in jobs):
+        return "Publication outcomes require reconciliation, not a new candidate cycle."
+    last = max(jobs, key=lambda job: job.sequence, default=None)
+    exhausted = (
+        cycle.deadline <= clock
+        or cycle.tokens >= cycle.config["max_tokens"]
+        or cycle.model_calls >= cycle.config["max_model_calls"]
+        or (
+            cycle.iteration >= cycle.config["max_iterations"]
+            and cycle.stage in ("verify", "review")
+            and last
+            and last.state == "succeeded"
+        )
+    )
+    if not exhausted:
+        return "Reconcile the interrupted stage within its remaining cycle budget."
+    candidate = cycle.context.get("candidate")
+    if not candidate or digest(candidate) != cycle.context.get("candidate_digest"):
+        return "No intact saved candidate is available."
+    try:
+        sha(cycle.context.get("base_sha"))
+    except ValueError:
+        return "The saved candidate's repository base is unavailable."
+    if cycle.context.get("repository_id") != cycle.config["repository_id"]:
+        return "The saved candidate's repository identity changed."
+    if (
+        not connections_match(session, loop.config, loop.project_id)
+        or any(cycle.config.get(key) != value for key, value in loop.config.items())
+        or direction_changed(session, cycle)
+    ):
+        return "The target, connections or operator decisions changed; start a fresh cycle."
+    return None
+
+
 class DevelopmentRepository:
     def __init__(self, engine):
         self.engine = engine
@@ -82,6 +123,12 @@ class DevelopmentRepository:
             return {
                 "loop": record(loop) if loop else None,
                 "cycles": [self.cycle_view(session, cycle) for cycle in cycles],
+                "retry_candidate_available": bool(
+                    loop
+                    and loop.state == "attention"
+                    and cycles
+                    and candidate_retry_error(session, loop, cycles[0], db_time(session)) is None
+                ),
             }
 
     @staticmethod
@@ -196,6 +243,7 @@ class DevelopmentRepository:
             if requested == "stop":
                 loop.state, loop.reason = "stopped", "Stopped by the operator."
                 for cycle in cycles:
+                    cycle.context = {**cycle.context, "continuation_requested": False}
                     cycle.state, cycle.reason, cycle.finished_at = "cancelled", loop.reason, clock
                     for job in session.scalars(
                         select(Job).where(
@@ -236,10 +284,24 @@ class DevelopmentRepository:
                 elif requested == "resume":
                     if loop.state != "paused":
                         raise WorkspaceError("conflict", "Only a paused loop can be resumed.")
-                    if current and current.deadline <= clock:
+                    if (
+                        current
+                        and current.deadline <= clock
+                        and not current.context.get("continuation_requested")
+                    ):
                         raise WorkspaceError(
                             "conflict", "The paused cycle expired. Stop it and start a fresh cycle."
                         )
+                elif requested == "retry_candidate":
+                    if loop.state != "attention":
+                        raise WorkspaceError(
+                            "conflict", "Only a stopped-for-attention cycle can continue."
+                        )
+                    error = candidate_retry_error(session, loop, current, clock)
+                    if error:
+                        raise WorkspaceError("conflict", error)
+                    current.context = {**current.context, "continuation_requested": True}
+                    loop.next_cycle_at = clock
                 elif requested == "reconcile":
                     if loop.state != "attention" or not current or current.deadline <= clock:
                         raise WorkspaceError(
@@ -375,7 +437,48 @@ class DevelopmentRepository:
                         .limit(5)
                     )
                 )
+                continued = (
+                    previous[0]
+                    if previous and previous[0].context.get("continuation_requested")
+                    else None
+                )
+                if continued:
+                    error = candidate_retry_error(session, loop, continued, clock)
+                    if error:
+                        continued.context = {**continued.context, "continuation_requested": False}
+                        loop.state, loop.reason = "attention", error
+                        loop.version += 1
+                        continue
                 loop.cycle_count += 1
+                carry = {}
+                if continued:
+                    verification = dict(continued.context.get("verify") or {})
+                    verification.pop("images", None)
+                    carry = {
+                        "candidate": continued.context["candidate"],
+                        "candidate_digest": continued.context["candidate_digest"],
+                        "continuation": {
+                            "cycle": continued.number,
+                            "base_sha": continued.context["base_sha"],
+                            "repository_id": continued.context["repository_id"],
+                            "evidence": {
+                                "reason": continued.reason,
+                                "verify": verification,
+                                "review": continued.context.get("review"),
+                            },
+                        },
+                    }
+                    continued.context = {
+                        **continued.context,
+                        "continuation_requested": False,
+                        "continued_in_cycle": loop.cycle_count,
+                    }
+                    continued.state = "cancelled"
+                    continued.finished_at = continued.finished_at or clock
+                    for job in session.scalars(
+                        select(Job).where(Job.cycle_id == continued.id, Job.state == "queued")
+                    ):
+                        job.state = "cancelled"
                 cycle = Cycle(
                     project_id=loop.project_id,
                     number=loop.cycle_count,
@@ -390,6 +493,7 @@ class DevelopmentRepository:
                     },
                     deadline=clock + timedelta(minutes=preferences.max_runtime_minutes),
                     context={
+                        **carry,
                         "operator_decisions": decision_context(session, loop.project_id),
                         "parallel_developers": loop.config.get("parallel_developers", 1),
                         "previous_cycles": [
