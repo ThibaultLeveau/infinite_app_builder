@@ -94,7 +94,9 @@ The script rejects a dirty tree, another branch, a local `main` not matching
 the script; the script does not query GitHub CI itself.
 
 It builds the application, connection-service and fixture-runner images with
-matching OCI revision labels. It stops only DevLoop web/worker/publisher/connector
+matching OCI revision labels. The runner installs its unchanged toolchain before
+applying the revision label, so later source/revision-only builds reuse that layer.
+It stops only DevLoop web/worker/publisher/connector
 and the host runner, backs up the database and credential volume, applies
 migrations, starts the services and checks database/schema readiness plus all
 four service heartbeats on the deployed revision. The broker runs its isolation probe before heartbeating.
@@ -475,7 +477,7 @@ conversation/decisions/Markdown/development routes. Existing loops retain their
 saved concurrency and delay until explicitly reconfigured while stopped.
 
 The connector supports five concurrent Codex turns plus SSH, with a bounded
-256-task/thread allowance and the existing 768 MiB memory limit; project/global
+512-task/thread allowance and the existing 768 MiB memory limit; project/global
 capacity limits must also allow five. After restart it must acquire the protected
 volume lock before reconciling prior Codex ownership. The lock is inherited by
 Codex children, preventing overlapping credential consumers after a parent crash.

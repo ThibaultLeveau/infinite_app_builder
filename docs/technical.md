@@ -468,10 +468,11 @@ backup with all consumers stopped, or prefer a forward fix.
 
 `parallel_developers` accepts 1–5. The connector has five Codex slots plus one SSH
 slot, inside the existing service and credential volume. The connector keeps its
-768 MiB memory limit and allows 256 tasks/threads: five pinned app-server processes
-exceed the former 128-task limit. Smoke initializes all five concurrently without
-credentials or network, under the actual configured container limits. Development reads the
-managed account without forcing parallel token refreshes; app-server retains
+768 MiB memory limit and allows 512 tasks/threads. Five real generation turns
+exceeded the intermediate 256-task limit despite initialization fitting; the observed memory peak remained
+below 512 MiB. Smoke initializes five app-servers and ephemeral development threads
+without credentials or network under the actual configured limits. Real generation
+still requires separate live verification. Development reads the managed account without forcing parallel token refreshes; app-server retains
 normal authentication renewal. See the [account/read contract](https://learn.chatgpt.com/docs/app-server#1-check-auth-state). Provider setup remains
 exclusive with its provider's work. The capacity singleton serializes Codex and
 runner claims against global/project limits and occupied fixture attempts. A
