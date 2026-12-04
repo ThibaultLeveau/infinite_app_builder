@@ -437,6 +437,10 @@ class DevelopmentRepository:
                         Job.cycle_id == cycle.id, Job.reason == LEGACY_INTERRUPTION_REASON
                     )
                 ):
+                    if cycle.tokens <= cycle.config["max_tokens"] and (
+                        not job.token_limit or job.tokens <= job.token_limit
+                    ):
+                        continue
                     if reason := token_budget_reason(cycle, job):
                         job.reason = reason
                         self.attention(session, cycle, reason)

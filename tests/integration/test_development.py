@@ -761,9 +761,9 @@ def exhausted_candidate(engine, repo, project):
     return verification["cycle"]["id"]
 
 
-@pytest.mark.parametrize("terminal", [False, True])
+@pytest.mark.parametrize("terminal,overrun", [(False, True), (True, True), (False, False)])
 def test_worker_repairs_proven_legacy_budget_reason_without_restarting_or_rewriting_history(
-    context, terminal
+    context, terminal, overrun
 ):
     from devloop.storage.development import LEGACY_INTERRUPTION_REASON
     from devloop.storage.development_models import DevelopmentLoop as Loop
@@ -773,7 +773,7 @@ def test_worker_repairs_proven_legacy_budget_reason_without_restarting_or_rewrit
     with Session(engine) as session, session.begin():
         cycle, loop = session.get(Cycle, identity), session.get(Loop, project)
         cycle.reason = loop.reason = LEGACY_INTERRUPTION_REASON
-        cycle.tokens = cycle.config["max_tokens"] + 100
+        cycle.tokens = cycle.config["max_tokens"] + (100 if overrun else 0)
         job = session.scalar(
             select(Job).where(Job.cycle_id == identity).order_by(Job.sequence.desc())
         )
@@ -784,7 +784,7 @@ def test_worker_repairs_proven_legacy_budget_reason_without_restarting_or_rewrit
         candidate = cycle.context["candidate"]
     repo.tick()
     snapshot = repo.snapshot(project)
-    if terminal:
+    if terminal or not overrun:
         assert snapshot["cycles"][0]["reason"] == LEGACY_INTERRUPTION_REASON
     else:
         assert "200,100 / 200,000 reported tokens" in snapshot["loop"]["reason"]
