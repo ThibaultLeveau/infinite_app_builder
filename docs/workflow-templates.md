@@ -113,3 +113,13 @@ target is **Beauf Land**, a browser game about mowing a garden, at
 `beauf.thibault-leveau.com`.
 
 The [API guide](api.md#application-development) provides equivalent non-UI operations.
+
+
+### Visual review evidence
+
+The isolated verifier captures the page at 320/768/1440px and accepts bounded
+PNG/JPEG diagnostics from feature tests. Review receives the actual images with
+the pinned candidate and test results. A hash or a passing generic interaction
+check alone does not establish feature-specific visual correctness. Missing or
+invalid proof cannot skip review. The [technical guide](technical.md) documents
+capture syntax, size limits and retention; API/UI snapshots retain metadata only.

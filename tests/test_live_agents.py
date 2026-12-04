@@ -73,12 +73,19 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
         "constraints": [],
     }
 
-    def generate(output=valid, tokens=50, tool=False, budget=100, **stream):
+    def generate(
+        output=valid, tokens=50, tool=False, budget=100, role="plan", context=None, **stream
+    ):
         (home / "live-output.json").write_text(
             json.dumps({"output": output, "tokens": tokens, "tool": tool, **stream})
         )
         return adapter.generate(
-            "plan", "Plan", {"objective": "Mowing game"}, "synthetic-model", budget, progress
+            role,
+            "Plan",
+            context or {"objective": "Mowing game"},
+            "synthetic-model",
+            budget,
+            progress,
         )
 
     result = generate()
@@ -106,3 +113,20 @@ def test_live_codex_structured_turn_usage_and_tool_rejection(tmp_path):
         generate(deltas=6000, request=True)
     with pytest.raises(ConnectionFailure, match="protocol response limit"):
         generate(deltas=6000, fragment_size=4000)
+
+    from test_visual_evidence import CAPTURE
+
+    result = generate(
+        output={"passed": True, "summary": "Synthetic visual review", "findings": []},
+        role="review",
+        context={"review_images": [CAPTURE]},
+        expect_images=[CAPTURE["image"]],
+    )
+    assert result["result"]["passed"]
+    with pytest.raises(ConnectionFailure, match="inline review evidence"):
+        generate(
+            role="review",
+            context={"review_images": [{"capture": "bad", "image": "https://example.com"}]},
+        )
+    with pytest.raises(ConnectionFailure, match="inline review evidence"):
+        generate(context={"review_images": [CAPTURE]})

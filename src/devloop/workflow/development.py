@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from devloop.agents import template_prompts
 from devloop.agents.development import Analysis, Development, Plan, Review, apply_changes
+from devloop.execution.evidence import image_metadata
 
 CONSUMERS = {
     "snapshot": "github",
@@ -68,6 +69,10 @@ def model_context(cycle):
     context = cycle["context"]
     base = context.get("source", {})
     source = context.get("candidate", base)
+    verification = dict(context.get("verify") or {})
+    images = verification.pop("images", [])
+    if images:
+        verification["screenshots"] = image_metadata(images)
     # Only relevant non-secret work context reaches a model, never connection config.
     return {
         "objective": cycle["objective"],
@@ -88,13 +93,18 @@ def model_context(cycle):
             "browser": (
                 "Fixed generic browser checks cover loading, local resources, main region, "
                 "keyboard/touch activation, errors and overflow at 320/768/1440px. "
-                "Screenshot hashes are metadata, not visual inspection. Feature-specific "
+                "Review receives the actual generic captures as image inputs. Feature-specific "
                 "browser assertions can run in *.test.mjs using createRequire from node:module "
                 "to load "
                 "/opt/browser/node_modules/playwright-core, executablePath /usr/bin/chromium, "
                 "args --no-sandbox --disable-dev-shm-usage --disable-gpu. Serve only /work "
                 "on 127.0.0.1 or fulfill requests from its files; no external network. Close "
-                "browsers/servers, leave source files unchanged, and keep evidence in TAP."
+                "browsers/servers, leave source files unchanged, and keep evidence in TAP. "
+                'For visual proof use t.diagnostic(JSON.stringify({capture:"label", '
+                'image:"data:image/jpeg;base64,..."})). Use real Playwright screenshots. '
+                "At most 8 feature captures, 128 KiB each, 350 KiB combined, 2048px per edge. "
+                "Captures are extracted separately from the 6000-character text log. "
+                "Prefer focused readable clips; never fabricate images or inspection results."
             ),
             "execution": (
                 "Only the isolated runner executes tests. Model roles have no tools. "
@@ -105,7 +115,8 @@ def model_context(cycle):
         "plan": context.get("plan"),
         "analysis": context.get("analyse"),
         "issue": context.get("issue"),
-        "verification": context.get("verify"),
+        "verification": verification or None,
+        "review_images": images if cycle["stage"] == "review" else [],
         "review": context.get("review"),
         "previous_cycles": context.get("previous_cycles", []),
         "open_issues": context.get("open_issues", []),

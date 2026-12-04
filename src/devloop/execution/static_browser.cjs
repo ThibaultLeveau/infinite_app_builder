@@ -3,7 +3,6 @@ const { chromium } = require('/opt/browser/node_modules/playwright-core');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 
 (async () => {
@@ -25,7 +24,7 @@ const assert = require('node:assert/strict');
   const origin = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({executablePath:'/usr/bin/chromium',
     args:['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu']});
-  const screenshots = [];
+  const images = [];
   try {
     for (const width of [320, 768, 1440]) {
       const context = await browser.newContext({viewport:{width,height:800},
@@ -63,14 +62,12 @@ const assert = require('node:assert/strict');
       }
       await page.waitForTimeout(300);
       assert.deepEqual(errors, [], 'Browser errors or unavailable resources');
-      const png = await page.screenshot({type:'png'});
-      // Retain a hash/size, keeping database evidence bounded regardless of artwork.
-      screenshots.push({width, height:800, sha256:crypto.createHash('sha256').update(png).digest('hex'),
-        bytes:png.length});
+      const jpeg = await page.screenshot({type:'jpeg', quality:40});
+      images.push({capture:`generic-${width}`, image:'data:image/jpeg;base64,'+jpeg.toString('base64')});
       await context.close();
     }
     process.stdout.write(JSON.stringify({summary:'320, 768, 1440px: loads, local assets, main region, '
-      + 'keyboard activation, arrow/space input, touch and no page overflow/errors.', screenshots}));
+      + 'keyboard activation, arrow/space input, touch and no page overflow/errors.', images}));
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

@@ -369,7 +369,8 @@ The static test profile uses the same no-network/no-mount/no-secret Docker bound
 with 768 MiB memory, one CPU, 128 processes, 16 MiB `/work`, 128 MiB `/tmp`, and
 120 seconds maximum. Fixture limits remain unchanged. Both profiles are probed at
 runner startup. Input is bounded to 1.5 MB and written non-blockingly while renewing
-ownership; output is bounded to 128 KiB. Node built-in tests and pinned Playwright
+ownership; static-job output is bounded to 1 MiB (fixture output remains 128 KiB).
+Node built-in tests and pinned Playwright
 Core 1.65.2 / image Chromium run only in that isolated profile. Target test files
 cannot select host commands, Docker options or publication policy.
 
@@ -390,15 +391,36 @@ encoded prompt limit still applies; oversized source/review context stops for
 attention instead of silently truncating the diff.
 
 Roles receive the verifier's actual capabilities. Generic browser checks do not
-prove feature-specific behavior or visual readability; stored screenshot hashes
-are not inspected images. Target `*.test.mjs` files may make additional browser
+prove feature-specific behavior. The runner now retains actual generic JPEG
+captures and optional feature captures, and Codex review receives them as image
+inputs alongside the exact candidate and test evidence. Hashes alone remain
+metadata, never visual-inspection proof. Target `*.test.mjs` files may make additional browser
 assertions within the existing isolated Node test process: use `createRequire`
 from `node:module` for `/opt/browser/node_modules/playwright-core`, Chromium at
 `/usr/bin/chromium` and the fixed runner launch flags. Only container-local source
 and loopback HTTP are available. Close resources and leave candidate files
 unchanged; the entire Node test command has a 30-second limit. Report assertions
-through TAP, never fabricated execution or visual-inspection claims. Model roles
-remain tools-disabled; the runner alone executes target code.
+through TAP, never fabricated execution or visual-inspection claims. For a feature
+capture, emit `t.diagnostic(JSON.stringify({capture: "label", image:
+"data:image/jpeg;base64,..."}))` from a real Playwright screenshot. PNG is also
+accepted. Prefer readable focused clips; allow room for the three generic captures.
+Image diagnostics are extracted before the 6,000-character text tail is retained,
+so base64 cannot displace test failures. Invalid/oversized evidence fails the check.
+
+The combined evidence is limited to 12 images, 128 KiB each and 512 KiB decoded
+total, 2048 pixels per edge and three million pixels per image. MIME, base64 and
+image headers/dimensions are validated without fetching URLs or decoding pixels
+on the host. Only inline PNG/JPEG is allowed; remote URLs, paths and SVG are rejected.
+The connector validates the bounds again and sends image inputs only to review;
+encoded image bytes are excluded from the text prompt. Model roles remain
+tools-disabled; the runner alone executes target code. The pinned app-server's
+`turn/start` image input is used; see [official input support](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+
+Captures are stored in the existing cycle/job JSONB evidence and covered by the
+same indefinite retention and protected PostgreSQL backup/restore policy. Public
+operator snapshots omit the binary image data and expose capture names, dimensions,
+bytes and hashes. No file server, object store, new entity or migration is introduced.
+Old cycles containing only hashes cannot retroactively claim image review.
 
 The connector opts out of redundant text/reasoning fragments and discards any
 that still arrive, after rejecting server requests and accounting for usage.

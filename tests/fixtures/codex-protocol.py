@@ -91,6 +91,10 @@ for line in sys.stdin:
             else None
         )
         if live:
+            if "expect_images" in live:
+                inputs = request["params"]["input"]
+                assert [i["url"] for i in inputs if i["type"] == "image"] == live["expect_images"]
+                assert "data:image" not in inputs[0]["text"]
             # Deliberately send fragments despite opt-out, modelling queued/legacy
             # notifications. The complete structured response below is authoritative.
             for index in range(live.get("deltas", 0)):

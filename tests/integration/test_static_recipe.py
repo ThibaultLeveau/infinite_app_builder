@@ -4,8 +4,10 @@ from threading import Event
 from uuid import uuid4
 
 import pytest
+from test_visual_evidence import CAPTURE
 
 from devloop.execution.docker import DockerRunner
+from devloop.execution.evidence import validate_images
 from devloop.workflow.development import digest
 
 pytestmark = pytest.mark.integration
@@ -20,12 +22,19 @@ def test_real_javascript_browser_checks_are_isolated_and_fail_on_regression():
     runner.verify_isolation(stop, static=True)
     files = {
         "index.html": '<!doctype html><meta name="viewport" content="width=device-width">'
-        "<title>Synthetic mowing</title><main><button>Play</button></main>"
+        "<title>Synthetic mowing</title><main><button>Play</button>"
+        '<canvas width="400" height="400" style="max-width:100%;height:auto"></canvas></main>'
+        "<script>const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');"
+        "const pixels=ctx.createImageData(400,400);let seed=123456;"
+        "for(let i=0;i<pixels.data.length;i++){seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;"
+        "pixels.data[i]=i%4===3?255:seed&255;}ctx.putImageData(pixels,0,0);</script>"
         '<script type="module" src="game.mjs"></script>',
         "game.mjs": "export const mow = (grass) => Math.max(0, grass - 1);",
         "game.test.mjs": "import test from 'node:test';import assert from 'node:assert/strict';"
-        "import {mow} from './game.mjs';test('mowing clears grass without going negative',()=>{"
-        "assert.equal(mow(2),1);assert.equal(mow(0),0);});",
+        "import {mow} from './game.mjs';test('mowing clears grass without going negative',t=>{"
+        "assert.equal(mow(2),1);assert.equal(mow(0),0);"
+        + f"t.diagnostic({json.dumps(json.dumps(CAPTURE))});"
+        + "});",
     }
     for broken in (False, True):
         if broken:
@@ -43,7 +52,14 @@ def test_real_javascript_browser_checks_are_isolated_and_fail_on_regression():
             assert result["passed"] is (not broken), result
             assert result["source_digest"] == digest(files)
             assert result["browser_passed"], result
-            assert len(result["screenshots"]) == 3
+            assert len(result["screenshots"]) == (3 if broken else 4)
+            images = validate_images(result["images"])
+            assert [i["width"] for i in images][-3:] == [320, 768, 1440]
+            assert all(i["image"].startswith("data:image/jpeg;base64,") for i in images[-3:])
+            if not broken:
+                assert images[0]["image"] == CAPTURE["image"]
+            assert "data:image" not in json.dumps(result["checks"])
+            assert 128 * 1024 < len(json.dumps(result).encode()) < 1024 * 1024
             assert result["tests_passed"] == (0 if broken else 1)
         finally:
             runner.remove(identity)
