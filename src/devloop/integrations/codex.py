@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from devloop.integrations.common import ConnectionFailure, connected
 
 CODEX_VERSION = "0.155.0"
+DEVELOPMENT_TURN_SECONDS = 20 * 60
 DISABLED_FEATURES = (
     "shell_tool",
     "shell_snapshot",
@@ -517,7 +518,13 @@ class Codex:
                     **({"effort": effort} if effort else {}),
                 },
             )["turn"]["id"]
-            result = rpc.wait("turn/completed", 600, lambda p: p.get("turn", {}).get("id") == turn)
+            # Long reasoning turns keep their work; Progress still enforces the
+            # original cycle deadline and token allocation throughout this wait.
+            result = rpc.wait(
+                "turn/completed",
+                DEVELOPMENT_TURN_SECONDS,
+                lambda p: p.get("turn", {}).get("id") == turn,
+            )
             if result["turn"]["status"] != "completed":
                 raise turn_failure(result["turn"])
             output = structured_output(rpc.events, output_type, thread, turn)

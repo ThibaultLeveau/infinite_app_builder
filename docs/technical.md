@@ -431,7 +431,7 @@ form a complete answer, including a final fragment, but commentary, reasoning an
 other turns are excluded. Ambiguous finals and incomplete/oversized answers fail
 with bounded counts/sizes, never raw provider text. See the
 [App Server model and turn contracts](https://learn.chatgpt.com/docs/app-server).
-Development turns have a ten-minute deadline and bounded
+Development turns have a twenty-minute deadline and bounded
 protocol input/output/events. Usage notifications accumulate durably, including
 reconciled invocations; reported limits cancel the turn. No usage report means no
 accepted result. Source/instructions reach Codex; provider configuration and

@@ -244,7 +244,8 @@ idle backoff and failure reconciliation still take time.
 
 ### Temporary Codex interruptions
 
-A delayed or interrupted Codex response normally recovers without your help.
+Codex can take up to twenty minutes to prepare a response, within the cycle's
+existing limits. A delayed or interrupted response normally recovers without your help.
 Development shows **Queued** with an automatic-retry message and preserves the
 work already completed. It retries the affected role after 30 seconds, then
 2 minutes, within the cycle's existing limits. You can leave the workflow running;
