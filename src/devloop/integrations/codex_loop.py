@@ -80,6 +80,7 @@ class GoalRPC(RPC):
                 "dynamicToolCall",
                 "contextCompaction",
                 "functionCallOutput",
+                "sleep",  # Interruptible clock wait; no execution environment is involved.
             ):
                 raise ConnectionFailure(
                     "Codex attempted execution outside the isolated project tools."
