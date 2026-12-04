@@ -1,5 +1,18 @@
 # Next steps
 
+## Development interruption diagnostics
+
+[Issue #31](https://github.com/ThibaultLeveau/infinite_app_builder/issues/31) fixes
+the generic “Execution stopped or access changed” message emitted for token-budget
+stops. The five observed occurrences were budget overruns, with verified provider
+connections still intact. Cycle and individual-call reasons now identify their
+reported consumption and limit; the page shows cycle usage against its limits.
+Recovery controls share server eligibility with the API: an exhausted cycle uses
+explicit saved-candidate continuation when eligible, otherwise stop/start, while
+reconciliation requires remaining time/budget and completed cleanup. Existing
+active budget stops are relabeled from their persisted evidence without restarting
+work, discarding the candidate, changing limits or rewriting terminal history.
+
 ## Delivered: parallel development, operator decisions and 3D Beauf Land
 
 [Issue #23](https://github.com/ThibaultLeveau/infinite_app_builder/issues/23) tracks

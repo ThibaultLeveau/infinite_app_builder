@@ -27,6 +27,64 @@ from devloop.storage.workspace import (
 from devloop.workflow.development import CONSUMERS, MODEL_STEPS, advance, digest, sha
 
 LEASE_SECONDS = 30
+LEGACY_INTERRUPTION_REASON = (
+    "Execution stopped or access changed. Reconcile the saved stage before continuing."
+)
+
+
+def token_budget_reason(cycle, job=None):
+    if cycle.tokens >= cycle.config["max_tokens"]:
+        return (
+            f"The cycle token budget is exhausted ({cycle.tokens:,} / "
+            f"{cycle.config['max_tokens']:,} reported tokens)."
+        )
+    if job and job.token_limit and job.tokens > job.token_limit:
+        return (
+            f"This model call exceeded its token allocation ({job.tokens:,} / "
+            f"{job.token_limit:,} reported tokens). The cycle still has budget remaining."
+        )
+    return None
+
+
+def progress_error(session, cycle, job, loop, clock):
+    if cycle.state != "running":
+        return "A peer stage stopped; reconcile after all tasks finish."
+    if loop.state not in ("running", "paused"):
+        return "The workflow stopped; this stage can no longer continue."
+    if cycle.deadline <= clock:
+        return "The cycle runtime budget was exhausted."
+    if not connections_match(session, cycle.config, cycle.project_id):
+        return "A provider connection or project target changed; verify execution settings."
+    if direction_changed(session, cycle):
+        return "Superseded by a newer operator decision."
+    # Reaching the exact allocation is allowed for the current result. New claims
+    # require remaining budget; retrospective usage above the cap cannot advance.
+    if cycle.tokens > cycle.config["max_tokens"] or (
+        job.token_limit and job.tokens > job.token_limit
+    ):
+        return token_budget_reason(cycle, job)
+    return None
+
+
+def reconcile_error(session, loop, cycle, clock):
+    if not loop or loop.state != "attention" or not cycle or cycle.state != "attention":
+        return "Only an interrupted cycle can be reconciled."
+    if not connections_match(session, loop.config, loop.project_id):
+        return "Connections changed. Stop, verify and save deployment settings again."
+    if direction_changed(session, cycle):
+        return "Operator decisions changed. Stop and start a fresh cycle."
+    jobs = list(session.scalars(select(Job).where(Job.cycle_id == cycle.id)))
+    if any(job.state in ("running", "reaping") for job in jobs):
+        return "Wait for execution cleanup before reconciling."
+    if cycle.deadline <= clock:
+        return "The cycle runtime budget was exhausted. Stop and start a fresh cycle."
+    if reason := token_budget_reason(cycle):
+        return reason + " Stop and start a fresh cycle."
+    if cycle.model_calls >= cycle.config["max_model_calls"]:
+        return "The cycle model-call budget is exhausted. Stop and start a fresh cycle."
+    if not any(job.state == "attention" for job in jobs):
+        return "No interrupted stage can be reconciled. Stop and start a fresh cycle."
+    return None
 
 
 def connections_match(session, config, project_id):
@@ -120,20 +178,31 @@ class DevelopmentRepository:
                     .limit(30)
                 )
             )
+            current = cycles[0] if cycles else None
+            clock = db_time(session)
+            retry_available = bool(
+                loop
+                and loop.state == "attention"
+                and candidate_retry_error(session, loop, current, clock) is None
+            )
+            recovery_error = reconcile_error(session, loop, current, clock)
             return {
                 "loop": record(loop) if loop else None,
                 "cycles": [self.cycle_view(session, cycle) for cycle in cycles],
-                "retry_candidate_available": bool(
-                    loop
-                    and loop.state == "attention"
-                    and cycles
-                    and candidate_retry_error(session, loop, cycles[0], db_time(session)) is None
+                "retry_candidate_available": retry_available,
+                "reconcile_available": recovery_error is None,
+                "recovery_reason": (
+                    recovery_error or ""
+                    if loop and loop.state == "attention" and not retry_available
+                    else ""
                 ),
             }
 
     @staticmethod
     def cycle_view(session, cycle):
         result = record(cycle)
+        result["token_limit"] = cycle.config["max_tokens"]
+        result["model_call_limit"] = cycle.config["max_model_calls"]
         # Return bounded operator evidence, not repeated copies of full source artifacts.
         result["context"] = {
             key: value
@@ -303,27 +372,16 @@ class DevelopmentRepository:
                     current.context = {**current.context, "continuation_requested": True}
                     loop.next_cycle_at = clock
                 elif requested == "reconcile":
-                    if loop.state != "attention" or not current or current.deadline <= clock:
-                        raise WorkspaceError(
-                            "conflict", "Only an unexpired interrupted cycle can be reconciled."
-                        )
+                    error = reconcile_error(session, loop, current, clock)
+                    if error:
+                        if candidate_retry_error(session, loop, current, clock) is None:
+                            error = "The cycle budget is exhausted. Continue the saved candidate."
+                        raise WorkspaceError("conflict", error)
                     jobs = list(session.scalars(select(Job).where(Job.cycle_id == current.id)))
                     interrupted = [job for job in jobs if job.state == "attention"]
-                    if not interrupted or any(job.state in ("running", "reaping") for job in jobs):
-                        raise WorkspaceError(
-                            "conflict", "Wait for execution cleanup before reconciling."
-                        )
-                    if (
-                        current.tokens >= current.config["max_tokens"]
-                        or current.model_calls >= current.config["max_model_calls"]
-                    ):
-                        raise WorkspaceError(
-                            "conflict",
-                            "The cycle budget is exhausted. Stop it and start a fresh cycle.",
-                        )
                     for job in interrupted:
                         job.state, job.owner, job.ready_at = "queued", None, clock
-                    current.state, current.finished_at = "running", None
+                    current.state, current.reason, current.finished_at = "running", "", None
                 loop.state, loop.reason = "running", "Execution requested."
             loop.version += 1
             session.flush()
@@ -364,6 +422,29 @@ class DevelopmentRepository:
     def tick(self):
         with self.transaction() as session:
             clock = db_time(session)
+            # Repair only a provable legacy misclassification on a stopped-for-
+            # attention cycle. Keep usage, artifacts, terminal history and state.
+            for cycle in session.scalars(
+                select(Cycle).where(
+                    Cycle.state == "attention", Cycle.reason == LEGACY_INTERRUPTION_REASON
+                )
+            ):
+                loop = require(session, Loop, cycle.project_id)
+                if loop.state != "attention" or loop.reason != LEGACY_INTERRUPTION_REASON:
+                    continue
+                for job in session.scalars(
+                    select(Job).where(
+                        Job.cycle_id == cycle.id, Job.reason == LEGACY_INTERRUPTION_REASON
+                    )
+                ):
+                    if cycle.tokens <= cycle.config["max_tokens"] and (
+                        not job.token_limit or job.tokens <= job.token_limit
+                    ):
+                        continue
+                    if reason := token_budget_reason(cycle, job):
+                        job.reason = reason
+                        self.attention(session, cycle, reason)
+                        break
             for job in session.scalars(
                 select(Job).where(Job.state == "running", Job.lease_until <= clock)
             ):
@@ -371,7 +452,7 @@ class DevelopmentRepository:
                 self.attention(
                     session,
                     require(session, Cycle, job.cycle_id),
-                    "A stage was interrupted. Its outcome needs reconciliation.",
+                    job.reason or "The stage lease expired. Its outcome needs reconciliation.",
                 )
             for cycle in session.scalars(
                 select(Cycle).where(Cycle.state == "running", Cycle.deadline <= clock)
@@ -558,7 +639,11 @@ class DevelopmentRepository:
                         or cycle.tokens >= cycle.config["max_tokens"]
                     ):
                         job.state = "attention"
-                        self.attention(session, cycle, "The cycle model budget was exhausted.")
+                        job.reason = token_budget_reason(cycle) or (
+                            "The cycle model-call budget is exhausted "
+                            f"({cycle.model_calls} / {cycle.config['max_model_calls']} calls)."
+                        )
+                        self.attention(session, cycle, job.reason)
                         continue
                     running = list(
                         session.scalars(
@@ -586,6 +671,7 @@ class DevelopmentRepository:
                     # to the cycle; a reconciled invocation starts its own counter at zero.
                     job.tokens = 0
                 job.state, job.owner = "running", owner
+                job.reason, job.finished_at = "", None
                 job.generation += 1
                 job.lease_until = clock + timedelta(seconds=LEASE_SECONDS)
                 session.flush()
@@ -612,19 +698,13 @@ class DevelopmentRepository:
             cycle = require(session, Cycle, job.cycle_id)
             loop = require(session, Loop, cycle.project_id)
             if tokens is not None:
-                if not isinstance(tokens, int) or tokens < job.tokens:
+                if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < job.tokens:
+                    job.reason = "The model reported invalid token usage; this stage was stopped."
                     return False
                 cycle.tokens += tokens - job.tokens
                 job.tokens = tokens
-            if (
-                cycle.state != "running"
-                or loop.state not in ("running", "paused")
-                or cycle.deadline <= db_time(session)
-                or not connections_match(session, cycle.config, cycle.project_id)
-                or direction_changed(session, cycle)
-                or cycle.tokens > cycle.config["max_tokens"]
-                or (job.token_limit and job.tokens > job.token_limit)
-            ):
+            if reason := progress_error(session, cycle, job, loop, db_time(session)):
+                job.reason = reason
                 return False
             if checkpoint is not None:
                 job.checkpoint = checkpoint
@@ -654,17 +734,13 @@ class DevelopmentRepository:
                     "A peer stage stopped; reconcile after all tasks finish.",
                 )
                 return False
-            if (
-                reason
-                or not connections_match(session, cycle.config, cycle.project_id)
-                or cycle.deadline <= clock
-                or cycle.tokens > cycle.config["max_tokens"]
-                or (job.token_limit and job.tokens > job.token_limit)
-            ):
+            failure = job.reason or progress_error(session, cycle, job, loop, clock) or reason
+            if failure:
                 job.state, job.reason = (
                     "attention",
-                    reason or "Target access or cycle deadline changed.",
+                    failure,
                 )
+                job.finished_at = clock
                 self.attention(session, cycle, job.reason)
                 return False
             context = dict(cycle.context)
@@ -758,7 +834,7 @@ class DevelopmentRepository:
             if job.consumer == "runner" and job.state == "reaping":
                 cycle = require(session, Cycle, job.cycle_id)
                 job.state = "cancelled" if cycle.state == "cancelled" else "attention"
-                job.reason = "Isolated job removed; execution capacity released."
+                job.reason = job.reason or "Isolated job removed; execution capacity released."
 
     def codex_cleaned(self, identity, owner, generation):
         """Called only after the connector has terminated the complete subprocess group."""
@@ -772,7 +848,7 @@ class DevelopmentRepository:
             ):
                 cycle = require(session, Cycle, job.cycle_id)
                 job.state = "cancelled" if cycle.state == "cancelled" else "attention"
-                job.reason = "Codex process cleanup confirmed; capacity released."
+                job.reason = job.reason or "Codex process cleanup confirmed; capacity released."
 
     def recover_codex(self, owner):
         """New connector owns the volume lock inherited by all prior Codex children."""
