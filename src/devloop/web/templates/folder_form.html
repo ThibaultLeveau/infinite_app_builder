@@ -1,6 +1,6 @@
 {% extends 'base.html' %}{% from 'forms.html' import hidden, field %}
 {% block title %}New folder{% endblock %}{% block main_class %}narrow{% endblock %}
 {% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span>New folder</span>{% endblock %}
-{% block content %}<div class="page-heading"><div><h1>A place for related ideas.</h1><p class="muted">Folders keep conversations organized within {{ project.name }}.</p></div></div>
-<form method="post">{{ hidden(csrf, request_key) }}<div class="form-section">{{ field('name', 'Folder name', values, placeholder='Ideas, product, or engineering', required=true, max=100) }}</div><div class="form-actions"><a class="button subtle" href="/projects/{{ project.id }}">Cancel</a><button class="button primary" type="submit">Create folder</button></div></form>
+{% block content %}<div class="page-heading"><div><h1>New folder</h1><p class="muted">Folders keep conversations organized within {{ project.name }}.</p></div></div>
+<form method="post">{{ hidden(csrf, request_key) }}<div class="form-section">{{ field('name', 'Folder name', values, placeholder='Ideas, product, or engineering', required=true, max=100) }}</div><div class="form-actions"><a class="button subtle" href="/projects/{{ project.id }}/conversations">Cancel</a><button class="button primary" type="submit">Create folder</button></div></form>
 <p class="inline-note">{{ icon('folder', 17) }}This is a workspace folder for chats. It does not create a directory on your computer or remote host.</p>{% endblock %}

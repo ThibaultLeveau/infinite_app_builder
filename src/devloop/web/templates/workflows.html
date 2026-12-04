@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
-{% block title %}Workflows · {{ project.name }}{% endblock %}
-{% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span class="current-location">Workflows</span>{% endblock %}
+{% block title %}Fixture runs · {{ project.name }}{% endblock %}
+{% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span class="current-location">Fixture runs</span>{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">WORKFLOWS</p><h1>From intention to iteration.</h1><p class="muted">Follow the work, across agents and every revision.</p></div><a class="button primary" href="/projects/{{ project.id }}/workflows/new">{{ icon('plus',18) }}New fixture run</a></div>
+<div class="page-heading"><div><h1>Fixture runs</h1><p class="muted">Explore the workflow with a bundled demo application.</p></div><a class="button primary" href="/projects/{{ project.id }}/workflows/new">{{ icon('plus',18) }}New fixture run</a></div>
 <div class="workflow-overview"><span class="badge">Fixture environment</span><span>{{ capacity.occupied }} / {{ capacity.maximum }} execution slots occupied</span><a href="/projects/{{ project.id }}/loop">Project concurrency</a><a href="/workflows/capacity">Global limit</a></div>
 <p><a href="/projects/{{ project.id }}/development">Application development</a> · <a href="/workflow-templates?project_id={{ project.id }}">Configure a workflow template</a> · Five recipes for your application's next steps.</p>
 <p class="inline-note">{{ icon('info',17) }}Deterministic agents work on a bundled task application. Git changes and checks are real; draft PRs are simulated.</p>

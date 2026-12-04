@@ -3,9 +3,33 @@
 Start with a project. Give related ideas a folder, and save conversations you can
 return to when you are ready for the next step.
 
+## Find your way around
+
+The sidebar switches between projects. **All projects** returns to the workspace;
+**Recent conversations** belongs to the selected project. **Tools & settings**
+contains workflow templates, workspace settings (provider connections) and guides.
+On mobile, the labeled **Menu** button opens this sidebar; Escape closes it and
+returns focus to the button.
+
+Every project has the same navigation, with the current section highlighted:
+
+| Section | What you will find |
+| --- | --- |
+| Overview | Project context, three recent conversations and three latest deliveries. |
+| Conversations | All saved chats, folder filters and actions to create a chat or folder. |
+| Development | The real application's workflow, progress and explicit start/pause/stop controls. |
+| Changelog | Verified deliveries and how to try them. |
+| Decisions | The direction you give the project. |
+| Settings | General project details, loop settings and bundled **Fixture runs**. |
+
+Project navigation stays visible on small screens, arranged in two or three columns.
+Navigation links share one selected style; dark buttons identify primary actions
+such as **New chat** or **Save project**. Fixture runs use a bundled demo application;
+the real selected application is managed in **Development**.
+
 ## Create a project
 
-1. In **Settings → Integrations**, connect and verify **GitHub** and **Remote SSH**.
+1. In **Workspace settings → Integrations**, connect and verify **GitHub** and **Remote SSH**.
    Both are required for new projects; Codex is optional for this step.
 2. Choose **New project**, enter its name and an optional description.
 3. Select a remote folder. **Browse selected folder** opens its children; **Parent
@@ -58,7 +82,7 @@ way until you explicitly start or resume them in **Development**.
 
 ## Organize with folders
 
-Choose **New folder** on a project and give it a name. Folder names are unique
+Open **Conversations**, choose **New folder** and give it a name. Folder names are unique
 within that project, ignoring case. Select a folder to filter its conversations,
 or **All conversations** to see the entire project.
 
@@ -83,7 +107,7 @@ Each new intentional submission receives a new key.
 
 ## Integration profiles
 
-Use **Settings → Integrations** for the guided real setup: GitHub App authorization
+Use **Workspace settings → Integrations** for the guided real setup: GitHub App authorization
 and repository selection, ChatGPT/Codex sign-in and a response check, then SSH
 key authorization and host verification. Follow [Connect your tools](integrations.md)
 for the complete steps and recovery instructions. A connection is marked verified
@@ -94,7 +118,7 @@ credential references are not resolved or adopted by the new service.
 
 ## Configure a project loop
 
-Open a project’s **Loop settings**. Save:
+Open a project’s **Settings → Loop settings**. Save:
 
 - A [workflow template](workflow-templates.md) and its application objective,
   or Custom preferences. Previewing a template does not save it.
@@ -117,7 +141,7 @@ model budgets and pause/stop/recovery behavior.
 
 ## Watch a workflow run
 
-Open the project’s **Workflows**, choose **New fixture run**, and start it. The
+Open the project’s **Settings → Fixture runs**, choose **New fixture run**, and start it. The
 bundled task application needs completion persistence and a completed-task count.
 Two developer branches can work in parallel, subject to project/global capacity.
 The default scenario deliberately fails one check so you can watch a second

@@ -51,6 +51,7 @@ const screenshots = process.env.DEVLOOP_SCREENSHOTS || "/tmp/devloop-browser";
       .click();
     await page.waitForURL(/\/projects\/[0-9a-f-]{36}$/);
     const projectUrl = page.url();
+    await page.getByRole("navigation", {name: "Project navigation"}).getByRole("link", {name: "Conversations", exact: true}).click();
     await page.getByRole("link", { name: "New folder", exact: true }).click();
     await page.getByLabel("Folder name").fill("Product");
     await page.getByRole("button", { name: "Create folder" }).click();

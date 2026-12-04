@@ -1,6 +1,6 @@
 {% extends 'base.html' %}{% from 'forms.html' import hidden, field %}
 {% block title %}New fixture run{% endblock %}{% block main_class %}narrow{% endblock %}
-{% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}/workflows">{{ project.name }} · Workflows</a><span class="separator">/</span><span class="current-location">New run</span>{% endblock %}
+{% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}/workflows">{{ project.name }} · Fixture runs</a><span class="separator">/</span><span class="current-location">New run</span>{% endblock %}
 {% block content %}
 <div class="page-heading"><div><p class="eyebrow">START A WORKFLOW</p><h1>Make the loop visible.</h1><p class="muted">Two parallel changes. Real checks. Every iteration recorded.</p></div></div>
 <div class="notice">{{ icon('info',18) }}<span>This run uses the bundled task fixture: persist completed tasks and report their count. Agents are deterministic and GitHub publication is simulated.</span></div>

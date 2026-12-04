@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% from 'forms.html' import hidden, folder_select %}
 {% block title %}{{ chat.title if chat else 'New chat' }}{% endblock %}{% block main_class %}chat-page{% endblock %}
 {% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span class="truncate">{{ chat.title if chat else 'New chat' }}</span>{% endblock %}
-{% block actions %}{% if chat %}<a class="icon-button" href="/chats/{{ chat.id }}/settings" aria-label="Conversation settings">{{ icon('settings') }}</a>{% endif %}<span class="badge">Saved chat</span>{% endblock %}
+{% block actions %}{% if chat %}<a class="icon-button" href="/chats/{{ chat.id }}/settings" aria-label="Conversation settings">{{ icon('settings') }}</a>{% endif %}<span class="badge">{{ 'Saved chat' if chat else 'New chat' }}</span>{% endblock %}
 {% block content %}
 {% if chat %}<div class="chat-status">{{ icon('info', 16) }}Your requests guide this project · AI replies unavailable</div><div class="conversation" aria-label="Saved messages">{% for message in messages %}<article class="message user"><div class="message-label">You</div>{{ message.body }}<div class="message-meta">{{ 'Project decision' if message.is_decision else 'Saved note' }} · {{ message.created_at.strftime('%d %b, %H:%M') }} UTC</div></article>{% endfor %}</div>
 {% else %}<div class="chat-intro"><div class="welcome-symbol">{{ icon('chat', 28) }}</div><h1>Make room for an idea.</h1><p>Start a conversation in {{ project.name }}.<br>Describe the direction you want the project to take.</p></div>{% endif %}

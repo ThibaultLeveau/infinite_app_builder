@@ -45,7 +45,13 @@ layout fit.
 - Chats: a bounded message column and a visible composer. Show saved messages
   honestly, with an explicit execution limitation beside the composer.
 - Navigation: outline SVG icons from the shared macro, a neutral selected state,
-  consistent labels and real links. No decorative arrows on controls.
+  consistent labels and real links. No decorative arrows on controls. Keep the
+  sidebar's project list separate from recent conversations and global tools.
+  Every project shares Overview, Conversations, Development, Changelog, Decisions
+  and Settings links. On narrow screens all six remain visible in a grid.
+  Underline the active project destination; reserve dark buttons for primary
+  actions. General, Loop settings and Fixture runs belong to project Settings.
+  Workspace settings explicitly names the separate global integration area.
 - Small screens: a collapsible workspace sidebar, one-column forms and cards,
   wrapping toolbars, and no page-level horizontal overflow at 320px.
 - Workflow graphs: bounded SVG canvas, semantic step buttons, an accessible list,

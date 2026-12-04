@@ -16,6 +16,19 @@ architectural boundary changes. Paused/stopped workflows remain paused/stopped.
 Existing Attention states require the existing explicit reconciliation operation;
 this release does not silently restart historical or exhausted work.
 
+## Clear workspace and project navigation
+
+[Issue #37](https://github.com/ThibaultLeveau/infinite_app_builder/issues/37)
+separates the sidebar's project list, recent conversations and global tools.
+Every project page shares six labeled destinations with a current-section state.
+Conversations and their folder filters have a dedicated page; the overview puts
+recent conversations before deliveries. Settings groups General, Loop settings
+and explicitly labeled Fixture runs, separating the bundled demo from real
+application Development. Mobile navigation has a labeled Menu button and visible
+project links; documentation shares the selected treatment and sidebar width.
+Existing URLs and legacy folder links remain usable. This is a presentation change
+within Jinja/CSS and existing read APIs, with no migration or execution-policy change.
+
 ## Project changelogs and proactive development
 
 [Issue #35](https://github.com/ThibaultLeveau/infinite_app_builder/issues/35) adds

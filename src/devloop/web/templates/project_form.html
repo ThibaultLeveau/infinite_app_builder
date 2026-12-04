@@ -2,10 +2,10 @@
 {% block title %}{{ 'Project settings' if project else 'New project' }}{% endblock %}
 {% block actions %}{% endblock %}
 {% block main_class %}narrow{% endblock %}
-{% block breadcrumb %}<a href="/">Workspace</a><span class="separator">/</span><span>{{ 'Project settings' if project else 'New project' }}</span>{% endblock %}
+{% block breadcrumb %}<a class="truncate" href="{{ '/projects/' ~ project.id if project else '/' }}">{{ project.name if project else 'Workspace' }}</a><span class="separator">/</span><span>{{ 'Project settings' if project else 'New project' }}</span>{% endblock %}
 {% block content %}
 <div class="page-heading"><div><p class="eyebrow">{{ 'MAKE IT YOURS' if project else 'A NEW BEGINNING' }}</p><h1>{{ 'Project settings' if project else 'Give your idea a home.' }}</h1><p class="muted">{{ 'The context behind your conversations.' if project else 'Choose a name, a remote folder, and a GitHub repository.' }}</p></div></div>
-{% if project %}<nav class="settings-tabs" aria-label="Project settings"><a class="active" href="/projects/{{ project.id }}/settings" aria-current="page">General</a><a href="/projects/{{ project.id }}/loop">Loop settings</a></nav>{% endif %}
+
 <form method="post" {% if not project %}data-project-sources data-ready="{{ sources_ready|string|lower }}"{% endif %}>
   {{ hidden(csrf, request_key) }}{% if project %}<input type="hidden" name="version" value="{{ values.get('version', project.version) }}">{% endif %}
   <div class="form-section"><div class="form-grid">

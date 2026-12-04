@@ -287,7 +287,7 @@ Provider connection contracts are documented below.
 ## Real provider connections
 
 The legacy `/integrations` contract describes saved, unconnected profiles. The
-following contracts power **Settings → Integrations** and use the same operator,
+following contracts power **Workspace settings → Integrations** and use the same operator,
 CSRF/API-key, UUID idempotency and stale-version rules as other workspace actions.
 
 | Method / path | Result |

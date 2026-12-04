@@ -2,8 +2,7 @@
 {% block title %}Loop settings{% endblock %}{% block main_class %}narrow{% endblock %}
 {% block actions %}{% endblock %}
 {% block breadcrumb %}<a class="truncate" href="/projects/{{ project.id }}">{{ project.name }}</a><span class="separator">/</span><span class="current-location">Loop settings</span>{% endblock %}
-{% block content %}<div class="page-heading"><div><p class="eyebrow">A RHYTHM FOR YOUR PROJECT</p><h1>Loop settings</h1><p class="muted">Set the direction. Keep the boundaries clear.</p></div></div>
-<nav class="settings-tabs" aria-label="Project settings"><a href="/projects/{{ project.id }}/settings">General</a><a class="active" href="/projects/{{ project.id }}/loop" aria-current="page">Loop settings</a><a href="/projects/{{ project.id }}/development">Development</a></nav>
+{% block content %}<div class="page-heading"><div><h1>Loop settings</h1><p class="muted">Set the direction. Keep the boundaries clear.</p></div></div>
 <div class="notice">{{ icon('info', 18) }}<span>Saving preferences does not start work. Start a configured static application workflow from Development. Project concurrency is shared with fixture runs.</span></div>
 <form method="post" action="/projects/{{ project.id }}/loop">{{ hidden(csrf, request_key) }}<input type="hidden" name="version" value="{{ values.get('version', 0) }}"><input type="hidden" name="template_version" value="{{ values.get('template_version', 1) }}">
 <div class="form-section template-picker"><h2>Workflow template</h2>
