@@ -737,3 +737,28 @@ including explicit candidate continuation, adopt it. Paused/stopped projects are
 not started by the upgrade. JSONB and source copies share existing indefinite
 retention, PostgreSQL backups and matched-release restoration; no migration or
 new entity is required.
+
+
+## Release convergence and repair evidence
+
+A review's `findings` remain release blockers. Its `follow_ups` are at most ten
+nonempty strings of 1,000 characters, optional for historical stored outputs but
+required in new provider schemas. A passing review may retain optional follow-ups;
+it still cannot have blocking findings. The worker takes suggestions only from
+the latest verified release into `deferred_improvements`, independently of failed
+or idle attempts. These are model proposals, never execution or release authority.
+
+Failed verification/review records `correction` with the originating attempt, stage,
+summary and bounded findings in the existing cycle JSONB. New development invalidates
+old verification/review but retains these repair instructions until passing review.
+The accepted analysis remains the same. Job history retains original evidence.
+The snapshot adds `attempt_limit` per cycle and a nullable typed `latest_release`
+using the existing changelog projection, without source or credential data. HTML
+and `/api/v1/projects/{id}/development` share these fields. No migration or additional
+store is introduced; normal PostgreSQL retention, backups and restoration apply.
+
+On Node timeout, the verifier preserves bounded partial stdout/stderr (6,000
+characters), omits capture payloads and still returns exit 124. Partial captures
+are never accepted. Source-integrity failures list changed/missing/added paths;
+byte comparisons also detect non-UTF-8 mutation without losing the diagnostic.
+Neither change relaxes the isolated runner limits or verification gates.

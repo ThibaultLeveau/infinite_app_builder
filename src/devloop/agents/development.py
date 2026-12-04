@@ -147,13 +147,23 @@ class ReleaseNote(Structured):
 class Review(Structured):
     # New provider responses include this field; persisted legacy reviews may omit it.
     model_config = ConfigDict(
-        json_schema_extra={"required": ["passed", "summary", "findings", "release_note"]}
+        json_schema_extra={
+            "required": ["passed", "summary", "findings", "release_note", "follow_ups"]
+        }
     )
 
     passed: bool
     summary: str = Field(min_length=1, max_length=3000)
     findings: list[str] = Field(max_length=20)
     release_note: ReleaseNote | None = None
+    follow_ups: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("follow_ups")
+    @classmethod
+    def bounded_follow_ups(cls, values):
+        if any(not value.strip() or len(value) > 1000 for value in values):
+            raise ValueError("Follow-ups need nonempty text of at most 1000 characters")
+        return values
 
     @model_validator(mode="after")
     def coherent_verdict(self):

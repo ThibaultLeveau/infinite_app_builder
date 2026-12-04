@@ -193,3 +193,21 @@ and describe project conventions and verification. Existing architecture and
 scoped agent instructions must be followed and kept accurate; review checks them.
 Missing required guides block publication. This does not start inactive projects
 or grant permission for new stacks, backends, tools or release-policy changes.
+
+
+## A release is the outcome of a cycle
+
+One cycle prepares one complete, scoped improvement and finishes its verified
+release before continuous improvement selects another. A build attempt or correction
+is internal work on that same release, not delivered progress. Development shows
+**Release in preparation**, **Correcting this release**, or **Release in progress**,
+with the latest verified delivery and a link to the changelog. Failed checks and
+review blockers remain visible while repairs and new checks run.
+
+The review returns concrete blocking findings separately from optional ideas for a
+later release. Optional polish cannot expand the accepted scope repeatedly. Real
+regressions, unmet acceptance, security and accessibility defects remain blocking;
+there is no forced release after a fixed number of attempts. The original attempt,
+time and token limits still stop exhausted work for attention. Idle checks and
+cancelled work produce no release. After a successful deployment, future planning
+considers the saved optional ideas under the operator's priorities.

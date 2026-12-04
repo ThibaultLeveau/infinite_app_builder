@@ -258,9 +258,16 @@ def test_changelog_waits_for_verified_deployment_and_survives_restart(context):
     for stage in ("review", "publish", "merge", "deploy"):
         claim = to_stage(repo, stage)
         assert repo.changelog(project)["entries"] == []
-        assert finish(repo, claim, output(claim))
+        assert repo.snapshot(project)["latest_release"] is None
+        result = output(claim)
+        if stage == "review":
+            result["result"]["follow_ups"] = ["Offer a second garden later"]
+        assert finish(repo, claim, result)
+        repo.tick()
+        assert repo.snapshot(project)["loop"]["cycle_count"] == (2 if stage == "deploy" else 1)
     entries = DevelopmentRepository(engine).changelog(project)["entries"]
     assert len(entries) == 1
+    assert repo.snapshot(project)["latest_release"] == entries[0]
     entry = entries[0]
     assert entry["title"] == "Mow your first garden"
     assert entry["notes_source"] == "reviewed"
@@ -271,6 +278,7 @@ def test_changelog_waits_for_verified_deployment_and_survives_restart(context):
     repo.tick()
     next_cycle = to_stage(repo, "plan")["cycle"]
     assert next_cycle["context"]["recent_releases"] == entries
+    assert next_cycle["context"]["deferred_improvements"] == ["Offer a second garden later"]
 
 
 def test_changelog_filters_history_paginates_and_escapes_notes(context):
@@ -1563,3 +1571,42 @@ def test_legacy_saved_limit_is_effective_in_api_and_next_cycle_without_rewriting
     assert plan["cycle"]["context"]["parallel_developers"] == 3
     assert plan["cycle"]["context"]["project_guidance_version"] == 1
     assert repo.snapshot(project)["loop"]["config"]["parallel_developers"] == 5
+
+
+def test_latest_release_and_suggestions_survive_more_than_thirty_failed_attempts(context):
+    from devloop.storage.development_models import DevelopmentLoop as Loop
+
+    engine, repo, project = context
+    action(repo, project, "start")
+    repo.tick()
+    review = to_stage(repo, "review")
+    result = output(review)
+    result["result"]["follow_ups"] = ["Offer a second garden later"]
+    assert finish(repo, review, result)
+    deployed = to_stage(repo, "deploy")
+    assert finish(repo, deployed, output(deployed))
+    with Session(engine) as session, session.begin():
+        released = session.get(Cycle, deployed["cycle"]["id"])
+        for number in range(2, 34):
+            session.add(
+                Cycle(
+                    project_id=project,
+                    number=number,
+                    state="cancelled",
+                    stage="analyse",
+                    objective=released.objective,
+                    instruction="",
+                    template_id=released.template_id,
+                    config=released.config,
+                    deadline=released.deadline,
+                    context={"review": {"follow_ups": ["Never promote unshipped suggestions"]}},
+                )
+            )
+        session.get(Loop, project).cycle_count = 33
+    snapshot = repo.snapshot(project)
+    assert len(snapshot["cycles"]) == 30
+    assert all(cycle["number"] > 1 for cycle in snapshot["cycles"])
+    assert snapshot["latest_release"]["number"] == 1
+    repo.tick()
+    next_cycle = to_stage(repo, "plan")["cycle"]
+    assert next_cycle["context"]["deferred_improvements"] == ["Offer a second garden later"]

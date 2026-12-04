@@ -83,7 +83,9 @@ def stage_instruction(stage, template_id):
             "developers can implement concurrently against the same source. Include real "
             "behavioral tests and visual verification. A task may only edit its owned files. "
             "Never assign DECISIONS.md, which is generated from operator decisions. On a "
-            "revision, partition the actual verification/review findings."
+            "correction, partition only the saved correction blockers and actual "
+            "verification/review findings. Keep the accepted release scope fixed; optional "
+            "follow_ups belong to later cycles."
         )
     if stage == "develop":
         return (
@@ -178,6 +180,8 @@ def model_context(cycle, task=None):
         "verification": verification or None,
         "review_images": images if cycle["stage"] == "review" else [],
         "review": context.get("review"),
+        "correction": context.get("correction"),
+        "deferred_improvements": context.get("deferred_improvements", []),
         "previous_cycles": context.get("previous_cycles", []),
         "recent_releases": context.get("recent_releases", []),
         "cycle_budget": {
@@ -186,6 +190,8 @@ def model_context(cycle, task=None):
             "max_model_calls": cycle.get("config", {}).get("max_model_calls"),
             "model_calls_used": cycle.get("model_calls", 0),
             "deadline": cycle.get("deadline"),
+            "attempt": cycle.get("iteration", 1),
+            "max_attempts": cycle.get("config", {}).get("max_iterations"),
         },
         "previous_candidate_evidence": context.get("continuation", {}).get("evidence"),
         "open_issues": context.get("open_issues", []),
@@ -195,11 +201,19 @@ def model_context(cycle, task=None):
 def advance(stage, result, context, *, iteration, max_iterations, stop_on_failure=False):
     """Validate evidence and update a caller-owned context inside its transaction."""
 
-    def revise(reason):
+    def revise(reason, findings):
+        context["correction"] = {
+            "attempt": iteration,
+            "stage": stage,
+            "summary": reason,
+            "findings": findings,
+        }
         if stop_on_failure:
             return Transition(None, "attention", "Stopped after a failed check: " + reason)
         if iteration >= max_iterations:
-            return Transition(None, "attention", "Revision budget exhausted: " + reason)
+            return Transition(
+                None, "attention", "Correction limit reached; no release was deployed: " + reason
+            )
         return Transition(
             "partition" if parallel_developer_limit(context) > 1 else "develop", reason=reason
         )
@@ -320,29 +334,45 @@ def advance(stage, result, context, *, iteration, max_iterations, stop_on_failur
             or result.get("tests_passed", 0) < 1
             or result.get("browser_passed") is not True
         ):
-            return revise("Candidate checks failed.")
+            findings = [
+                f"{check.get('name', 'Check')}: {check.get('output', '')}"[:2000]
+                for check in result.get("checks", [])
+                if check.get("exit_code") != 0
+            ][:20]
+            return revise(
+                "Candidate checks failed.", findings or ["Required verification is incomplete."]
+            )
         if context.get("project_guidance_version") == 1:
             missing = project_guidance(context["source"], context["candidate"])["missing_paths"]
             context["guidance_findings"] = [
                 "Create or restore nonempty project guidance: " + path for path in missing
             ]
             if missing:
-                return revise("Required project architecture or AGENTS.md is missing.")
+                return revise(
+                    "Required project architecture or AGENTS.md is missing.",
+                    context["guidance_findings"],
+                )
         return Transition("review")
     if stage == "review":
         review = Review.model_validate(result)
-        if (
-            context.get("project_guidance_version") == 1
-            and project_guidance(context["source"], context["candidate"])["missing_paths"]
-        ):
-            return revise("Required project architecture or AGENTS.md is missing.")
+        if context.get("project_guidance_version") == 1:
+            missing = project_guidance(context["source"], context["candidate"])["missing_paths"]
+            if missing:
+                context["guidance_findings"] = [
+                    "Create or restore nonempty project guidance: " + path for path in missing
+                ]
+                return revise(
+                    "Required project architecture or AGENTS.md is missing.",
+                    context["guidance_findings"],
+                )
         if review.passed and context.get("release_notes_version") == 1 and not review.release_note:
             raise ValueError("A passing review must describe the verified change for users")
         context[stage] = review.model_dump()
         if not review.passed:
-            return revise("Review has unresolved findings.")
+            return revise("Review has unresolved blockers.", review.findings)
         if context.get("verify", {}).get("source_digest") != context["candidate_digest"]:
             raise ValueError("Review requires current candidate verification")
+        context.pop("correction", None)
         return Transition("publish")
     if stage == "publish":
         sha(result["head_sha"])

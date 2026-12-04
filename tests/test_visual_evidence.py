@@ -123,3 +123,59 @@ def test_review_image_context_is_not_repeated_in_text_or_sent_to_other_roles():
     cycle["stage"] = "develop"
     assert model_context(cycle)["review_images"] == []
     assert cycle["context"]["verify"]["images"] == [CAPTURE]
+
+
+@pytest.mark.parametrize("partial_capture", [True, False])
+def test_timeout_preserves_bounded_test_failures_without_accepting_partial_images(
+    monkeypatch, partial_capture
+):
+    import subprocess
+
+    from devloop.execution.static_job import command
+
+    output = "not ok 1 - keyboard regression\n"
+    output += (
+        '# {"image":"data:image/png;base64,' + PNG + ('"}' if not partial_capture else "") + "\n"
+    )
+    output += "ok - more checks\n" * 1000 + "# Subtest: slow movement journey"
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(
+            args[0], 30, output=output.encode(), stderr=b"shutdown interrupted"
+        )
+
+    monkeypatch.setattr("devloop.execution.static_job.subprocess.run", timeout)
+    result = command(["synthetic"], "Timed out test", evidence="tap")
+    assert result["exit_code"] == 124
+    assert "keyboard regression" in result["output"] and "slow movement" in result["output"]
+    assert "shutdown interrupted" in result["output"]
+    assert len(result["output"]) <= 6000 and PNG not in result["output"]
+    assert not result.get("images")
+
+
+def test_mutated_candidate_reports_paths_and_binary_damage_without_running_target_code(
+    monkeypatch, tmp_path
+):
+    from pathlib import Path
+
+    from devloop.execution import static_job
+
+    files = {"index.html": "<main>Game</main>", "game.test.mjs": "synthetic"}
+
+    def path(value):
+        return tmp_path if value == "/work" else Path(value)
+
+    def check(args, name, *positional, **kwargs):
+        if name == "Node behavioral tests":
+            (tmp_path / "index.html").write_bytes(b"\xff")
+            (tmp_path / "scratch.txt").write_text("temporary test file")
+        return {"name": name, "exit_code": 0, "output": "# pass 1"}
+
+    monkeypatch.setattr(static_job, "Path", path)
+    monkeypatch.setattr(static_job, "command", check)
+    result = static_job.verify({"files": files, "source_digest": static_job.digest(files)})
+    assert result["passed"] is False
+    failure = result["checks"][-1]
+    assert failure["exit_code"] == 1
+    assert "Changed or missing files: index.html" in failure["output"]
+    assert "Added files: scratch.txt" in failure["output"]

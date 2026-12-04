@@ -71,6 +71,15 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     await page.screenshot({path:`${process.env.DEVLOOP_SCREENSHOTS}/workflow-graph-disconnected.png`,fullPage:true,animations:'disabled'});
     await page.unroute('**/development/progress*');
     await page.waitForFunction(() => document.getElementById('development-progress').dataset.connection === 'live');
+    transition('correction');
+    await page.getByText('What is holding up this release', {exact:true}).waitFor();
+    assert.equal(await page.locator('#development-delivery-state').textContent(), 'Correcting this release');
+    assert((await page.locator('#development-release-blockers').textContent()).includes('slow movement journey'));
+    for (const width of [1440,768,320]) {
+      await page.setViewportSize({width,height:1100});
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({path:`${process.env.DEVLOOP_SCREENSHOTS}/release-correction-${width}.png`,fullPage:true,animations:'disabled'});
+    }
     transition('complete');
     await page.locator('#workflow-node-release[data-state="succeeded"]').waitFor();
     await page.locator('#workflow-node-verify').click();
@@ -81,6 +90,8 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     await refreshed;
     assert(await evidence.isVisible());
     assert.equal(await page.locator('.development-wire-signal').count(), 0);
+    assert.equal(await page.locator('#development-delivery-state').textContent(), 'Release deployed');
+    assert((await page.locator('#development-latest-release').textContent()).includes('Latest release:'));
     const choices = await page.locator('#development-cycle option').evaluateAll(options => options.map(o => o.value));
     const older = choices[choices.length - 1];
     await page.getByLabel('Cycle history',{exact:true}).selectOption(older);
@@ -88,7 +99,7 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     assert(new URL(page.url()).searchParams.get('cycle') === older);
     assert.equal(await page.locator('[data-development-snapshot]').getAttribute('data-animate'), 'false');
     await page.getByLabel('Cycle history',{exact:true}).selectOption('0');
-    await page.getByText('Bring the garden to life',{exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Bring the garden to life',exact:true}).waitFor();
     const noJS = await browser.newContext({javaScriptEnabled:false,viewport:{width:320,height:900}});
     const plain = await noJS.newPage();
     await plain.goto(url);
@@ -98,7 +109,7 @@ if (!base || new URL(base).hostname !== '127.0.0.1' || process.env.DEVLOOP_BROWS
     await plain.waitForURL(new RegExp(`cycle=${older}$`));
     await plain.getByLabel('Cycle history',{exact:true}).selectOption('0');
     await plain.getByRole('button',{name:'View cycle',exact:true}).click();
-    await plain.getByText('Bring the garden to life',{exact:true}).waitFor();
+    await plain.getByRole('heading',{name:'Bring the garden to life',exact:true}).waitFor();
     await noJS.close();
     assert.deepEqual(errors, []);
     console.log('Animated development graph: parallel jobs, live focus/disclosure retention, pause/resume, history, offline recovery, reduced motion, keyboard and 320/768/1440px passed; no-JS history works.');

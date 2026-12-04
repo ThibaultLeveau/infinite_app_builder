@@ -504,3 +504,16 @@ effective limit. Previously queued batches retain all work and drain at three.
 New cycles require architecture/AGENTS guidance; in-flight cycles keep their old
 guidance contract. Preserve loop state and original budgets during rollout.
 Deployment never starts an inactive project or silently reconciles Attention.
+
+
+## Release-progress upgrade
+
+Issue #47 requires no migration, new service, credential or proxy change. Follow
+the normal validated-main deployment and backups; schema remains
+`0009_parallel_decisions`. Verify protected Development and progress-fragment
+routes plus `/api/v1/projects/{id}/development`: `latest_release` must match the
+verified changelog, and correction attempts must not appear as delivered releases.
+Existing cycle/job history, limits and stopped/paused state remain intact. Newly
+claimed roles use the scoped release instructions; historical missing optional
+review fields stay readable. The updated runner preserves bounded failure details
+without accepting timed-out tests or mutated candidates.

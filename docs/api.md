@@ -655,3 +655,26 @@ context pins the capped value and `project_guidance_version: 1`;
 `guidance_findings` reports missing required architecture/agent files during
 verification. Source contents remain excluded from public snapshots. These are
 server-enforced policies of the existing start/save operations, not new endpoints.
+
+
+### Development release progress
+
+`GET /api/v1/projects/{id}/development` includes `latest_release`: either `null`
+or the same verified `ChangelogEntry` shape returned by the project changelog.
+It remains available when the last successful cycle is outside the latest 30
+cycle snapshots. Each cycle includes `iteration` (build attempt, starting at 1)
+and `attempt_limit` (the cycle's pinned maximum). An attempt is not a release.
+`context.correction`, when present, contains `attempt`, `stage`, `summary` and
+`findings` from the last failed checks/review; it persists during repair until
+passing review. `context.review.follow_ups` holds optional ideas for later cycles.
+Existing state values, authentication and explicit lifecycle actions are unchanged.
+
+```bash
+curl --fail --user "$DEVLOOP_BASIC_AUTH" \
+  --header "X-DevLoop-Api-Key: $DEVLOOP_OPERATOR_API_TOKEN" \
+  "$DEVLOOP_URL/api/v1/projects/$PROJECT_ID/development" \
+  | jq '{latest_release, cycles: [.cycles[] | {number, state, iteration, attempt_limit}]}'
+```
+
+Only verified deployment creates a release entry; successful model jobs, test
+retries, pending merges, idle checks and failed releases do not.

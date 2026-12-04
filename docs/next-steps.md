@@ -18,6 +18,28 @@ the next cycle adopts the requirement. Paused/stopped projects stay inactive.
 No service, migration, trust boundary or target stack changes. See the issue for
 actual checks, self-review and rollout evidence.
 
+## One visible release per development cycle
+
+[Issue #47](https://github.com/ThibaultLeveau/infinite_app_builder/issues/47)
+keeps each accepted change focused on one verified release. Internal build/correction
+attempts belong to the same cycle; no new improvement starts before deployment
+succeeds. Development shows the last verified release independently of the latest
+30 attempts, the current delivery state, the build-attempt limit and the last
+concrete blockers. Idle/cancelled/blocked cycles do not count as releases.
+
+Review separates blocking findings from bounded optional `follow_ups`. Only the
+latter may be deferred, and the next cycle receives suggestions from the most recent
+verified delivery. Required acceptance, security, accessibility, actual regressions,
+tests and release gates still block. Planning must use evidence the verifier can
+collect; correction roles retain the accepted scope and saved blockers even after
+old verification is invalidated. Node timeouts now retain bounded partial diagnostics
+and candidate-mutation failures name the affected files. No timeout or partial image
+can count as passing evidence. Existing budgets and explicit recovery remain intact.
+
+This uses existing cycle JSONB, projections and services; no migration or boundary
+change. Issue #47 records verification and rollout; this guide is not a live target
+release log.
+
 ## Robust Codex turn completion
 
 [Issue #44](https://github.com/ThibaultLeveau/infinite_app_builder/issues/44)

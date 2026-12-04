@@ -121,6 +121,8 @@ def test_missing_or_deleted_guidance_blocks_release_then_accepts_repaired_candid
         return advance(stage, result, context, iteration=1, max_iterations=2)
 
     assert run().next_step == "develop"
+    assert context["correction"]["stage"] == stage
+    assert "ui/AGENTS.md" in context["correction"]["findings"][0]
     if stage == "verify":
         assert "ui/AGENTS.md" in context["guidance_findings"][0]
     context["candidate"]["ui/AGENTS.md"] = source["ui/AGENTS.md"]
