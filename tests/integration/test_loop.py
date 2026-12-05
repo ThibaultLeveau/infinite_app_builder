@@ -28,6 +28,7 @@ from devloop.storage.connections_models import Connection
 from devloop.storage.database import db_time, make_engine
 from devloop.storage.models import Cycle, Heartbeat, Job, Project, ToolCall
 from devloop.storage.projects import ProjectRepository
+from devloop.storage.projects import current as current_cycle
 from devloop.storage.workspace import WorkspaceError
 from devloop.web.app import create_app
 from devloop.workflow.loop import digest
@@ -135,6 +136,40 @@ def test_priority_atomic_consumption_failure_and_concurrent_save(loop, monkeypat
     resumed = repo.claim("github", "new-publisher")
     assert resumed["cycle"] == claim["cycle"]
     assert resumed["cycle"]["context"]["priority"] == progress["cycle_priority"]
+
+
+def test_priority_progress_is_consistent_during_consumption(loop, monkeypatch):
+    repo, project = loop
+    repo.set_next_loop_priority(
+        project["id"], {"priority": "A race", "version": project["version"]}, str(uuid4())
+    )
+    switch(repo, project, True)
+    project_read, consumed = threading.Event(), threading.Event()
+    reader = threading.get_ident()
+
+    def interleaved(session, identity):
+        if threading.get_ident() != reader:
+            # snapshot() has read Project, but not Cycle yet. Commit consumption
+            # from a second connection before allowing the remaining reads.
+            project_read.set()
+            assert consumed.wait(10)
+        return current_cycle(session, identity)
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=1) as pool:
+        patch.setattr("devloop.storage.projects.current", interleaved)
+        reading = pool.submit(repo.snapshot, project["id"])
+        try:
+            assert project_read.wait(10)
+            repo.tick()
+        finally:
+            consumed.set()
+        before = reading.result(timeout=10)
+    assert before["next_loop_priority"] == "A race"
+    assert before["cycle"] is None and before["cycle_priority"] == ""
+    after = repo.snapshot(project["id"])
+    assert after["next_loop_priority"] == ""
+    assert after["cycle"] == 1 and after["cycle_priority"] == "A race"
+    assert after["project_version"] == before["project_version"] + 1
 
 
 def test_priority_api_html_validation_conflicts_and_restart(loop, tmp_path):

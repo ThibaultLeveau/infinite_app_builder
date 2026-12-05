@@ -504,6 +504,9 @@ class ProjectRepository(WorkspaceRepository):
 
     def snapshot(self, identity):
         with Session(self.engine) as session:
+            # A scheduler commit between reads must not show the same priority
+            # both pending on the project and already consumed by a new cycle.
+            session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
             project = require(session, Project, identity)
             active = current(session, identity)
             rows = list(

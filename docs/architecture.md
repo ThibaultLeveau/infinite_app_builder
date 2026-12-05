@@ -62,6 +62,8 @@ field and increments the project version in the same commit as the snapshot job.
 An existing cycle never consumes it. Planning must follow that subject and the
 native Goal receives the original request directly, without changing release
 authorization. Stop/resume and recovery retain the immutable cycle input.
+Progress reads use one consistent database snapshot, so concurrent consumption
+cannot display a priority as both pending and already assigned to a cycle.
 
 Leases are renewed during arbitrarily long work; they detect lost owners, not
 session duration. Generation checks fence late responses. A lost lease enters
