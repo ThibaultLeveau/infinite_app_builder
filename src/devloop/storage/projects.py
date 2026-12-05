@@ -2,8 +2,8 @@
 
 from datetime import timedelta
 
-from sqlalchemy import func, select, text
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import cast, func, select, text
+from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.orm import Session
 
 from devloop.storage.connections_models import Connection, ConnectionJob
@@ -318,13 +318,15 @@ class ProjectRepository(WorkspaceRepository):
             if tokens is not None:
                 # Codex reports cumulative thread usage, including after a resume or
                 # verification correction. Each distinct planning thread counts once too.
-                usage = dict(cycle.context.get("usage", {}))
+                usage = dict(
+                    session.scalar(select(Cycle.context["usage"]).where(Cycle.id == cycle.id)) or {}
+                )
                 key = usage_thread or f"{job.id}:{generation}"
                 prior = usage.get(key, 0)
-                if tokens >= prior:
+                if tokens > prior:
                     cycle.tokens += tokens - prior
                     usage[key] = tokens
-                    cycle.context = {**cycle.context, "usage": usage}
+                    cycle.context = Cycle.context.op("||")(cast({"usage": usage}, JSONB))
             if not authorized(session, project, cycle):
                 return False
             if checkpoint is not None:
@@ -498,7 +500,9 @@ class ProjectRepository(WorkspaceRepository):
                 call.result = {"success": False, "text": "Execution ownership expired."}
                 return
             if files is not None:
-                cycle.context = {**cycle.context, "candidate": source_files(files)}
+                cycle.context = Cycle.context.op("||")(
+                    cast({"candidate": source_files(files)}, JSONB)
+                )
             call.state, call.result = "completed", result
             call.owner, call.lease_until = None, None
 
@@ -510,19 +514,22 @@ class ProjectRepository(WorkspaceRepository):
             project = require(session, Project, identity)
             active = current(session, identity)
             rows = list(
-                session.scalars(
-                    select(Cycle)
+                session.execute(
+                    select(
+                        Cycle.number,
+                        Cycle.feature,
+                        Cycle.released_at,
+                        Cycle.context["deploy"]["revision"].astext.label("revision"),
+                        Cycle.context["deploy"]["url"].astext.label("url"),
+                        Cycle.context["publish"]["url"].astext.label("pull_request"),
+                    )
                     .where(Cycle.project_id == identity, Cycle.state == "released")
                     .order_by(Cycle.number.desc())
                     .limit(30)
                 )
             )
             jobs = (
-                list(
-                    session.scalars(
-                        select(Job).where(Job.cycle_id == active.id).order_by(Job.created_at)
-                    )
-                )
+                list(session.scalars(select(Job.state).where(Job.cycle_id == active.id)))
                 if active
                 else []
             )
@@ -538,7 +545,14 @@ class ProjectRepository(WorkspaceRepository):
                 "phase": phase(active.phase) if active else "stopped",
                 "stage": active.phase if active else "",
                 "feature": active.feature if active else "",
-                "cycle_priority": active.context.get("priority", "") if active else "",
+                "cycle_priority": (
+                    session.scalar(
+                        select(Cycle.context["priority"].astext).where(Cycle.id == active.id)
+                    )
+                    or ""
+                )
+                if active
+                else "",
                 "next_loop_priority": project.next_loop_priority,
                 "cycle": active.number if active else None,
                 "reason": project.reason,
@@ -550,7 +564,7 @@ class ProjectRepository(WorkspaceRepository):
                     )
                 ),
                 "services": services,
-                "working": any(j.state in ("running", "reaping") for j in jobs)
+                "working": any(state in ("running", "reaping") for state in jobs)
                 or bool(
                     active
                     and session.scalar(
@@ -568,11 +582,10 @@ class ProjectRepository(WorkspaceRepository):
                         "number": c.number,
                         "feature": c.feature,
                         "released_at": c.released_at.isoformat(),
-                        "revision": c.context["deploy"]["revision"],
-                        "url": c.context["deploy"]["url"],
-                        "pull_request": c.context["publish"]["url"],
+                        "revision": c.revision,
+                        "url": c.url,
+                        "pull_request": c.pull_request,
                     }
                     for c in rows
-                    if c.state == "released"
                 ],
             }

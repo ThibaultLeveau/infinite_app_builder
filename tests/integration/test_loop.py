@@ -16,7 +16,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from source_fixture import seed
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
@@ -78,6 +78,92 @@ def develop(repo, project):
     planning = repo.claim("codex", "connector")
     finish(repo, planning, {"feature": "Create a playable garden"})
     return repo.claim("codex", "connector")
+
+
+def test_progress_leases_and_usage_do_not_transfer_source_artifacts(loop, tmp_path):
+    repo, project = loop
+    claim = develop(repo, project)
+    job = claim["job"]
+    args = job["id"], job["owner"], job["generation"]
+    files = {"index.html": "synthetic source artifact\n" * 100000}
+    with Session(repo.engine) as session, session.begin():
+        cycle = session.get(Cycle, claim["cycle"]["id"])
+        cycle.number = 4
+        cycle.context = {**cycle.context, "source": files, "candidate": files, "priority": "Play"}
+        session.flush()
+        for number in (1, 2, 3):
+            session.add(
+                Cycle(
+                    project_id=project["id"],
+                    number=number,
+                    state="released",
+                    phase="deploy",
+                    objective="Synthetic",
+                    feature=f"Feature {number}",
+                    config={},
+                    tokens=1000000,
+                    released_at=db_time(session),
+                    context={
+                        "source": files,
+                        "candidate": files,
+                        "deploy": {"revision": str(number) * 40, "url": "https://example.invalid"},
+                        "publish": {"url": f"https://example.invalid/pr/{number}"},
+                    },
+                )
+            )
+
+    def no_artifact_transfer(conn, cursor, statement, parameters, context, executemany):
+        # Bound actual database traffic instead of a wall-clock assertion that
+        # would itself fail on a CPU-starved host. JSON metadata projections are
+        # allowed; a full context SELECT or full-context UPDATE is a regression.
+        if statement.startswith("SELECT"):
+            assert not re.search(r"cycles\.context(?:\s+AS\s+\w+)?\s*[,\n]", statement)
+        if statement.startswith("UPDATE cycles"):
+            for value in parameters.values():
+                data = getattr(value, "obj", None)
+                assert not isinstance(data, dict) or "source" not in data
+
+    event.listen(repo.engine, "before_cursor_execute", no_artifact_transfer)
+    try:
+        repo.tick()
+        assert repo.progress(*args, thread="large-goal", goal="active")
+        for tokens in (100, 100, 90, 130):
+            assert repo.progress(*args, tokens=tokens, usage_thread="large-goal")
+        assert not repo.progress(job["id"], "stale-owner", job["generation"], tokens=999)
+        progress = repo.snapshot(project["id"])
+        assert progress["cycle"] == 4 and progress["cycle_priority"] == "Play"
+        assert progress["working"] and progress["tokens"] == 3000130
+        assert [r["number"] for r in progress["releases"]] == [3, 2, 1]
+        assert progress["releases"][0]["revision"] == "3" * 40
+        assert progress["releases"][0]["pull_request"] == "https://example.invalid/pr/3"
+        settings = Settings(_env_file=None, environment="test", docs_dir=tmp_path)
+        with TestClient(create_app(settings)) as client:
+            assert client.get(f"/projects/{project['id']}").status_code == 200
+            data = client.get(f"/api/v1/projects/{project['id']}/progress").json()
+            assert data["tokens"] == 3000130 and len(data["releases"]) == 3
+        call = repo.tool_request(*args, "tool", "run", {"command": "write synthetic files"})
+    finally:
+        event.remove(repo.engine, "before_cursor_execute", no_artifact_transfer)
+
+    # Actual execution still receives its complete saved workspace on claim.
+    running = repo.claim_tool("runner")
+    assert running["cycle"]["context"]["candidate"] == files
+    replacement = {"index.html": "<main>Updated</main>"}
+    event.listen(repo.engine, "before_cursor_execute", no_artifact_transfer)
+    try:
+        assert repo.tool_progress(call["id"], "runner")
+        repo.finish_tool(call["id"], "runner", {"success": True}, replacement)
+        switch(repo, project, False)
+        assert not repo.progress(*args)
+    finally:
+        event.remove(repo.engine, "before_cursor_execute", no_artifact_transfer)
+    with Session(repo.engine) as session:
+        cycle = session.get(Cycle, claim["cycle"]["id"])
+        assert cycle.context["source"] == files
+        assert cycle.context["candidate"] == replacement
+        assert cycle.context["usage"] == {"large-goal": 130}
+        assert cycle.context["priority"] == "Play"
+        assert cycle.thread_id == "large-goal" and cycle.tokens == 130
 
 
 def test_priority_atomic_consumption_failure_and_concurrent_save(loop, monkeypatch):
