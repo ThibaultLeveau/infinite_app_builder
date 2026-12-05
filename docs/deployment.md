@@ -131,6 +131,17 @@ image for reviewed restoration.
 
 ## Host runner operations
 
+For intermittent workspace errors, compare authenticated project/progress requests
+with readiness and the project list. Readiness alone does not establish that the
+progress view works. Check CPU pressure/steal, available memory, disk space,
+container restarts/OOM state and PostgreSQL statement timeouts. Do not print raw
+SQL parameters or complete provider/credential logs. Progress and lease reads
+must not fetch full source/candidate contexts; these payloads grow independently
+of the small status response. A slow or timed-out browser interaction is separate
+from a missing execution owner: inspect current job leases and completed tool
+calls before considering recovery. Never restart a live Goal merely because an
+HTTP observation failed.
+
 Deployment requires Python 3.13, uv, Docker access for the deploy account, and a
 working systemd user manager. `scripts/runner-service.py` writes mode-600
 `.deployment/runner.env` with only the private database URL, runner image,

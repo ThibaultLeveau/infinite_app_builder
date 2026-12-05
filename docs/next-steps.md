@@ -14,6 +14,13 @@ cycles continue unchanged. Migration 0012 is additive and preserves active work.
 The operator will test live prioritization; do not start a target or populate a
 real project's priority merely to demonstrate this feature.
 
+Issue #64 removes full source/candidate transfers from progress displays,
+scheduler checks and lease renewal. Usage and command snapshots update only their
+own context field in PostgreSQL. Existing Goals, files, release receipts and
+pending priorities are preserved. This addresses database work that caused
+intermittent workspace failures as release history grew; host CPU contention can
+still slow isolated browser tests and must be diagnosed separately.
+
 Connections and their dedicated credential volumes survive the reset. Migration
 0011 deliberately removes old project/workflow data; the old target's active code
 was archived then removed. Recovery backups are protected under `.deployment` and
