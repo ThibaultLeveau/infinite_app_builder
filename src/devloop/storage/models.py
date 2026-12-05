@@ -87,7 +87,9 @@ class Cycle(Identity, Base):
     objective: Mapped[str] = mapped_column(Text)
     feature: Mapped[str] = mapped_column(Text, default="")
     config: Mapped[dict] = mapped_column(JSONB)
-    context: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Source/candidate artifacts can be large. Lease and scheduler reads need only
+    # metadata; consumers load the context explicitly when claiming actual work.
+    context: Mapped[dict] = mapped_column(JSONB, default=dict, deferred=True)
     thread_id: Mapped[str | None] = mapped_column(String(100))
     goal_status: Mapped[str] = mapped_column(String(24), default="")
     tokens: Mapped[int] = mapped_column(BigInteger, default=0)
