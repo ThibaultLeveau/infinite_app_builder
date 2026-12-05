@@ -49,6 +49,8 @@ def render(request, name, *, status_code=200, **context):
         "revision": request.app.state.settings.revision,
         "csrf": request.state.csrf_token,
         "request_key": str(uuid4()),
+        "switch_request_key": str(uuid4()),
+        "priority_request_key": str(uuid4()),
     }
     if name == "project_form.html" and not context.get("project"):
         from devloop.web.sources import source_context
@@ -159,11 +161,14 @@ def create_project(request: Request, form: Submission, service: Service):
 
 
 @router.get("/projects/{project_id}")
-def project_page(project_id: UUID, request: Request, service: Service):
+def project_page(
+    project_id: UUID, request: Request, service: Service, priority_saved: bool = False
+):
     return render(
         request,
         "project.html",
         progress=service.progress(project_id),
+        notice="Priorité enregistrée." if priority_saved else "",
         **project_context(service, project_id),
     )
 
@@ -200,6 +205,22 @@ def project_settings(project_id: UUID, request: Request, service: Service, saved
         "project_form.html",
         values={**project.model_dump(), **project.target},
         notice="Enregistré." if saved else "",
+        **project_context(service, project_id),
+    )
+
+
+@router.post("/projects/{project_id}/next-loop-priority")
+def next_loop_priority(project_id: UUID, request: Request, form: Submission, service: Service):
+    return submit(
+        request,
+        form,
+        c.NextLoopPriority,
+        lambda data, key: service.set_next_loop_priority(project_id, data, key),
+        lambda p: f"/projects/{p.id}?priority_saved=true",
+        "project.html",
+        priority_request_key=str(form["_key"]),
+        priority_values=dict(form),
+        progress=service.progress(project_id),
         **project_context(service, project_id),
     )
 

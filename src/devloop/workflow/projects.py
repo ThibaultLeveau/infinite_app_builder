@@ -88,6 +88,11 @@ class Switch(Input):
     version: int = Field(ge=1)
 
 
+class NextLoopPriority(Input):
+    priority: str = Field(max_length=4000)
+    version: int = Field(ge=1)
+
+
 class ProjectView(BaseModel):
     id: UUID
     created_at: datetime
@@ -95,6 +100,7 @@ class ProjectView(BaseModel):
     name: str
     repository: str
     objective: str
+    next_loop_priority: str = ""
     target: dict
     source: dict
     enabled: bool
@@ -113,10 +119,13 @@ class ReleaseView(BaseModel):
 
 class ProgressView(BaseModel):
     project_id: UUID
+    project_version: int
     enabled: bool
     phase: Literal["plan", "develop", "release", "stopped"]
     stage: str
     feature: str
+    cycle_priority: str = ""
+    next_loop_priority: str = ""
     cycle: int | None
     reason: str
     goal_status: str
@@ -147,6 +156,11 @@ class Workspace:
 
     def switch(self, identity, data, key):
         return ProjectView(**self.repository.switch(str(identity), data.model_dump(), str(key)))
+
+    def set_next_loop_priority(self, identity, data, key):
+        return ProjectView(
+            **self.repository.set_next_loop_priority(str(identity), data.model_dump(), str(key))
+        )
 
     def progress(self, identity):
         return self.repository.snapshot(str(identity))

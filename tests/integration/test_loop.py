@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -13,6 +14,7 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from source_fixture import seed
 from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
@@ -24,9 +26,10 @@ from devloop.integrations.loop_jobs import Progress
 from devloop.settings import Settings
 from devloop.storage.connections_models import Connection
 from devloop.storage.database import db_time, make_engine
-from devloop.storage.models import Cycle, Heartbeat, Job, ToolCall
+from devloop.storage.models import Cycle, Heartbeat, Job, Project, ToolCall
 from devloop.storage.projects import ProjectRepository
 from devloop.storage.workspace import WorkspaceError
+from devloop.web.app import create_app
 from devloop.workflow.loop import digest
 
 pytestmark = pytest.mark.integration
@@ -74,6 +77,167 @@ def develop(repo, project):
     planning = repo.claim("codex", "connector")
     finish(repo, planning, {"feature": "Create a playable garden"})
     return repo.claim("codex", "connector")
+
+
+def test_priority_atomic_consumption_failure_and_concurrent_save(loop, monkeypatch):
+    repo, project = loop
+
+    def save(priority):
+        return repo.set_next_loop_priority(
+            project["id"],
+            {"priority": priority, "version": repo.project(project["id"])["version"]},
+            str(uuid4()),
+        )
+
+    save("One race")
+    switch(repo, project, True)
+    # A queue failure must roll back both the cycle and consumption.
+    with monkeypatch.context() as patch:
+
+        def fail(*args):
+            raise RuntimeError("Synthetic enqueue failure")
+
+        patch.setattr("devloop.storage.projects.enqueue", fail)
+        with pytest.raises(RuntimeError, match="Synthetic"):
+            repo.tick()
+    assert repo.snapshot(project["id"])["cycle"] is None
+    assert repo.project(project["id"])["next_loop_priority"] == "One race"
+    with Session(repo.engine) as session, session.begin():
+        session.get(Connection, "codex").status = "disconnected"
+    repo.tick()
+    assert not repo.project(project["id"])["enabled"]
+    assert repo.project(project["id"])["next_loop_priority"] == "One race"
+    with Session(repo.engine) as session, session.begin():
+        session.get(Connection, "codex").status = "connected"
+    switch(repo, project, True)
+    version = repo.project(project["id"])["version"]
+
+    def replace():
+        try:
+            return repo.set_next_loop_priority(
+                project["id"], {"priority": "Another race", "version": version}, str(uuid4())
+            )
+        except WorkspaceError as error:
+            assert error.code == "conflict"
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        saving = pool.submit(replace)
+        ticking = pool.submit(repo.tick)
+        saved = saving.result()
+        ticking.result()
+    progress = repo.snapshot(project["id"])
+    assert progress["cycle_priority"] == ("Another race" if saved else "One race")
+    assert progress["next_loop_priority"] == ""
+    # A broker restart recovers the same immutable input, without a new cycle.
+    claim = repo.claim("github", "old-publisher")
+    repo.recover("github", "new-publisher")
+    resumed = repo.claim("github", "new-publisher")
+    assert resumed["cycle"] == claim["cycle"]
+    assert resumed["cycle"]["context"]["priority"] == progress["cycle_priority"]
+
+
+def test_priority_api_html_validation_conflicts_and_restart(loop, tmp_path):
+    repo, project = loop
+    token = "synthetic-priority-api-" + "x" * 32
+    settings = Settings(
+        _env_file=None,
+        environment="test",
+        database_url=os.environ["DEVLOOP_DATABASE_URL"],
+        public_base_url="http://testserver",
+        docs_dir=tmp_path,
+        operator_api_token=token,
+    )
+    path = f"/projects/{project['id']}/next-loop-priority"
+    api_path = "/api/v1" + path
+    topic = '<script>alert("priority")</script>\nUne course à deux joueurs'
+    with TestClient(create_app(settings)) as client:
+
+        def put(priority, version, key=None):
+            return client.put(
+                api_path,
+                json={"priority": priority, "version": version},
+                headers={"X-DevLoop-Api-Key": token, "Idempotency-Key": key or str(uuid4())},
+            )
+
+        for invalid in ("x" * 4001, "bad\x00input", None, 123):
+            assert put(invalid, 1).status_code == 422
+        assert repo.project(project["id"])["next_loop_priority"] == ""
+        key = str(uuid4())
+        response = put("  " + topic + "  ", 1, key)
+        assert response.status_code == 200, response.text
+        saved = response.json()
+        assert saved["next_loop_priority"] == topic and not saved["enabled"]
+        assert saved["objective"] == project["objective"]
+        assert put("  " + topic + "  ", 1, key).json() == saved
+        assert put("Different topic", saved["version"], key).status_code == 409
+        assert put("Stale edit", 1).status_code == 409
+        page = client.get(f"/projects/{project['id']}")
+        assert topic not in page.text and "&lt;script&gt;" in page.text
+        csrf = re.search(r'name="_csrf" value="([^"]+)"', page.text)[1]
+        fields = {"_csrf": csrf, "_key": str(uuid4()), "version": 1, "priority": topic}
+        error = client.post(path, data=fields, headers={"Origin": "http://testserver"})
+        assert error.status_code == 409
+        assert "&lt;script&gt;" in error.text and 'role="alert"' in error.text
+        assert re.search(r'name="version" value="1"', error.text)
+        invalid = client.post(
+            path,
+            data={**fields, "priority": "x" * 4001},
+            headers={"Origin": "http://testserver"},
+        )
+        assert invalid.status_code == 422 and "x" * 4001 in invalid.text
+        # Clear through HTML using the same persisted application operation.
+        cleared = client.post(
+            path,
+            data={**fields, "version": saved["version"], "priority": " \n "},
+            headers={"Origin": "http://testserver"},
+            follow_redirects=False,
+        )
+        assert cleared.status_code == 303
+        assert repo.project(project["id"])["next_loop_priority"] == ""
+        # Saving while enabled never changes the active feature or stops the job.
+        claim = develop(repo, project)
+        version = repo.project(project["id"])["version"]
+        assert put(topic, version).status_code == 200
+        snapshot = repo.snapshot(project["id"])
+        assert snapshot["enabled"] and snapshot["working"]
+        assert snapshot["feature"] == claim["cycle"]["feature"]
+        assert snapshot["cycle_priority"] == "" and snapshot["next_loop_priority"] == topic
+    with TestClient(create_app(settings)) as restarted:
+        data = restarted.get(f"/api/v1/projects/{project['id']}/progress").json()
+        assert data["next_loop_priority"] == topic
+        assert data["cycle"] == 1 and data["cycle_priority"] == ""
+
+
+def test_priority_migration_preserves_existing_cycle_and_connections(loop):
+    repo, project = loop
+    claim = develop(repo, project)
+    config = Config("alembic.ini")
+    # Emulate an existing 0011 installation with active work and connection rows.
+    command.downgrade(config, "0011_single_goal_loop")
+    with repo.engine.connect() as conn:
+        before = {
+            table: conn.execute(
+                text(f"SELECT row_to_json(t)::text FROM {table} t ORDER BY 1")
+            ).all()
+            for table in ("projects", "cycles", "loop_jobs", "connections", "mutations")
+        }
+    command.upgrade(config, "head")
+    with repo.engine.connect() as conn:
+        for table, rows in before.items():
+            expression = (
+                "(to_jsonb(t) - 'next_loop_priority')::text"
+                if table == "projects"
+                else "row_to_json(t)::text"
+            )
+            after = conn.execute(text(f"SELECT {expression} FROM {table} t ORDER BY 1")).all()
+            import json
+
+            assert [json.loads(row[0]) for row in after] == [json.loads(row[0]) for row in rows]
+    assert repo.project(project["id"])["next_loop_priority"] == ""
+    with Session(repo.engine) as session:
+        assert session.get(Project, project["id"]).enabled
+        assert session.get(Job, claim["job"]["id"]).state == "running"
 
 
 def test_actual_runner_keeps_workspace_recovers_container_loss_and_stops(loop, tmp_path):
@@ -193,12 +357,41 @@ def test_actual_runner_keeps_workspace_recovers_container_loss_and_stops(loop, t
 
 def test_concurrent_start_one_cycle_one_release_and_next_without_delay(loop):
     repo, project = loop
+    priority_key = str(uuid4())
+    priority_data = {"priority": "A playable garden", "version": project["version"]}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        priorities = list(
+            pool.map(
+                lambda _: repo.set_next_loop_priority(project["id"], priority_data, priority_key),
+                range(4),
+            )
+        )
+    assert all(p == priorities[0] for p in priorities)
+    project = priorities[0]
     key, data = str(uuid4()), {"enabled": True, "version": project["version"]}
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda _: repo.switch(project["id"], data, key), range(4)))
         list(pool.map(lambda _: repo.tick(), range(4)))
     assert len({r["version"] for r in results}) == 1
-    for number in (1, 2):
+    for number in (1, 2, 3):
+        progress = repo.snapshot(project["id"])
+        expected_priority = {1: "A playable garden", 2: "Two-player race", 3: ""}[number]
+        assert progress["cycle_priority"] == expected_priority
+        assert progress["next_loop_priority"] == ""
+        if number == 1:
+            # A lost save response must not requeue an already consumed priority.
+            assert (
+                repo.set_next_loop_priority(project["id"], priority_data, priority_key) == project
+            )
+            assert repo.project(project["id"])["next_loop_priority"] == ""
+            with pytest.raises(WorkspaceError, match="changed"):
+                repo.set_next_loop_priority(project["id"], priority_data, str(uuid4()))
+            # A new subject during this cycle belongs to the following cycle only.
+            repo.set_next_loop_priority(
+                project["id"],
+                {"priority": "Two-player race", "version": progress["project_version"]},
+                str(uuid4()),
+            )
         files = {"index.html": f"<main>Garden {number}</main>"}
         outputs = {
             "snapshot": {"source": {}, "base_sha": "a" * 40},
@@ -231,6 +424,7 @@ def test_concurrent_start_one_cycle_one_release_and_next_without_delay(loop):
             claim = repo.claim(consumer, consumer)
             assert claim["job"]["stage"] == stage
             assert claim["cycle"]["number"] == number
+            assert claim["cycle"]["context"]["priority"] == expected_priority
             finish(repo, claim, outputs[stage])
             finish(repo, claim, outputs[stage])  # A duplicate acknowledgement is harmless.
         assert len(repo.snapshot(project["id"])["releases"]) == number
@@ -243,7 +437,15 @@ def test_concurrent_start_one_cycle_one_release_and_next_without_delay(loop):
 
 def test_stop_resume_same_goal_files_and_usage_and_fence_late_owner(loop):
     repo, project = loop
+    repo.set_next_loop_priority(
+        project["id"], {"priority": "Mowing", "version": project["version"]}, str(uuid4())
+    )
     claim = develop(repo, project)
+    repo.set_next_loop_priority(
+        project["id"],
+        {"priority": "Race", "version": repo.project(project["id"])["version"]},
+        str(uuid4()),
+    )
     job = claim["job"]
     args = job["id"], job["owner"], job["generation"]
     assert repo.progress(*args, thread="goal-1", tokens=100, usage_thread="goal-1")
@@ -261,6 +463,8 @@ def test_stop_resume_same_goal_files_and_usage_and_fence_late_owner(loop):
     resumed = repo.claim("codex", "replacement")
     assert resumed["cycle"]["thread_id"] == "goal-1"
     assert resumed["cycle"]["context"]["candidate"] == files
+    assert resumed["cycle"]["context"]["priority"] == "Mowing"
+    assert repo.project(project["id"])["next_loop_priority"] == "Race"
     assert resumed["job"]["generation"] == job["generation"] + 1
     assert not repo.progress(*args)
     finish(repo, claim, {"goal_status": "complete", "files": {}})
@@ -279,6 +483,8 @@ def test_stop_resume_same_goal_files_and_usage_and_fence_late_owner(loop):
             {"passed": False, "source_digest": digest(files), "summary": "Fix behavior"},
         )
         correction = repo.claim("codex", "connector")
+        assert correction["cycle"]["context"]["priority"] == "Mowing"
+        assert repo.project(project["id"])["next_loop_priority"] == "Race"
         assert correction["cycle"]["thread_id"] == "goal-1"
         assert correction["cycle"]["context"]["correction"] == "Fix behavior"
         finish(repo, correction, {"goal_status": "complete", "files": files})

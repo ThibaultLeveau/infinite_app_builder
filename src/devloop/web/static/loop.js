@@ -3,6 +3,8 @@
   const host = document.querySelector('[data-progress-url]');
   if (!host) return;
   const form = document.querySelector('[data-loop-switch]');
+  const priority = document.querySelector('[data-loop-priority]');
+  let savedPriority = priority.dataset.savedPriority;
   let busy = false;
   async function refresh() {
     if (busy || document.hidden) return;
@@ -14,6 +16,13 @@
       const next = documentCopy.querySelector('.goal-progress');
       if (!next) throw new Error('missing progress');
       if (!host.contains(document.activeElement)) host.replaceChildren(next);
+      // Refresh pristine forms only. A draft keeps its version so a concurrent
+      // save or consumption is reported as a conflict, never silently overwritten.
+      if (priority.elements.priority.value === savedPriority) {
+        savedPriority = next.querySelector('[data-pending-priority]').textContent;
+        priority.elements.priority.value = savedPriority;
+        priority.elements.version.value = next.dataset.version;
+      }
       const enabled = next.dataset.enabled === 'true';
       form.elements.version.value = next.dataset.version;
       form.elements.enabled.value = String(!enabled);

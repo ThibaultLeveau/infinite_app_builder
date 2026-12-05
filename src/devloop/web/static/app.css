@@ -992,6 +992,10 @@ p {
 .goal-heading form { flex: 0 0 auto; padding-top: 8px; }
 .goal-heading button { min-width: 100px; }
 .goal-objective { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 720px; }
+.loop-priority { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--border); }
+.loop-priority button { margin-top: 12px; }
+.priority-state { margin: 20px 0; }
+.priority-state > p:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
 .loop-state { margin: 28px 0 16px; overflow-wrap: anywhere; }
 .loop-phases { display: flex; list-style: none; padding: 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .loop-phases li { flex: 1; padding: 14px 12px; color: var(--muted); font-size: 14px; }

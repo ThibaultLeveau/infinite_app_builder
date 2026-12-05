@@ -40,13 +40,23 @@ navigation at 320, 768 and 1440px. Inspect the captured screenshots too.
 
 ## Data lifecycle
 
-Alembic migrations form one chain ending at `0011_single_goal_loop`. Published
+Alembic migrations form one chain ending at `0012_next_loop_priority`. Published
 migrations remain unchanged. The reset migration deletes old project/workflow
 entities and creates `cycles`, `loop_jobs`, `loop_tool_calls` and
 `service_heartbeats`; `projects` now stores objective, target and desired on/off
 state. `connections`, `connection_jobs`, `connection_service`, legacy integration
 metadata and connection mutation receipts are preserved. Secret volumes are not
 SQL data and are not touched by the migration.
+
+Migration 0012 adds non-null `projects.next_loop_priority` with an empty default
+and a database constraint limiting it to 4,000 characters. Existing projects,
+active cycles, connections and retry receipts are preserved. Cycle context's
+`priority` stores the consumed original request; old cycles without the key have
+no priority. A consumed value stays with its cycle, including on cancellation.
+Pending text and receipts are included in normal PostgreSQL backups; replacing
+or clearing affects the project field only. There is no automatic expiration or
+requeue. Explicit downgrade drops pending text but preserves cycle snapshots;
+keep a pre-upgrade backup and restore the matching database/image for recovery.
 
 The reset cannot be downgraded. Recover with matching pre-reset database,
 credential archives, target archive and immutable images. Ordinary future

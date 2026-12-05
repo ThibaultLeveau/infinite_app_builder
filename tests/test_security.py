@@ -161,3 +161,22 @@ def test_validation_errors_do_not_echo_secret_values(tmp_path):
         )
         assert response.status_code == 422
         assert "ghp_do-not-leak" not in response.text
+
+
+def test_next_loop_priority_keeps_operator_and_csrf_protection(tmp_path):
+    path = f"/projects/{uuid4()}/next-loop-priority"
+    payload = {"priority": "A race", "version": 1}
+    with TestClient(hosted_app(tmp_path), base_url="https://testserver") as client:
+        assert client.put("/api/v1" + path, json=payload).status_code == 401
+        assert client.post(path, data=payload).status_code == 401
+        assert (
+            client.put("/api/v1" + path, json=payload, headers=proxy_headers()).status_code == 403
+        )
+        assert client.post(path, data=payload, headers=proxy_headers()).status_code == 403
+        # A separate API key reaches validation without browser CSRF.
+        response = client.put(
+            "/api/v1" + path,
+            json={"priority": "x" * 4001, "version": 1},
+            headers={"X-DevLoop-Api-Key": API, "Idempotency-Key": str(uuid4())},
+        )
+        assert response.status_code == 422

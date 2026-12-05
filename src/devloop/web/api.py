@@ -8,6 +8,7 @@ from fastapi.security import APIKeyHeader
 
 from devloop.workflow import contracts as c
 from devloop.workflow.projects import (
+    NextLoopPriority,
     ProgressView,
     ProjectCreate,
     ProjectUpdate,
@@ -89,3 +90,9 @@ def switch_project(project_id: UUID, data: Switch, key: RequestKey, service: Ser
 def progress(project_id: UUID, service: Service):
     "Current feature, actual execution state, cumulative usage and verified releases."
     return service.progress(project_id)
+
+
+@router.put("/projects/{project_id}/next-loop-priority", response_model=ProjectView, tags=["Loop"])
+def next_loop_priority(project_id: UUID, data: NextLoopPriority, key: RequestKey, service: Service):
+    """Set or replace the next new cycle's priority. Empty text clears it; never starts work."""
+    return service.set_next_loop_priority(project_id, data, key)

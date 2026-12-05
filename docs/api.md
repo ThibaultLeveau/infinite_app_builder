@@ -14,6 +14,7 @@ retries. Do not put credentials in URLs. HTML calls these same application servi
 | GET / POST | `projects` | List / create a stopped project |
 | GET / PATCH | `projects/{id}` | Read / edit settings while stopped and idle |
 | PUT | `projects/{id}/switch` | Explicit desired state; Start resumes, Stop cancels |
+| PUT | `projects/{id}/next-loop-priority` | Save/replace one pending priority, or clear with empty text |
 | GET | `projects/{id}/progress` | Current stage, feature, Goal, usage, services and latest 30 releases |
 | GET | `connections` | Saved connection and service state |
 | POST | `connections/{kind}/actions` | Start/check/test/cancel/disconnect provider setup |
@@ -64,11 +65,38 @@ cancels the unfinished cycle; the next Start begins from the new settings.
 The project repository/folder identity is immutable. No cycle-start, fixture,
 conversation, decision, budget or workflow-template API remains.
 
+To force the next new cycle's subject, send
+`PUT /api/v1/projects/{id}/next-loop-priority` with a fresh `Idempotency-Key`
+and the latest project version from `GET /api/v1/projects/{id}`:
+
+```json
+{"priority": "Ajouter une course à deux joueurs avec un classement", "version": 3}
+```
+
+`priority` is required text, at most 4,000 characters, trimmed; empty or
+whitespace-only text clears the pending priority. Control characters other than
+line breaks and tabs are rejected. The response is HTTP 200 with `ProjectView`,
+including `next_loop_priority` and the incremented `version`. The operation works
+while running or stopped without changing `enabled`, the objective or active work.
+An identical receipt retry returns the original response, even after consumption;
+read the project again for current state. Changed receipt payloads and stale
+versions return 409. Invalid input returns 422; unknown projects return 404.
+
+Cycle creation atomically copies the priority into that cycle, clears
+`next_loop_priority` and increments the project version. Existing cycles never
+take a later priority, including during snapshot/planning or Stop/Start recovery.
+Consumed priorities are not automatically requeued if a settings edit cancels
+the cycle. A pending priority survives settings edits. Empty input clears only
+the pending value, never the active cycle's original request.
+
 Progress includes `enabled`, `phase` (plan/develop/release/stopped), internal
 `stage`, `feature`, `cycle`, `reason`, `goal_status`, `thread_id`, cumulative
 `tokens`, actual `services`, `working` and `releases`. Each release has its cycle
 number, feature, timestamp, verified revision, public URL and PR URL. It appears
 only after the exact revision's HTTPS verification.
+`project_version`, `next_loop_priority` and `cycle_priority` expose the observed
+version, pending subject and active cycle's original priority. Empty strings mean
+none. The current feature may be the planner's expanded wording of that priority.
 
 ## Errors
 

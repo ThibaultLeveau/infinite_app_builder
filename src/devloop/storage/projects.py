@@ -174,6 +174,19 @@ class ProjectRepository(WorkspaceRepository):
 
         return self.mutate(key, f"switch:{identity}", data, action)
 
+    def set_next_loop_priority(self, identity, data, key):
+        def action(session):
+            lock(session)
+            project = require(session, Project, identity, lock=True)
+            check_version(project, data["version"])
+            project.next_loop_priority = data["priority"]
+            project.version += 1
+            project.updated_at = db_time(session)
+            session.flush()
+            return record(project)
+
+        return self.mutate(key, f"next-loop-priority:{identity}", data, action)
+
     def heartbeat(self, kind, owner, revision):
         with Session(self.engine) as session, session.begin():
             session.execute(
@@ -228,9 +241,18 @@ class ProjectRepository(WorkspaceRepository):
                     number=number,
                     objective=project.objective,
                     config=config,
-                    context={"recent_releases": history},
+                    context={
+                        "recent_releases": history,
+                        "priority": project.next_loop_priority,
+                    },
                 )
                 session.add(cycle)
+                # Creation, consumption and enqueue commit together under the same
+                # lock as operator writes. Resuming an existing cycle never consumes it.
+                if project.next_loop_priority:
+                    project.next_loop_priority = ""
+                    project.version += 1
+                    project.updated_at = timestamp
                 session.flush()
                 enqueue(session, cycle, "snapshot")
 
@@ -508,10 +530,13 @@ class ProjectRepository(WorkspaceRepository):
             }
             return {
                 "project_id": project.id,
+                "project_version": project.version,
                 "enabled": project.enabled,
                 "phase": phase(active.phase) if active else "stopped",
                 "stage": active.phase if active else "",
                 "feature": active.feature if active else "",
+                "cycle_priority": active.context.get("priority", "") if active else "",
+                "next_loop_priority": project.next_loop_priority,
                 "cycle": active.number if active else None,
                 "reason": project.reason,
                 "goal_status": active.goal_status if active else "",

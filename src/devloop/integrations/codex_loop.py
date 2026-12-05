@@ -163,7 +163,11 @@ class CodexLoop:
                 if not goal:
                     rpc.call(
                         "thread/goal/set",
-                        {"threadId": thread, "objective": cycle["feature"], "status": "active"},
+                        {
+                            "threadId": thread,
+                            "objective": cycle["context"].get("priority") or cycle["feature"],
+                            "status": "active",
+                        },
                     )
                 else:
                     rpc.call("thread/goal/set", {"threadId": thread, "status": "active"})

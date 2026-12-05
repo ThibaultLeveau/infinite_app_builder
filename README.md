@@ -13,6 +13,8 @@ container resource bounds still apply.
 Each cycle produces one release only after fresh isolated checks, protected GitHub
 merge and public HTTPS verification. Stop cancels execution and preserves the
 last completed command's files; Start resumes the same feature and Goal.
+To choose the next subject, save a **Priorité pour la prochaine boucle** on the
+project page. The next new cycle takes it once; the current cycle continues.
 
 The approved reset removed chats, workflow templates, fixture runs and the old
 multi-role engine. Existing GitHub, Codex and SSH connections are preserved.
