@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from sqlalchemy import cast, func, select, text
 from sqlalchemy.dialects.postgresql import JSONB, insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from devloop.storage.connections_models import Connection, ConnectionJob
 from devloop.storage.database import db_time
@@ -513,15 +513,31 @@ class ProjectRepository(WorkspaceRepository):
             session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
             project = require(session, Project, identity)
             active = current(session, identity)
+            published, deployed = aliased(Job), aliased(Job)
             rows = list(
                 session.execute(
                     select(
                         Cycle.number,
                         Cycle.feature,
                         Cycle.released_at,
-                        Cycle.context["deploy"]["revision"].astext.label("revision"),
-                        Cycle.context["deploy"]["url"].astext.label("url"),
-                        Cycle.context["publish"]["url"].astext.label("pull_request"),
+                        deployed.output["revision"].astext.label("revision"),
+                        deployed.output["url"].astext.label("url"),
+                        published.output["url"].astext.label("pull_request"),
+                    )
+                    # Completed jobs already retain the accepted release receipts.
+                    # Even projecting a JSON key from historical contexts forces
+                    # PostgreSQL to decompress their source/candidate artifacts.
+                    .join(
+                        published,
+                        (published.cycle_id == Cycle.id)
+                        & (published.stage == "publish")
+                        & (published.state == "completed"),
+                    )
+                    .join(
+                        deployed,
+                        (deployed.cycle_id == Cycle.id)
+                        & (deployed.stage == "deploy")
+                        & (deployed.state == "completed"),
                     )
                     .where(Cycle.project_id == identity, Cycle.state == "released")
                     .order_by(Cycle.number.desc())
