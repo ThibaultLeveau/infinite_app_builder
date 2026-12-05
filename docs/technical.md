@@ -120,6 +120,15 @@ items remain rejected. A generic check in a fresh container runs discovered Node
 tests and responsive browser checks; Codex remains responsible for feature-specific
 interaction tests and visual inspection before declaring its Goal complete.
 
+The generic mobile tap allows up to 10 seconds for a real actionable control in
+the isolated software-rendered browser. The previous 2-second allowance could
+turn host/rendering delays into repeated game rewrites and full test campaigns.
+This remains a functional check: covered controls, failed actions and browser
+errors still fail. It does not certify performance on a player's device. Existing
+source-digest, candidate-immutability, GitHub and HTTPS release checks remain in
+force. Goal prompts reuse valid prior verification and finish after the feature
+and affected regressions are checked; they add no session or retry budget.
+
 The fixed SSH static server supports index/assets and health verification only.
 Arbitrary host commands, backend applications, npm installation on the target host
 and changes to DNS/proxy/authentication are unavailable. The legacy `mode=demo`

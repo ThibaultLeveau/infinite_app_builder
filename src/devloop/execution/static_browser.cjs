@@ -58,7 +58,9 @@ const assert = require('node:assert/strict');
       }
       if(width === 320) {
         const control = page.locator('button').filter({visible:true}).first();
-        if(await control.count()) await control.tap({timeout:2000});
+        // Software WebGL can delay an otherwise actionable control. This is a
+        // functional release check, not a two-second device performance target.
+        if(await control.count()) await control.tap({timeout:10000});
       }
       await page.waitForTimeout(300);
       assert.deepEqual(errors, [], 'Browser errors or unavailable resources');

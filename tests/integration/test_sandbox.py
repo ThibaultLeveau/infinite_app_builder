@@ -108,3 +108,38 @@ def test_fresh_checks_resolve_packaged_browser_and_reject_behavior_regression():
             sandbox.remove(identity)
     finally:
         sandbox.cleanup()
+
+
+@pytest.mark.parametrize("behavior", ["slow", "broken", "covered"])
+def test_release_touch_waits_for_a_control_but_rejects_real_failures(behavior):
+    image = os.environ.get("DEVLOOP_RUNNER_IMAGE")
+    if not image:
+        pytest.skip("Run make integration")
+    sandbox = Sandbox(image, "synthetic-touch-" + uuid4().hex)
+    identity = str(uuid4())
+    # Space is the last keyboard input before the real mobile tap. Simulate a
+    # control becoming available after the former 2s limit, without target data.
+    action = {
+        "slow": "button.disabled=true;setTimeout(()=>button.disabled=false,2600);",
+        "broken": "button.ontouchend=()=>{throw Error('Touch handler regression')};",
+        "covered": "document.querySelector('#cover').hidden=false;",
+    }[behavior]
+    files = {
+        "index.html": "<title>Touch verification</title><main><button>Play</button></main>"
+        '<div id="cover" hidden style="position:fixed;inset:0;z-index:10"></div>'
+        "<script>const button=document.querySelector('button');"
+        "addEventListener('keydown',event=>{if(event.code==='Space'&&innerWidth===320){"
+        + action
+        + "}});</script>"
+    }
+    try:
+        sandbox.ensure(identity, files, lambda: None)
+        result = sandbox.invoke(identity, "/opt/verify.py", {}, lambda: None)
+        assert result["passed"] is (behavior == "slow"), result
+        assert result["source_digest"] == digest(files)
+        if behavior == "broken":
+            assert "Touch handler regression" in result["summary"]
+        elif behavior == "covered":
+            assert "locator.tap" in result["summary"]
+    finally:
+        sandbox.cleanup()

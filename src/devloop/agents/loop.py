@@ -1,5 +1,22 @@
 """Short product briefs. Codex owns the implementation and its verification."""
 
+VERIFICATION = (
+    "Vérifie la fonctionnalité dans le navigateur et les régressions liées aux changements. "
+    "Réutilise les vérifications déjà réussies tant que les fichiers et comportements concernés "
+    "n'ont pas changé : une reprise du même travail ou une mise à jour documentaire ne justifie "
+    "pas de recommencer toute la campagne. Relance ou élargis les tests seulement si un "
+    "changement, un échec ou un risque concret le nécessite. Après un échec de release, "
+    "concentre-toi sur "
+    "le diagnostic signalé et ses régressions ; distingue un défaut fonctionnel d'une lenteur "
+    "du navigateur à rendu logiciel. Le contrôle tactile générique de DevLoop accorde désormais "
+    "10 secondes à l'action réelle : un ancien timeout à 2 secondes n'impose pas cet objectif "
+    "de performance au jeu et ne justifie pas à lui seul une refonte du rendu. "
+    "Dès que la fonctionnalité fonctionne et que ces contrôles "
+    "sont concluants, marque le Goal terminé et rends un bref bilan honnête, avec les limites "
+    "restantes. L'utilisateur essaiera le résultat lui-même. DevLoop effectuera ensuite sa "
+    "vérification indépendante avant publication ; ne la présente pas comme déjà réussie."
+)
+
 
 def plan_prompt(cycle):
     files = cycle["context"].get("source", {})
@@ -47,8 +64,8 @@ def goal_prompt(cycle):
         f"Objectif du projet : {cycle['objective']}\n\n"
         f"À livrer maintenant : {cycle['feature']}\n\n"
         f"{direction}"
-        "Réalise cette fonctionnalité complètement. Travaille de façon autonome, teste le résultat "
-        "et vérifie son utilisation dans le navigateur. Continue jusqu'à ce qu'elle fonctionne."
+        "Réalise cette fonctionnalité complètement et de façon autonome. "
+        f"{VERIFICATION}"
     )
 
 

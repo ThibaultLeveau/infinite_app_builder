@@ -6,6 +6,15 @@ at extra-high reasoning, isolated verification, trusted GitHub merge, fixed SSH
 static deployment, then immediate repetition. There is no local time, token, call,
 correction or successful-cycle delay budget.
 
+Issue #67 addresses prolonged game validation after a software-rendered browser
+tap exceeded the generic release gate's former 2-second allowance. The real tap
+now has 10 seconds; obstructed controls and browser errors still fail. Goal and
+continuation prompts focus on the feature and affected regressions, reuse valid
+earlier checks after resumption, and conclude once sufficient verification has
+passed so the operator can playtest. Fresh isolated checks and deterministic
+publication gates remain mandatory. No budget, automatic success or new control
+is introduced. Live cycle progression and release evidence belong in the issue.
+
 Issue #62 adds one operator priority for the next new cycle. Save, replace or
 clear it from the project page or `/api/v1/projects/{id}/next-loop-priority`,
 including while running. The scheduler consumes it atomically at cycle creation;
