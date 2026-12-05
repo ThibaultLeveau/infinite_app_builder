@@ -92,32 +92,44 @@ def test_progress_leases_and_usage_do_not_transfer_source_artifacts(loop, tmp_pa
         cycle.context = {**cycle.context, "source": files, "candidate": files, "priority": "Play"}
         session.flush()
         for number in (1, 2, 3):
-            session.add(
-                Cycle(
-                    project_id=project["id"],
-                    number=number,
-                    state="released",
-                    phase="deploy",
-                    objective="Synthetic",
-                    feature=f"Feature {number}",
-                    config={},
-                    tokens=1000000,
-                    released_at=db_time(session),
-                    context={
-                        "source": files,
-                        "candidate": files,
-                        "deploy": {"revision": str(number) * 40, "url": "https://example.invalid"},
-                        "publish": {"url": f"https://example.invalid/pr/{number}"},
-                    },
-                )
+            released = Cycle(
+                project_id=project["id"],
+                number=number,
+                state="released",
+                phase="deploy",
+                objective="Synthetic",
+                feature=f"Feature {number}",
+                config={},
+                tokens=1000000,
+                released_at=db_time(session),
+                context={
+                    "source": files,
+                    "candidate": files,
+                    "deploy": {"revision": str(number) * 40, "url": "https://example.invalid"},
+                    "publish": {"url": f"https://example.invalid/pr/{number}"},
+                },
             )
+            session.add(released)
+            session.flush()
+            for stage, consumer in (("publish", "github"), ("deploy", "ssh")):
+                session.add(
+                    Job(
+                        cycle_id=released.id,
+                        stage=stage,
+                        consumer=consumer,
+                        state="completed",
+                        output=released.context[stage],
+                    )
+                )
 
     def no_artifact_transfer(conn, cursor, statement, parameters, context, executemany):
         # Bound actual database traffic instead of a wall-clock assertion that
-        # would itself fail on a CPU-starved host. JSON metadata projections are
-        # allowed; a full context SELECT or full-context UPDATE is a regression.
+        # would itself fail on a CPU-starved host. Active metadata projections are
+        # allowed; history must not decompress artifacts to read small receipts.
         if statement.startswith("SELECT"):
             assert not re.search(r"cycles\.context(?:\s+AS\s+\w+)?\s*[,\n]", statement)
+            if "cycles.context" in statement:
+                assert "released" not in parameters.values(), "Historical artifacts decompressed"
         if statement.startswith("UPDATE cycles"):
             for value in parameters.values():
                 data = getattr(value, "obj", None)

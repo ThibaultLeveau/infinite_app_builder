@@ -16,10 +16,18 @@ real project's priority merely to demonstrate this feature.
 
 Issue #64 removes full source/candidate transfers from progress displays,
 scheduler checks and lease renewal. Usage and command snapshots update only their
-own context field in PostgreSQL. Existing Goals, files, release receipts and
-pending priorities are preserved. This addresses database work that caused
-intermittent workspace failures as release history grew; host CPU contention can
-still slow isolated browser tests and must be diagnosed separately.
+own context field in PostgreSQL. Release history uses completed job receipts so
+the database does not decompress old source snapshots for status. Existing Goals,
+files, release receipts and pending priorities are preserved. This addresses
+database work that caused intermittent workspace failures as release history
+grew; host CPU contention can still slow isolated browser tests and must be
+diagnosed separately.
+
+The same investigation found repeated RSA mailbox validation consuming CPU even
+with projects stopped. Credential owners now reuse the validated key while still
+checking file permissions and key replacement on every read. Hostinger CPU-credit
+limits can persist after this load is removed; a successful application deploy
+does not establish that the provider has restored CPU capacity.
 
 Connections and their dedicated credential volumes survive the reset. Migration
 0011 deliberately removes old project/workflow data; the old target's active code

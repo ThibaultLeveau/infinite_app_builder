@@ -73,12 +73,22 @@ both credential stores. No pruning job or off-host backup destination is configu
 
 Progress pages and APIs project only cycle metadata and release receipts from
 PostgreSQL. They never transfer saved source/candidate files just to display
-status. Scheduler and lease checks also leave artifact context unloaded; actual
-execution claims still receive the complete saved workspace. Usage and completed
-command snapshots merge their changed JSON field in PostgreSQL under the existing
-transaction lock, preserving other context. Duplicate or older cumulative usage
+status. Release cards read the existing completed publish/deploy job receipts;
+even a small JSON projection from historical cycle context would decompress its
+large artifacts inside PostgreSQL. Scheduler and lease checks also leave artifact
+context unloaded; actual execution claims still receive the complete saved
+workspace. Usage and completed command snapshots merge their changed JSON field
+in PostgreSQL under the existing transaction lock, preserving other context.
+Duplicate or older cumulative usage
 reports do not rewrite context or increase tokens. No migration or history reset
 is needed for this query/loading change.
+
+Credential owners reuse a validated mailbox private key within their own process.
+Every access still rereads the protected PEM file through the permission and
+symlink checks; changed bytes require full cryptographic validation before use.
+This avoids repeatedly validating the same 4096-bit RSA key on idle heartbeats.
+The cache is neither shared nor persisted, and key replacement remains visible
+without restarting the service. Credential volumes and ownership are unchanged.
 
 Project creation requires recent completed source-discovery evidence. All writes
 use UUID idempotency receipts; edits/switches also check the current version.
