@@ -55,6 +55,16 @@ The UI groups them into plan/development/release. Successful deploy evidence mus
 match the checked source digest, merged Git revision and public HTTPS response.
 Verification failures schedule another development job on the same native Goal.
 
+Each project can hold one pending next-loop priority. The same scheduler/operator
+transaction lock serializes saving, replacement, clearing and consumption. New
+cycle creation snapshots the original text in cycle context, clears the pending
+field and increments the project version in the same commit as the snapshot job.
+An existing cycle never consumes it. Planning must follow that subject and the
+native Goal receives the original request directly, without changing release
+authorization. Stop/resume and recovery retain the immutable cycle input.
+Progress reads use one consistent database snapshot, so concurrent consumption
+cannot display a priority as both pending and already assigned to a cycle.
+
 Leases are renewed during arbitrarily long work; they detect lost owners, not
 session duration. Generation checks fence late responses. A lost lease enters
 reaping and is not reclaimed until its consumer confirms process/container cleanup.

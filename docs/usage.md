@@ -44,6 +44,32 @@ checkpoint is reconciled on the next Start before another write is attempted.
 the unfinished cycle and makes the next Start use the edited objective/target
 settings. The selected repository/folder identity is fixed for the project.
 
+## Choose the next subject
+
+On the project page, enter a **Priorité pour la prochaine boucle** and select
+**Enregistrer la priorité**. For example: “Ajouter une course à deux joueurs
+avec un classement à la fin.” This saves one pending subject, even while the
+project is running. It does not start execution or change the project's objective.
+
+The next newly created cycle takes the priority exactly once. Planning develops
+that request into the next feature, and the original text also becomes the native
+Goal's objective. Existing execution, static-target and release checks still apply.
+The page distinguishes the pending priority from **Priorité de cette boucle**.
+After that cycle, autonomous feature selection resumes unless you save another
+priority. Empty the field and save to remove a pending priority; saving new text
+replaces it. There is one pending subject, not a backlog.
+
+A cycle already created, including repository reading or planning, keeps its
+original scope. Arrêt/Marche, errors and restarts resume that cycle; any new
+priority waits for the following one. Saving project settings while stopped
+cancels the unfinished cycle as before: its consumed priority remains in history
+and is not queued again. A separate pending priority survives a settings edit.
+
+If another tab saves or the worker takes the priority while you are editing, the
+server rejects the stale version. Your draft stays visible; copy it, reload the
+current state and save again if still needed. Page refreshes never overwrite a
+draft while you type. A saved priority is durable across service restarts.
+
 ## Read progress
 
 The project page shows the current phase, feature, actual stop state, cumulative

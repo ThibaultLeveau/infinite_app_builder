@@ -34,12 +34,16 @@ class Identity:
 
 class Project(Identity, Base):
     __tablename__ = "projects"
-    __table_args__ = (CheckConstraint("version >= 1"),)
+    __table_args__ = (
+        CheckConstraint("version >= 1"),
+        CheckConstraint("char_length(next_loop_priority) <= 4000", name="project_priority_length"),
+    )
     name: Mapped[str] = mapped_column(String(100))
     name_key: Mapped[str] = mapped_column(String(300), unique=True)
     repository: Mapped[str] = mapped_column(String(200), unique=True)
     source: Mapped[dict] = mapped_column(JSONB, default=dict)
     objective: Mapped[str] = mapped_column(Text)
+    next_loop_priority: Mapped[str] = mapped_column(Text, default="", server_default="")
     target: Mapped[dict] = mapped_column(JSONB, default=dict)
     enabled: Mapped[bool] = mapped_column(default=False)
     reason: Mapped[str] = mapped_column(Text, default="")

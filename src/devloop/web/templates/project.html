@@ -1,11 +1,18 @@
-{% extends 'base.html' %}{% from 'forms.html' import hidden %}
+{% extends 'base.html' %}{% from 'forms.html' import hidden, textarea %}
 {% block title %}{{ project.name }}{% endblock %}
 {% block breadcrumb %}<span class="truncate">{{ project.name }}</span>{% endblock %}
 {% block actions %}<a href="/projects/{{ project.id }}/settings">Configurer</a>{% endblock %}
 {% block main_class %}goal-workspace{% endblock %}
 {% block content %}
 <div class="goal-heading"><div><h1>{{ project.name }}</h1><p class="goal-objective">{{ project.objective }}</p></div>
-<form method="post" action="/projects/{{ project.id }}/switch" data-loop-switch>{{ hidden(csrf, request_key) }}<input type="hidden" name="version" value="{{ project.version }}"><input type="hidden" name="enabled" value="{{ 'false' if project.enabled else 'true' }}"><button class="button primary" type="submit">{{ 'Arrêt' if project.enabled else 'Marche' }}</button></form></div>
+<form method="post" action="/projects/{{ project.id }}/switch" data-loop-switch>{{ hidden(csrf, switch_request_key) }}<input type="hidden" name="version" value="{{ project.version }}"><input type="hidden" name="enabled" value="{{ 'false' if project.enabled else 'true' }}"><button class="button primary" type="submit">{{ 'Arrêt' if project.enabled else 'Marche' }}</button></form></div>
+<form class="loop-priority" method="post" action="/projects/{{ project.id }}/next-loop-priority" data-loop-priority data-saved-priority="{{ project.next_loop_priority }}">
+{{ hidden(csrf, priority_request_key) }}
+{% set priority_values = priority_values|default({'priority': project.next_loop_priority, 'version': project.version}) %}
+<input type="hidden" name="version" value="{{ priority_values.version }}">
+{{ textarea('priority', 'Priorité pour la prochaine boucle', priority_values, placeholder='Quel sujet veux-tu traiter en premier ?', help='Prise en compte une seule fois, à la création de la prochaine boucle. La boucle en cours continue. Laisse vide et enregistre pour retirer une priorité en attente.') }}
+<button class="button primary" type="submit">Enregistrer la priorité</button>
+</form>
 <div data-progress-url="/projects/{{ project.id }}/progress">{% include 'progress.html' %}</div>
 <script src="/static/loop.js" defer></script>
 {% endblock %}

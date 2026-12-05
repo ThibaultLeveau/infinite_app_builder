@@ -69,3 +69,4 @@ browser_check() {
 browser_check browser-connections.cjs
 browser_check browser-project-sources.cjs
 browser_check browser-check.cjs
+browser_check browser-priority.cjs

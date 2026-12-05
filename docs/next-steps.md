@@ -6,6 +6,14 @@ at extra-high reasoning, isolated verification, trusted GitHub merge, fixed SSH
 static deployment, then immediate repetition. There is no local time, token, call,
 correction or successful-cycle delay budget.
 
+Issue #62 adds one operator priority for the next new cycle. Save, replace or
+clear it from the project page or `/api/v1/projects/{id}/next-loop-priority`,
+including while running. The scheduler consumes it atomically at cycle creation;
+planning and the native Goal retain the original topic through recovery. Existing
+cycles continue unchanged. Migration 0012 is additive and preserves active work.
+The operator will test live prioritization; do not start a target or populate a
+real project's priority merely to demonstrate this feature.
+
 Connections and their dedicated credential volumes survive the reset. Migration
 0011 deliberately removes old project/workflow data; the old target's active code
 was archived then removed. Recovery backups are protected under `.deployment` and

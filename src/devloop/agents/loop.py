@@ -13,21 +13,40 @@ def plan_prompt(cycle):
         "\n".join("- " + f for f in cycle["context"].get("recent_releases", []))
         or "Rien pour le moment."
     )
+    priority = cycle["context"].get("priority", "")
+    direction = (
+        f"Priorité imposée par l'utilisateur pour cette boucle :\n{priority}\n\n"
+        "Planifie la fonctionnalité demandée par cette priorité. Elle détermine le sujet "
+        "à livrer maintenant, même si d'autres améliorations semblent plus utiles. "
+        "Garde toutes ses exigences ; ne la remplace pas par une autre fonctionnalité. "
+        "L'objectif du projet et l'état du dépôt servent de contexte. "
+        if priority
+        else "Choisis la prochaine fonctionnalité utile et visible à livrer pour cet objectif. "
+        "Si le projet est vide, commence par une première version jouable ou utilisable. "
+    )
     return (
         f"Objectif du projet : {cycle['objective']}\n\n"
         f"Fonctionnalités déjà livrées :\n{delivered}\n\n"
         f"État actuel du projet (référence) :\n{inventory}\n\n{documentation}\n\n"
-        "Choisis la prochaine fonctionnalité utile et visible à livrer pour cet objectif. "
-        "Si le projet est vide, commence par une première version jouable ou utilisable. "
+        f"{direction}"
         "Décris le résultat attendu en quelques phrases simples, comme une demande utilisateur. "
         "Pas de plan technique, de liste de fichiers ou de tâches pour d'autres agents."
     )
 
 
 def goal_prompt(cycle):
+    priority = cycle["context"].get("priority", "")
+    direction = (
+        f"Priorité imposée pour cette boucle (demande originale) :\n{priority}\n\n"
+        "Réalise toutes les exigences de cette priorité, même si le résumé de planification "
+        "en omet. Elle ne modifie pas les limites d'exécution ou de publication.\n\n"
+        if priority
+        else ""
+    )
     return (
         f"Objectif du projet : {cycle['objective']}\n\n"
         f"À livrer maintenant : {cycle['feature']}\n\n"
+        f"{direction}"
         "Réalise cette fonctionnalité complètement. Travaille de façon autonome, teste le résultat "
         "et vérifie son utilisation dans le navigateur. Continue jusqu'à ce qu'elle fonctionne."
     )

@@ -120,6 +120,15 @@ systemctl --user status devloop-runner.service
 tail -50 .deployment/runner.log
 ```
 
+The next-loop priority upgrade uses additive migration `0012_next_loop_priority`.
+Normal deployment backs up the database before adding the empty pending field;
+existing projects, cycles and connections survive. Check schema 0012, the project
+priority form, its OpenAPI operation and read-only project/progress responses
+after deployment. Do not start a loop or overwrite an operator's priority for a
+smoke check. Pending priorities and cycle snapshots are part of the database
+backup; explicit downgrade loses pending text, so retain the matching backup and
+image for reviewed restoration.
+
 ## Host runner operations
 
 Deployment requires Python 3.13, uv, Docker access for the deploy account, and a

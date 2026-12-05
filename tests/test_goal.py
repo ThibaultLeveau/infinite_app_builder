@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from devloop.agents.loop import goal_prompt
+from devloop.agents.loop import goal_prompt, plan_prompt
 from devloop.integrations.codex_loop import CodexLoop, GoalRPC
 from devloop.integrations.common import ConnectionFailure
 from devloop.workflow.loop import advance, digest
@@ -64,7 +64,8 @@ class Protocol:
 
 
 @pytest.mark.parametrize("resumed", [False, True])
-def test_goal_uses_xhigh_no_budget_and_resumes_thread(resumed):
+@pytest.mark.parametrize("priority", ["", "Ajouter une course à deux joueurs"])
+def test_goal_uses_xhigh_no_budget_and_resumes_thread(resumed, priority):
     rpc = Protocol(resumed)
 
     @contextmanager
@@ -76,7 +77,7 @@ def test_goal_uses_xhigh_no_budget_and_resumes_thread(resumed):
         "config": {"model": "synthetic"},
         "objective": "Create a garden",
         "feature": "Make mowing playable",
-        "context": {"correction": "Fix movement"},
+        "context": {"correction": "Fix movement", "priority": priority},
         "thread_id": "same-thread" if resumed else None,
     }
     progress = Progress()
@@ -90,7 +91,10 @@ def test_goal_uses_xhigh_no_budget_and_resumes_thread(resumed):
     assert methods["turn/start"]["effort"] == "xhigh"
     assert methods["turn/start"]["environments"] == []
     assert "Fix movement" in methods["turn/start"]["input"][0]["text"]
+    if priority:
+        assert priority in methods["turn/start"]["input"][0]["text"]
     if not resumed:
+        assert methods["thread/goal/set"]["objective"] == (priority or cycle["feature"])
         assert methods["thread/start"]["environments"] == []
         assert methods["thread/start"]["ephemeral"] is False
         assert {t["name"] for t in methods["thread/start"]["dynamicTools"]} == {
@@ -100,6 +104,18 @@ def test_goal_uses_xhigh_no_budget_and_resumes_thread(resumed):
     assert progress.calls[0][0] == "export"
     # The complete objective remains in turn context even beyond the Goal's short feature.
     assert ("X" * 4000) in goal_prompt({**cycle, "objective": "X" * 4000})
+
+
+def test_planning_uses_the_original_priority_instead_of_choosing_another_subject():
+    cycle = {"objective": "Un jardin", "feature": "Un résumé incomplet", "context": {}}
+    assert "Choisis la prochaine fonctionnalité" in plan_prompt(cycle)
+    priority = "Une course à deux joueurs\n" + "é" * 3900
+    cycle["context"] = {"priority": priority, "recent_releases": ["Tondre le jardin"]}
+    prompt = plan_prompt(cycle)
+    assert priority in prompt and "Tondre le jardin" in prompt
+    assert "ne la remplace pas" in prompt
+    assert "Choisis la prochaine fonctionnalité" not in prompt
+    assert priority in goal_prompt(cycle)
 
 
 def test_dynamic_tools_bridge_results_and_reject_native_or_foreign_tools():
