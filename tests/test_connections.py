@@ -54,6 +54,57 @@ def test_private_mailbox_and_file_permissions(tmp_path):
         store.path("../escape")
 
 
+def test_mailbox_reuses_validation_but_checks_permissions_and_key_changes(tmp_path, monkeypatch):
+    store = PrivateStore(tmp_path / "private")
+    keys = [
+        rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        for _ in range(2)
+    ]
+    store.write("mailbox.pem", keys[0])
+    load = serialization.load_pem_private_key
+    validations = []
+
+    def validate(data, **options):
+        validations.append(data)
+        return load(data, **options)
+
+    monkeypatch.setattr(serialization, "load_pem_private_key", validate)
+    public = store.public_key()
+    payload = {"code": "synthetic-mailbox"}
+    old_message = seal(public, payload)
+    for _ in range(3):
+        assert store.public_key() == public
+        assert store.unseal(old_message) == payload
+    assert validations == [keys[0]]
+
+    path = store.path("mailbox.pem")
+    path.chmod(0o644)
+    with pytest.raises(ValueError, match="permissions"):
+        store.public_key()
+    path.chmod(0o600)
+    store.write("mailbox.pem", b"invalid synthetic key")
+    with pytest.raises(ValueError):
+        store.public_key()
+    assert len(validations) == 2
+
+    store.write("mailbox.pem", keys[1])
+    rotated = store.public_key()
+    assert rotated != public and store.unseal(seal(rotated, payload)) == payload
+    with pytest.raises(ValueError):
+        store.unseal(old_message)
+    assert len(validations) == 3
+
+    store.write("replacement.pem", keys[1])
+    path.unlink()
+    path.symlink_to(store.path("replacement.pem"))
+    with pytest.raises(OSError):
+        store.public_key()
+
+
 @pytest.mark.parametrize("owner", ["", "synthetic-org"])
 def test_github_manifest_callback_and_read_only_repository_access(tmp_path, owner):
     store = PrivateStore(tmp_path)

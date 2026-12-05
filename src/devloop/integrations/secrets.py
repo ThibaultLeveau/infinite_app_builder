@@ -28,6 +28,7 @@ class PrivateStore:
             raise ValueError("The credential directory must be owned by the service")
         root.chmod(0o700)
         self.root = root
+        self._mailbox_cache = None
 
     def path(self, name):
         if not re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", name):
@@ -81,7 +82,15 @@ class PrivateStore:
                 serialization.NoEncryption(),
             )
             self.write("mailbox.pem", data)
-        return serialization.load_pem_private_key(data, password=None)
+        # Reread through the permission/symlink guard on every access. Validating
+        # an unchanged 4096-bit RSA key on each heartbeat consumes substantial
+        # CPU even while projects are stopped. Changed bytes require validation.
+        cached = self._mailbox_cache
+        if cached is not None and cached[0] == data:
+            return cached[1]
+        key = serialization.load_pem_private_key(data, password=None)
+        self._mailbox_cache = (data, key)
+        return key
 
     def public_key(self):
         return (
