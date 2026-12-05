@@ -2,7 +2,7 @@
 
 from collections import deque
 
-from devloop.agents.loop import ENVIRONMENT, TOOLS, goal_prompt, plan_prompt
+from devloop.agents.loop import ENVIRONMENT, TOOLS, VERIFICATION, goal_prompt, plan_prompt
 from devloop.integrations.codex import RPC, TEXT_FRAGMENTS, turn_failure
 from devloop.integrations.common import ConnectionFailure
 
@@ -223,8 +223,8 @@ class CodexLoop:
                             "input": [
                                 {
                                     "type": "text",
-                                    "text": "Continue jusqu'à ce que cet objectif soit réalisé et "
-                                    "vérifié.",
+                                    "text": "Poursuis le même objectif à partir du travail et des "
+                                    "résultats déjà obtenus. " + VERIFICATION,
                                     "text_elements": [],
                                 }
                             ],

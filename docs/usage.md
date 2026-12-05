@@ -34,6 +34,12 @@ release completes the cycle; the next feature follows without a scheduled delay.
 There are no local time, token, call or correction budgets. Provider account quotas,
 model context windows and container/file resource bounds remain real constraints.
 
+Codex checks the feature and affected regressions, then hands it to the release
+checks so you can try the result yourself. It is instructed to reuse still-valid
+test results after resumption and avoid repeating a full campaign without a new
+change or failure. Automated verification does not replace your playtesting or
+establish performance on your device.
+
 **Arrêt** prevents further stages and cancels the running Codex/command process.
 Wait for “À l’arrêt” before editing configuration. Completed command snapshots and
 the Codex thread survive. A command interrupted before its snapshot may lose its

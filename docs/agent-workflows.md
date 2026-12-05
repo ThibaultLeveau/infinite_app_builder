@@ -13,6 +13,14 @@ It maintains project guidance, chooses an implementation and verifies the visibl
 result. No schema-shaped code proposal, file partition, local time budget or
 correction counter limits that work.
 
+Verification focuses on the feature and affected regressions. Successful checks
+remain useful while their relevant files and behavior are unchanged; resuming a
+Goal or editing documentation alone does not require replaying the whole browser
+campaign. A concrete change, failure or unresolved risk can justify another check.
+Once the feature and these checks succeed, Codex completes the Goal with an honest
+report of remaining limitations so the operator can try the release. Initial and
+continuation prompts carry the same guidance, including for resumed threads.
+
 A fresh container runs release checks. Failed checks return to that same Goal.
 Successful checks authorize only the trusted publisher's fixed GitHub sequence;
 branch protection and exact commit checks remain mandatory. The connector then
