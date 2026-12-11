@@ -382,6 +382,22 @@ an explicitly provisioned Unix socket in a directory already shared with it;
 only the socket is exposed, not host home or target source. For this host, provision
 `/srv/apps/platform/caddy/targets/beauf.sock`, accessible inside the existing proxy
 as `/etc/caddy/targets/beauf.sock`. A new target refuses an existing socket.
+The Unix listener queues up to 128 pending connections. The former Python default
+of five could reject simultaneous proxy connections during HTTP/2 asset loading,
+returning 502 responses without a JavaScript/CSS MIME type (issue #69).
+
+For an existing installation, normal platform deployment does not overwrite the
+installed trusted server: the fixed recipe deliberately rejects different source.
+With the project stopped, back up `.devloop-server.py` outside the served tree,
+verify it matches the previously deployed platform source, and atomically replace
+it with `src/devloop/execution/static_server.py` from validated `main` (mode 0444).
+Restart only that target's existing systemd user service. Keep its configuration,
+release pointers, immutable files and proxy route unchanged. Verify loopback and
+public health retain the exact revision/digest, then load JS/CSS concurrently
+through HTTPS and check every status, MIME type and body. On failure, restore the
+backed-up server atomically and restart the same service. This is an operator
+migration of trusted serving code, never execution of target code.
+
 The socket carries public static HTTP only. Keep the parent directory protected
 against replacement by unrelated users.
 

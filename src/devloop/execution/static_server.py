@@ -12,6 +12,13 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 
+class UnixHTTPServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+    # HTTP/2 proxies open many upstream connections together for CSS/module graphs.
+    # The UnixStreamServer default (5) rejects nonblocking dials during that burst.
+    request_queue_size = 128
+
+
 def serve(root, port, proxy_socket=""):
     root = Path(root)
 
@@ -66,10 +73,7 @@ def serve(root, port, proxy_socket=""):
                 raise ValueError("Refusing to replace a non-socket")
             socket.unlink()
 
-        class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-            daemon_threads = True
-
-        unix = UnixServer(proxy_socket, Handler)
+        unix = UnixHTTPServer(proxy_socket, Handler)
         os.chmod(proxy_socket, 0o666)
         threading.Thread(target=unix.serve_forever, daemon=True).start()
     server.serve_forever()

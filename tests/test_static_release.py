@@ -2,6 +2,9 @@ import json
 import socket
 import subprocess
 import sys
+import threading
+from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from uuid import uuid4
 
@@ -137,3 +140,44 @@ def test_release_recovers_saved_previous_pointer_after_interrupted_switch(recipe
     assert again == result
     manifest = json.loads((Path(data["directory"]) / "current/_devloop-release.json").read_text())
     assert manifest["source_digest"] == data["source_digest"]
+
+
+def test_static_unix_listener_queues_browser_asset_burst(tmp_path):
+    class AssetHandler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            body = b"console.log('loaded');"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    path = str(tmp_path / "burst.sock")
+    with static_server.UnixHTTPServer(path, AssetHandler) as server, ExitStack() as stack:
+        clients = []
+        # Queue before accepting: deterministic reproduction of simultaneous proxy
+        # dials, without relying on machine speed or a probabilistic load test.
+        for _ in range(64):
+            client = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+            client.setblocking(False)
+            client.connect(path)
+            clients.append(client)
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            for client in clients:
+                client.settimeout(5)
+                client.sendall(b"GET /src/boot.js HTTP/1.0\r\nHost: localhost\r\n\r\n")
+            for client in clients:
+                response = b""
+                while chunk := client.recv(4096):
+                    response += chunk
+                assert response.startswith(b"HTTP/1.0 200")
+                assert b"Content-Type: text/javascript" in response
+                assert response.endswith(b"console.log('loaded');")
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)

@@ -52,3 +52,9 @@ its acceptance evidence and delivery are complete.
 Actual checks, real provider runs, release links and deployment revisions belong
 in the delivery issue. Synthetic protocol tests do not establish that a real
 model has completed a feature. Report any pending verification honestly.
+
+Issue #69 fixes intermittent static asset 502 responses during simultaneous HTTP/2
+loads by raising the trusted Unix listener backlog from five to 128. Existing
+targets need the backed-up serving-code migration in the deployment guide; merely
+upgrading the platform leaves their installed script unchanged. Game source,
+saved progress, proxy routes and execution boundaries remain unchanged.
